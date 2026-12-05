@@ -1,0 +1,101 @@
+/* One visual treatment across the deck, library, converter, settings and studio. */
+:root { --liquid-rim: 102, 229, 223; --liquid-light: #d4fffa; }
+:root.armaco-gold-theme { --liquid-rim: 244, 192, 103; --liquid-light: #fff1ca; }
+:root.armaco-violet-theme { --liquid-rim: 190, 160, 255; --liquid-light: #f0e6ff; }
+:root.obsidian-fury-armaco { --liquid-rim: 251, 145, 98; --liquid-light: #ffe0ce; }
+
+html:not(.light-theme) body .studio-panel,
+html:not(.light-theme) body #settingsModal section {
+  background:
+    radial-gradient(ellipse at 8% 0%, rgba(var(--liquid-rim), .12), transparent 54%),
+    linear-gradient(148deg, #142438, #0a1425 49%, #0c1728) !important;
+  border: 1px solid rgba(var(--liquid-rim), .29) !important;
+  box-shadow: inset 0 1px 0 rgba(235, 252, 255, .16),
+    0 15px 38px -24px #000 !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html:not(.light-theme) body #v7Deck {
+  background: radial-gradient(ellipse at 48% 35%, rgba(var(--liquid-rim), .17), transparent 70%),
+    linear-gradient(145deg, #17273d, #080f1c 68%) !important;
+  border-color: rgba(var(--liquid-rim), .39) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 25px 38px -27px #000 !important;
+}
+
+html:not(.light-theme) body #v7Profiles,
+html:not(.light-theme) body #v95PlayerWaveform {
+  background: linear-gradient(156deg, #14253a, #0a1424) !important;
+  border-color: rgba(var(--liquid-rim), .25) !important;
+}
+
+html:not(.light-theme) body #v94MainBottomNav {
+  background: linear-gradient(178deg, #1a2c40, #0a1322) !important;
+  border-color: rgba(var(--liquid-rim), .3) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+body .vibe-version-btn {
+  min-height: 36px;
+  padding-inline: .75rem;
+}
+
+html:not(.light-theme) body .vibe-version-btn[aria-pressed=true] {
+  color: var(--liquid-light) !important;
+  background: linear-gradient(160deg, rgba(var(--liquid-rim), .28), #102436) !important;
+  border-color: rgba(var(--liquid-rim), .65) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.24) !important;
+}
+
+body .vibe-version-btn:disabled { opacity: .52; }
+body :is(.daw-btn, .vibe-version-btn, .v7-nav-tab):focus-visible {
+  outline: 2px solid #75eee4 !important;
+  outline-offset: 3px;
+}
+
+@media (pointer: coarse) {
+  body .vibe-version-btn { min-height: 44px; }
+}
+
+html.low-ram-guard #v7MeshBackdrop,
+body.audio-load-guard #v7MeshBackdrop,
+body.v94-pip-mode #v7MeshBackdrop {
+  animation: none !important;
+  opacity: .18 !important;
+}
+
+html.low-ram-guard :is(#bgfx, #nova),
+body.audio-load-guard :is(#bgfx, #nova),
+body.v94-pip-mode :is(#bgfx, #nova) { visibility: hidden !important; }
+
+html.low-ram-guard :is(.v94-wf-bar, .armaco-vinyl-spin),
+body.audio-load-guard :is(.v94-wf-bar, .armaco-vinyl-spin) {
+  animation: none !important;
+  will-change: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body :is(.v94-wf-bar, #v7MeshBackdrop, .armaco-vinyl-spin) {
+    animation: none !important;
+  }
+}
+
+@media (max-width: 540px) {
+  body #v7PlayerBrandRow,
+  body #v7PlayerActions { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+  body #v7PlayerBrandRow > div:last-child { min-width: 0; }
+  body #v7DolbyStatusText { white-space: normal !important; }
+  body #v94MainBottomNav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
+    padding-inline: 4px;
+  }
+  body #v94MainBottomNav .v7-nav-tab {
+    min-width: 0;
+    padding-inline: 3px !important;
+    white-space: normal;
+    text-align: center;
+  }
+}

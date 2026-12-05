@@ -1,0 +1,115 @@
+package com.example
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.util.UUID
+
+/** Owns just one incomplete chunked export. Never overwrites an existing public file. */
+class ExportSink(private val context: Context) {
+    private var out: OutputStream? = null
+    private var file: File? = null
+    private var uri: Uri? = null
+    private var remaining: Long = 0L
+    private var token: String? = null
+
+    private val safeNameRegex = Regex("[A-Za-z0-9_. -]{1,180}")
+
+    @Synchronized
+    fun begin(name: String?, mime: String?, bytes: Long): String {
+        if (out != null || name == null || !safeNameRegex.matches(name) || name.startsWith(".") ||
+            bytes <= 0 || bytes > 0xffffffffL || mime == null || mime.length > 100
+        ) {
+            return ""
+        }
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/TigerBeatsStudio")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val inserted = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IOException("Insert failed")
+                uri = inserted
+                out = context.contentResolver.openOutputStream(inserted)
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    "TigerBeatsStudio"
+                )
+                if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Mkdirs failed")
+                val dest = File(dir, name)
+                if (!dest.createNewFile()) throw IOException("File exists")
+                file = dest
+                out = FileOutputStream(dest)
+            }
+            if (out == null) throw IOException("No output stream")
+            remaining = bytes
+            UUID.randomUUID().toString().also { token = it }
+        } catch (_: Exception) {
+            discard()
+            ""
+        }
+    }
+
+    @Synchronized
+    fun append(id: String?, data: String?): Boolean {
+        if (token == null || token != id) return false
+        return try {
+            if (data == null || data.length > 262144) throw IOException("Chunk too large")
+            val block = Base64.decode(data, Base64.NO_WRAP)
+            if (block.size > remaining) throw IOException("Overflow")
+            out?.write(block)
+            remaining -= block.size
+            true
+        } catch (_: Exception) {
+            discard()
+            false
+        }
+    }
+
+    @Synchronized
+    fun finish(id: String?, commit: Boolean): Boolean {
+        if (token == null || token != id) return false
+        return try {
+            if (!commit || remaining != 0L) throw IOException("Incomplete")
+            out?.close()
+            out = null
+            uri?.let { target ->
+                val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                if (context.contentResolver.update(target, ready, null, null) != 1) {
+                    throw IOException("Commit failed")
+                }
+            }
+            uri = null
+            file = null
+            token = null
+            true
+        } catch (_: Exception) {
+            discard()
+            false
+        }
+    }
+
+    @Synchronized
+    fun discard() {
+        try { out?.close() } catch (_: IOException) {}
+        try { uri?.let { context.contentResolver.delete(it, null, null) } } catch (_: RuntimeException) {}
+        file?.delete()
+        uri = null
+        file = null
+        token = null
+        out = null
+    }
+}

@@ -1,0 +1,89 @@
+/* Drop-in V10 Liquid 3D Visual Polish for TigerBeats Studio — Armaco MG Edition */
+#v7MiniPlayer {
+  position: relative;
+  overflow: hidden;
+  border-top: 2px solid rgba(var(--liquid-rim), 0.72) !important;
+  box-shadow: 0 -6px 22px rgba(0, 0, 0, 0.35);
+  transition: transform 220ms cubic-bezier(0.05, 0.7, 0.1, 1.0);
+}
+
+/* Live AlgerMusicPlayer-style 2px glowing top progress rail driven by --v10-progress */
+#v7MiniPlayer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 2px;
+  width: var(--v10-progress, 0%);
+  background: linear-gradient(90deg, rgba(var(--liquid-rim), 0.95), var(--liquid-light, #d4fffa));
+  box-shadow: 0 0 8px rgba(var(--liquid-rim), 0.85);
+  pointer-events: none;
+  transition: width 260ms linear;
+  z-index: 2;
+}
+
+html.light-theme #v7MiniPlayer {
+  border-top-color: rgba(244, 63, 94, 0.55) !important;
+  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.10);
+}
+
+html.light-theme #v7MiniPlayer::before {
+  background: linear-gradient(90deg, #f43f5e, #fb7185);
+  box-shadow: 0 0 6px rgba(244, 63, 94, 0.45);
+}
+
+#v7SeekSlider {
+  accent-color: rgb(var(--liquid-rim));
+  height: 6px;
+  border-radius: 999px;
+}
+
+html.light-theme #v7SeekSlider {
+  accent-color: #f43f5e;
+}
+
+#v94MainBottomNav .v7-nav-tab[aria-selected="true"],
+#v94MainBottomNav .v7-nav-tab.active {
+  background: rgba(var(--liquid-rim), 0.16);
+  border-radius: 12px;
+  color: var(--liquid-light);
+}
+
+html.light-theme #v94MainBottomNav .v7-nav-tab[aria-selected="true"],
+html.light-theme #v94MainBottomNav .v7-nav-tab.active {
+  background: rgba(244, 63, 94, 0.14);
+  color: #be123c;
+}
+
+#ytAndroidHub .studio-panel,
+#v7YtResultsGrid > * {
+  transition: transform 140ms cubic-bezier(0.2, 0.0, 0.0, 1.0), border-color 140ms ease;
+}
+
+#v7YtResultsGrid > *:active {
+  transform: scale(0.985);
+}
+
+#armacoStatsHud {
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  white-space: pre;
+}
+
+html.low-ram-guard #v7MiniPlayer,
+html.low-ram-guard #v7MiniPlayer::before,
+html.low-ram-guard #armacoStatsHud {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #v7MiniPlayer,
+  #v7MiniPlayer::before,
+  #ytAndroidHub .studio-panel,
+  #v7YtResultsGrid > * {
+    transition: none !important;
+  }
+}

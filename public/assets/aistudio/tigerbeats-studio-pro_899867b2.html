@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070d1a">
+  <meta name="description" content="Tigerbeats Studio — the Armaco MG Edition. An exploration of sound, identity, and the future of music.">
+  <title>Tigerbeats Studio — Armaco MG Edition</title>
+  <style>
+:root{color-scheme:dark;--bg:#070d1a;--surface:#0c1622;--text:#effcf5;--muted:#8da4a7;--cyan:#43e8d2;--lime:#c7ed6b;--border:rgba(159,230,213,.15);--gradient:linear-gradient(110deg,#43e8d2,#a8ec90 65%,#d6e966);--shell:1340px}
+*,*::before,*::after{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:85px}body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,Helvetica,sans-serif;-webkit-font-smoothing:antialiased}a{color:inherit;text-decoration:none}button,input{font:inherit}button{cursor:pointer}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-offset:4px}::selection{background:#3edbc1;color:#07121b}.shell{width:min(var(--shell),calc(100% - 10%));margin:auto}.skip-link{position:fixed;top:-100px;left:12px;z-index:100;background:var(--cyan);color:#06151b;padding:12px}.skip-link:focus{top:12px}.site-header{height:78px;position:sticky;top:0;z-index:20;background:rgba(7,13,26,.86);backdrop-filter:blur(18px);border-bottom:1px solid var(--border)}.header-inner{height:100%;display:flex;align-items:center;justify-content:space-between;gap:30px}.brand{display:inline-flex;align-items:center;gap:12px;font-size:13px;font-weight:900;letter-spacing:.12em;white-space:nowrap}.brand small{display:block;margin-top:4px;color:#829a9e;font-size:8px;letter-spacing:.35em}.brand-icon{width:36px;height:36px;display:grid;place-items:center;border:1px solid #4bd9c4;color:#c6f9df;font-size:22px;letter-spacing:-.13em;transform:skew(-8deg)}.brand-icon span{color:var(--cyan)}.desktop-nav{display:flex;align-items:center;gap:40px;color:#a0b2b3;font-size:12px}.desktop-nav a:hover,.mobile-nav a:hover{color:var(--cyan)}.header-cta{font-size:10px;letter-spacing:.12em;font-weight:700;border:1px solid #385e5b;padding:14px 18px}.header-cta span{color:var(--cyan);margin-left:14px}.header-cta:hover{border-color:var(--cyan)}.menu-toggle,.mobile-nav{display:none}.hero{position:relative;overflow:hidden;background:radial-gradient(ellipse at 75% 44%,rgba(20,108,103,.21),transparent 38%),linear-gradient(145deg,#080f1c,#07121b 60%,#080e19)}.hero-grid{position:absolute;inset:0;opacity:.18;background-image:linear-gradient(rgba(102,202,186,.1) 1px,transparent 1px),linear-gradient(90deg,rgba(102,202,186,.1) 1px,transparent 1px);background-size:80px 80px;mask-image:linear-gradient(to right,transparent,#000)}.hero-inner{min-height:660px;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:30px;position:relative}.hero-copy{padding:90px 0}.eyebrow,.section-index{color:#8aa5a6;font-size:10px;font-weight:700;letter-spacing:.17em}.eyebrow{display:flex;align-items:center;gap:12px}.live-dot,.console-dot{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 12px var(--cyan);display:inline-block;flex:none}.eyebrow-line{width:40px;height:1px;background:#3f6c67}.hero h1,.section h2{font-size:clamp(4rem,7vw,7.3rem);line-height:.98;letter-spacing:-.075em;margin:35px 0 25px;font-weight:800}.hero h1 span,.section h2 em{font-style:normal;background:var(--gradient);background-clip:text;-webkit-background-clip:text;color:transparent}.hero-description,.section-intro{color:var(--muted);font-size:15px;line-height:1.9;max-width:460px}.hero-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:36px}.button{min-height:52px;display:inline-flex;align-items:center;justify-content:center;gap:25px;padding:0 21px;font-size:10px;font-weight:800;letter-spacing:.1em;transition:transform .2s,border-color .2s,box-shadow .2s}.button:hover{transform:translateY(-3px)}.button-primary{background:var(--gradient);color:#07151b;box-shadow:0 8px 30px rgba(64,231,201,.12)}.button-primary:hover{box-shadow:0 8px 35px rgba(64,231,201,.3)}.button-ghost{border:1px solid #32504e;color:#d1e4df}.button-ghost:hover{border-color:var(--cyan)}.play-icon{color:var(--cyan);font-size:10px}.hero-meta{display:flex;gap:28px;margin-top:75px;color:#6b8385;font-size:9px;letter-spacing:.13em;font-weight:700}.hero-meta i{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--cyan);margin-right:6px}.hero-art{position:relative;min-height:530px;display:flex;align-items:center;justify-content:center}.hero-art:before{content:"";position:absolute;width:65%;aspect-ratio:1;background:radial-gradient(circle,rgba(29,226,192,.17),transparent 70%);filter:blur(15px)}.art-orbit{position:absolute;aspect-ratio:1;border:1px solid rgba(115,230,196,.13);border-radius:50%;width:80%}.orbit-two{width:95%;border-color:rgba(115,230,196,.06)}.orbit-three{width:65%;border-color:rgba(198,225,100,.16)}.art-label{position:absolute;top:12%;color:#9edfd1;font-size:10px;font-weight:700;letter-spacing:.3em}.art-label b{color:#d4ec80;margin-left:8px}.emblem-wrap{position:relative;width:72%;filter:drop-shadow(0 0 20px rgba(22,227,190,.18))}.emblem{width:100%;display:block}.art-bottom{position:absolute;bottom:12%;width:76%;display:flex;justify-content:space-between;align-items:center;color:#76918f;font-size:8px;letter-spacing:.14em;line-height:1.8}.art-bottom strong{color:#b5d9cb;font-size:9px}.art-bottom>span:last-child{text-align:right}.mini-wave,.waveform{display:flex;align-items:center;gap:4px}.mini-wave i,.waveform i{display:block;width:4px;border-radius:4px;background:var(--gradient);height:10px}.mini-wave i:nth-child(3n),.waveform i:nth-child(3n){height:28px}.mini-wave i:nth-child(3n + 1),.waveform i:nth-child(3n + 1){height:17px}.orbit-point{position:absolute;right:13%;top:26%;width:6px;height:6px;background:var(--lime);border-radius:50%;box-shadow:0 0 15px var(--lime)}.hero-bottom{position:relative;display:flex;justify-content:space-between;gap:15px;padding:23px 0;border-top:1px solid var(--border);color:#718c8d;font-size:9px;font-weight:700;letter-spacing:.12em}.hero-bottom span span{color:var(--cyan);margin-left:8px}.divider{color:var(--cyan)}.ticker{overflow:hidden;background:var(--gradient);color:#09211e;padding:15px 0;white-space:nowrap;font-size:10px;font-weight:900;letter-spacing:.16em}.ticker div{width:max-content;animation:marquee 36s linear infinite}.ticker span{margin:0 32px}@keyframes marquee{to{transform:translateX(-50%)}}.section{padding:120px 0}.section-top{display:flex;align-items:end;justify-content:space-between;gap:30px;margin-bottom:50px}.section-index{margin:0}.section-index span{color:var(--cyan)}.section h2{font-size:clamp(3.5rem,6vw,6rem);margin:27px 0 0}.section-top .section-intro{max-width:370px;margin:0 0 5px}.feature-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.feature-card{min-height:340px;padding:25px 28px;background:#0b1520;border:1px solid var(--border);transition:transform .25s,border-color .25s}.feature-card:hover{transform:translateY(-5px);border-color:rgba(67,232,210,.5)}.feature-card.featured{background:linear-gradient(145deg,#112c2c,#0b1a22)}.feature-number{display:flex;justify-content:space-between;color:#708b8b;font-size:10px;letter-spacing:.12em}.feature-number span{color:var(--cyan);font-size:17px}.feature-symbol{height:105px;display:flex;align-items:center;color:var(--cyan);margin:15px 0}.rings{position:relative}.rings i{position:absolute;width:52px;height:52px;border:1px solid var(--cyan);border-radius:50%}.rings i:nth-child(2){left:22px}.rings i:nth-child(3){left:44px}.waveform i{width:6px;height:19px}.waveform i:nth-child(3n){height:60px}.waveform i:nth-child(3n + 1){height:37px}.star{font-size:70px;color:#a8e987}.feature-card h3{font-size:23px;letter-spacing:-.04em;margin:0 0 13px}.feature-card h3 span,.console-title h3 span{color:var(--cyan)}.feature-card p{color:var(--muted);font-size:13px;line-height:1.8;max-width:300px}.feature-tag{margin-top:28px;color:#678381;font-size:9px;letter-spacing:.13em}.lab{background:radial-gradient(circle at 75% 50%,rgba(31,154,125,.12),transparent 38%),#0a141d;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}.lab-layout{display:grid;grid-template-columns:.8fr 1.2fr;align-items:center;gap:8%}.lab-copy .section-intro{margin-top:28px}.lab-note{display:flex;align-items:center;gap:15px;margin-top:55px}.lab-note>span{font-size:32px;color:var(--cyan)}.lab-note p{color:#648582;font-size:9px;letter-spacing:.1em;line-height:2}.lab-note strong{color:#bad3cc;font-size:11px;letter-spacing:0}.lab-console{background:#0a131c;border:1px solid #254442;box-shadow:0 30px 80px rgba(0,0,0,.25);padding:25px}.console-head,.console-footer{display:flex;justify-content:space-between;align-items:center;gap:10px;color:#70908c;font-size:9px;letter-spacing:.11em;font-weight:700}.console-head{padding-bottom:20px;border-bottom:1px solid var(--border)}.console-dot{width:6px;height:6px;margin-right:8px}.console-title{display:flex;justify-content:space-between;align-items:center;margin:27px 0 20px}.console-caption{color:#70938e;font-size:9px;letter-spacing:.15em;font-weight:700}.console-title h3{font-size:26px;letter-spacing:-.04em;margin:8px 0 0}.console-mark{font-size:30px;color:var(--lime)}.pads{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}.pad{position:relative;min-height:115px;text-align:left;padding:15px;border:1px solid #28524c;background:linear-gradient(145deg,#153831,#102522);color:#d9f9e8;transition:transform .12s,filter .12s}.pad:nth-child(2){background:linear-gradient(145deg,#14333a,#10252b)}.pad:nth-child(3){background:linear-gradient(145deg,#353c24,#232c20)}.pad:hover,.pad.is-active{filter:brightness(1.4);transform:translateY(-2px)}.pad span,.pad strong{display:block}.pad span{font-size:8px;color:#a0c9bb;letter-spacing:.1em}.pad strong{font-size:20px;letter-spacing:-.03em;margin-top:25px}.pad i{position:absolute;right:15px;bottom:15px;font-style:normal;color:var(--cyan)}.sequencer-header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:28px 0 17px}.sequencer-header p{font-size:11px;color:var(--muted);margin:6px 0 0}.play-button{border:1px solid #4dc9b6;background:transparent;color:#b7f7e4;padding:11px 14px;font-size:9px;letter-spacing:.08em;font-weight:700;white-space:nowrap}.play-button:hover,.play-button[aria-pressed=true]{background:var(--cyan);color:#07151b}.sequencer{display:grid;gap:8px}.sequence-row{display:grid;grid-template-columns:44px repeat(8,minmax(0,1fr));gap:6px;align-items:center}.sequence-label{color:#89a6a1;font-size:9px;letter-spacing:.06em}.step{height:29px;border:1px solid #28403e;background:#142421;transition:background .1s,box-shadow .1s}.step[aria-pressed=true]{background:#3acbae;border-color:#50e9ce}.step.current{box-shadow:inset 0 0 0 2px #e5f5b2}.console-footer{border-top:1px solid var(--border);margin-top:22px;padding-top:18px}.console-footer strong{color:#c5ebdf;margin-left:5px}.console-footer input{accent-color:#52dec5;max-width:120px;min-width:40px;flex:1}.console-footer button{color:#9bbeb5;border:0;background:none;font-size:9px;letter-spacing:.08em}.console-footer button:hover{color:var(--cyan)}.sound-status{margin:18px 0 0;color:#87a59f;font-size:11px;line-height:1.5}.vision{text-align:center;overflow:hidden;background:radial-gradient(ellipse at 50% 80%,rgba(35,146,116,.14),transparent 55%)}.vision-inner{position:relative}.vision-mark{font-size:48px;color:var(--cyan);margin-top:55px}.vision h2{margin-top:18px}.vision p:not(.section-index){max-width:480px;margin:25px auto 32px;color:var(--muted);font-size:15px;line-height:1.8}.vision-coordinates{margin-top:75px;color:#617b79;font-size:9px;letter-spacing:.16em;line-height:1.8}footer{border-top:1px solid var(--border);background:#070d16}.footer-main{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:55px 0}.footer-main p{color:#718b89;font-size:10px;line-height:1.8;letter-spacing:.1em}.back-top{font-size:10px;letter-spacing:.1em;color:#a8d9cb}.back-top:hover{color:var(--cyan)}.footer-bottom{border-top:1px solid var(--border);padding:20px 0;display:flex;justify-content:space-between;gap:15px;color:#66807d;font-size:9px;letter-spacing:.1em}
+@media(max-width:900px){.shell{width:min(100% - 40px,var(--shell))}.desktop-nav{gap:20px}.hero-inner{min-height:560px}.hero h1{font-size:clamp(3.5rem,7vw,5rem)}.hero-art{min-height:430px}.hero-meta{margin-top:45px}.lab-layout{gap:5%;grid-template-columns:1fr 1.2fr}.section{padding:90px 0}}
+@media(max-width:700px){.site-header{height:68px}.desktop-nav,.header-cta{display:none}.menu-toggle{display:flex;flex-direction:column;justify-content:center;gap:6px;width:42px;height:42px;border:1px solid var(--border);background:transparent;padding:10px}.menu-toggle span{height:1px;width:100%;background:var(--cyan);transition:transform .2s}.menu-toggle[aria-expanded=true] span:first-child{transform:translateY(3.5px) rotate(45deg)}.menu-toggle[aria-expanded=true] span:last-child{transform:translateY(-3.5px) rotate(-45deg)}.mobile-nav:not([hidden]){display:flex;position:absolute;top:68px;left:0;right:0;flex-direction:column;background:#0a1620;border-bottom:1px solid var(--border);padding:15px 20px 22px}.mobile-nav a{padding:13px 0;color:#b7ccc6;font-size:13px}.hero-inner{display:flex;flex-direction:column;gap:0}.hero-copy{padding:75px 0 0;width:100%}.hero h1{font-size:clamp(3.6rem,11vw,5.5rem)}.hero-description{font-size:14px}.hero-meta{margin-top:35px;flex-wrap:wrap}.hero-art{width:100%;min-height:410px}.art-orbit{width:min(80%,360px)}.orbit-two{width:min(95%,430px)}.orbit-three{width:min(65%,295px)}.emblem-wrap{width:min(72%,325px)}.art-label{top:10%}.art-bottom{bottom:9%;width:min(80%,360px)}.hero-bottom span:nth-child(2){display:none}.section{padding:75px 0}.section-top{display:block}.section-top .section-intro{margin-top:25px}.feature-grid{grid-template-columns:1fr}.feature-card{min-height:280px}.feature-symbol{height:70px}.lab-layout{grid-template-columns:1fr;gap:35px}.lab-note{margin-top:25px}.footer-main{flex-wrap:wrap}.footer-main p{display:none}.footer-bottom{font-size:8px;flex-wrap:wrap}}
+@media(max-width:400px){.shell{width:calc(100% - 32px)}.hero h1{font-size:3.3rem}.hero-actions .button{width:100%}.hero-art{min-height:350px}.eyebrow{font-size:8px;gap:7px}.eyebrow-line{width:20px}.lab-console{padding:16px}.pad{padding:10px;min-height:100px}.pad strong{font-size:16px}.pad span{font-size:7px}.sequence-row{grid-template-columns:36px repeat(8,minmax(0,1fr));gap:4px}.step{height:26px}.console-footer{flex-wrap:wrap}.console-footer input{max-width:90px}}
+.connect{position:relative;overflow:hidden;border-top:1px solid var(--border);background:radial-gradient(ellipse at 12% 30%,rgba(33,172,143,.13),transparent 38%),#08121b}.connect::before{content:"";position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(rgba(102,202,186,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(102,202,186,.035) 1px,transparent 1px);background-size:72px 72px;mask-image:linear-gradient(to bottom,transparent,#000,transparent)}.connect .shell{position:relative}.connect-heading{display:flex;justify-content:space-between;align-items:end;gap:30px;margin-bottom:50px}.connect-heading .section-intro{max-width:370px;margin:0 0 5px}.connect-grid{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:12px}.connect-card{display:flex;flex-direction:column;align-items:flex-start;min-width:0;min-height:330px;padding:26px;border:1px solid var(--border);background:linear-gradient(145deg,rgba(17,41,44,.85),rgba(9,21,29,.95));transition:border-color .25s,transform .25s}.connect-card:hover{border-color:rgba(67,232,210,.45);transform:translateY(-4px)}.connect-apk{background:radial-gradient(circle at 85% 20%,rgba(166,235,125,.15),transparent 40%),linear-gradient(145deg,#173c38,#0b1c23)}.connect-card-top{width:100%;display:flex;justify-content:space-between;gap:12px;color:#86aaa1;font-size:9px;font-weight:700;letter-spacing:.15em}.connect-card-top span:last-child{color:var(--cyan);font-size:16px}.connect-icon{display:grid;place-items:center;width:54px;height:54px;margin:30px 0 22px;border:1px solid rgba(67,232,210,.35);color:var(--cyan);font-size:32px;box-shadow:inset 0 0 20px rgba(67,232,210,.06)}.connect-icon-small{font-size:21px;font-weight:700}.connect-card h3{margin:0;font-size:26px;letter-spacing:-.04em;line-height:1.05}.connect-card h3 span{color:var(--cyan)}.connect-card p{max-width:290px;color:var(--muted);font-size:13px;line-height:1.7;margin:14px 0 25px}.connect-action{width:100%;display:flex;justify-content:space-between;gap:10px;margin-top:auto;padding:15px 0 0;border:0;border-top:1px solid var(--border);background:none;color:#86aaa1;text-align:left;font-size:9px;font-weight:700;letter-spacing:.1em}.connect-action:disabled{cursor:not-allowed}.connect-action span{color:var(--cyan)}.connect-bottom{display:flex;justify-content:space-between;gap:15px;margin-top:28px;color:#658781;font-size:9px;font-weight:700;letter-spacing:.12em}.connect-bottom i{display:inline-block;width:6px;height:6px;margin-right:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+@media(max-width:700px){.connect-heading{display:block}.connect-heading .section-intro{margin-top:25px}.connect-grid{grid-template-columns:1fr}.connect-card{min-height:270px}.connect-bottom{flex-wrap:wrap}}
+/* Armaco / 3010 visual layer */
+.hero{isolation:isolate;background:radial-gradient(ellipse at 75% 42%,rgba(19,185,157,.2),transparent 37%),radial-gradient(ellipse at 15% 85%,rgba(19,83,117,.18),transparent 40%),linear-gradient(145deg,#060b17,#071720 65%,#080e19)}
+.hero-particles{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.8}
+.hero-grid{opacity:.28;transform:perspective(900px) rotateX(12deg) scale(1.25);transform-origin:center bottom;mask-image:radial-gradient(ellipse at 75% 65%,#000,transparent 70%)}
+.hero::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 35%,rgba(99,255,220,.035) 50%,transparent 65%);background-size:220% 100%;animation:light-sweep 12s ease-in-out infinite}
+.hero-inner,.hero-bottom{z-index:1}.hero h1{text-shadow:0 5px 50px rgba(67,232,210,.08)}
+.hero-art{isolation:isolate}.hero-art::after{content:"";position:absolute;width:75%;aspect-ratio:1;border-radius:50%;background:conic-gradient(from 0deg,transparent 0deg,rgba(67,232,210,.18) 55deg,transparent 90deg,transparent 210deg,rgba(199,237,107,.11) 250deg,transparent 285deg);filter:blur(22px);z-index:-1;animation:orbit-spin 28s linear infinite}
+.art-orbit{box-shadow:inset 0 0 30px rgba(47,220,194,.025),0 0 20px rgba(47,220,194,.025)}.orbit-one{border-style:dashed;animation:orbit-spin 55s linear infinite}.orbit-two{animation:orbit-spin 80s linear infinite reverse}.orbit-three{box-shadow:0 0 35px rgba(67,232,210,.06),inset 0 0 35px rgba(67,232,210,.04)}
+.emblem-wrap{animation:emblem-float 7s ease-in-out infinite;filter:drop-shadow(0 0 12px rgba(22,227,190,.3)) drop-shadow(0 0 35px rgba(22,227,190,.14))}.orbit-point{animation:signal-pulse 3s ease-in-out infinite}.live-dot,.console-dot{animation:signal-pulse 2.8s ease-in-out infinite}
+.site-header{box-shadow:0 8px 35px rgba(0,0,0,.12)}.button-primary{position:relative;overflow:hidden}.button-primary::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 25%,rgba(255,255,255,.35) 50%,transparent 75%);transform:translateX(-150%);transition:transform .7s}.button-primary:hover::after{transform:translateX(150%)}
+.feature-card,.connect-card,.lab-console{position:relative;overflow:hidden}.feature-card::before,.connect-card::before,.lab-console::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(135deg,rgba(255,255,255,.045),transparent 35%);opacity:.8}.feature-card:hover,.connect-card:hover{box-shadow:0 18px 55px rgba(0,0,0,.25),0 0 25px rgba(67,232,210,.06)}
+.lab-console{box-shadow:0 30px 80px rgba(0,0,0,.35),0 0 55px rgba(48,220,189,.05)}.pad:active{transform:scale(.97);box-shadow:inset 0 0 25px rgba(67,232,210,.2)}.step[aria-pressed=true]{box-shadow:0 0 12px rgba(67,232,210,.25)}.step.current{box-shadow:inset 0 0 0 2px #e5f5b2,0 0 14px rgba(199,237,107,.3)}
+.vision{position:relative;isolation:isolate}.vision::before{content:"";position:absolute;width:min(70vw,700px);aspect-ratio:1;left:50%;top:50%;transform:translate(-50%,-50%);border:1px solid rgba(67,232,210,.09);border-radius:50%;box-shadow:0 0 0 60px rgba(67,232,210,.025),0 0 0 120px rgba(67,232,210,.018);pointer-events:none;z-index:-1}.vision-mark{text-shadow:0 0 25px rgba(67,232,210,.45)}
+@keyframes orbit-spin{to{transform:rotate(360deg)}}@keyframes emblem-float{50%{transform:translateY(-10px)}}@keyframes signal-pulse{50%{opacity:.6;box-shadow:0 0 20px var(--cyan)}}@keyframes light-sweep{0%,15%{background-position:100% 0}65%,100%{background-position:0 0}}
+@media(max-width:700px){.hero-grid{background-size:55px 55px}.vision::before{width:80vw}.feature-card:hover,.connect-card:hover{transform:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+
+/* Sound Lab Pro controls — designed to extend the original Tigerbeats look. */
+.pads{grid-template-columns:repeat(4,minmax(0,1fr))}
+.pad-clap{background:linear-gradient(145deg,#302a43,#1d2034)}
+.sequencer-scroll{width:100%;overflow-x:auto;padding:2px 0 8px;scrollbar-color:#2c756b #101d24;scrollbar-width:thin}
+.sequencer{min-width:510px;gap:9px}
+.sequence-row{grid-template-columns:42px repeat(16,minmax(0,1fr));gap:5px}
+.step{height:30px;border-radius:3px;padding:0;min-width:0}
+.step:nth-of-type(4n + 2){margin-right:3px}
+.step[aria-pressed=true]{background:linear-gradient(135deg,#4ce0bd,#9be58a);border-color:#8df3d2}
+.step.current{outline:2px solid #e9f5b4;outline-offset:1px}
+.studio-controls{display:flex;align-items:end;gap:7px;flex-wrap:wrap;margin:15px 0 12px}
+.control-field{display:grid;gap:6px;color:#70938e;font-size:8px;font-weight:700;letter-spacing:.12em;flex:1;min-width:130px}
+.control-field select{width:100%;min-height:34px;padding:0 9px;background:#101f27;border:1px solid #28524c;color:#d9f9e8;font-size:10px;letter-spacing:.04em}
+.utility-button{min-height:34px;padding:0 10px;border:1px solid #31534e;background:#0d1c22;color:#a9d9ca;font-size:8px;font-weight:700;letter-spacing:.08em}
+.utility-button:hover,.utility-button:focus-visible{border-color:var(--cyan);color:var(--cyan)}
+.advanced-footer{display:grid;grid-template-columns:auto minmax(65px,1fr) auto minmax(65px,1fr) auto minmax(65px,1fr) auto;gap:9px;align-items:center;margin-top:12px}
+.advanced-footer label{white-space:nowrap}.advanced-footer input{width:100%;min-width:0;accent-color:#43e8d2}.advanced-footer button{border:0;background:none;color:#a9d9ca;font-size:8px;font-weight:700;letter-spacing:.08em;white-space:nowrap}
+.sound-status{min-height:16px}
+@media(max-width:700px){.pads{grid-template-columns:repeat(2,minmax(0,1fr))}.pad{min-height:95px}.pad strong{margin-top:18px}.advanced-footer{grid-template-columns:auto 1fr;gap:8px 12px}.advanced-footer button{grid-column:1/-1;text-align:right;padding:8px 0}.sequencer{min-width:510px}}
+@media(max-width:400px){.studio-controls{gap:6px}.control-field{min-width:100%;}.utility-button{flex:1}.sequencer-header{align-items:flex-end}.play-button{padding:10px 9px;font-size:8px}}
+
+/* Keep the MG mark and the DAW link visible in the compact header. */
+.site-header .brand-logo{display:block;width:42px;height:42px;flex:none}
+.site-header .brand small{color:#a0b2b3}
+.site-header .header-inner{gap:18px}
+.site-header .desktop-nav{gap:clamp(16px,2.6vw,40px)}
+.site-header .header-cta{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 14px;white-space:nowrap}
+.site-header .header-cta span{margin-left:0}
+.site-header a:focus-visible,.site-header button:focus-visible{outline:2px solid var(--cyan);outline-offset:4px}
+@media(max-width:700px){
+  .site-header .header-inner{justify-content:start;gap:10px}
+  .site-header .brand{margin-right:auto;gap:8px}
+  .site-header .brand-logo{width:36px;height:36px}
+  .site-header .header-cta{padding:0 10px}
+  .site-header .menu-toggle{flex:none}
+}
+@media(max-width:360px){
+  .site-header .header-inner{gap:8px}
+  .site-header .brand{font-size:12px;gap:6px}
+  .site-header .brand-logo{width:32px;height:32px}
+  .site-header .header-cta span{display:none}
+}
+</style>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="#home" aria-label="Tigerbeats Studio home">
+        <img class="brand-logo" src="app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png" width="42" height="42" alt="">
+        <span>TIGERBEATS <small>STUDIO</small></span>
+      </a>
+      <nav class="desktop-nav" aria-label="Main navigation">
+        <a href="#experience">Experience</a>
+        <a href="#soundlab">Sound lab</a>
+        <a href="#vision">Our vision</a>
+        <a href="#connect">Connect</a>
+        <a href="https://github.com/mayankg900" aria-label="Developer profile on GitHub">Profile</a>
+      </nav>
+      <a class="header-cta" href="app/src/main/assets/index.html">OPEN DAW <span aria-hidden="true">↗</span></a>
+      <button class="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-nav"><span></span><span></span></button>
+    </div>
+    <nav class="mobile-nav" id="mobile-nav" aria-label="Mobile navigation" hidden>
+      <a href="#experience">Experience</a>
+      <a href="#soundlab">Sound lab</a>
+      <a href="#vision">Our vision</a>
+      <a href="#connect">Connect</a>
+      <a href="https://github.com/mayankg900" aria-label="Developer profile on GitHub">Profile</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="home">
+      <canvas class="hero-particles" id="hero-particles" aria-hidden="true"></canvas>
+      <div class="hero-grid" aria-hidden="true"></div>
+      <div class="shell hero-inner">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="live-dot"></span> THE FUTURE HAS A FREQUENCY <span class="eyebrow-line"></span> 3010 / 01</div>
+          <h1>Sound beyond<br><span>the ordinary.</span></h1>
+          <p class="hero-description">A new dimension of sound, built for those who hear the world differently. Welcome to the next era of Tigerbeats.</p>
+          <div class="hero-actions"><a class="button button-primary" href="#soundlab">EXPLORE THE SOUND <span aria-hidden="true">↗</span></a><a class="button button-ghost" href="#experience"><span class="play-icon" aria-hidden="true">▶</span> DISCOVER THE VISION</a></div>
+          <div class="hero-meta"><span><i></i> INDEPENDENT BY DESIGN</span><span>BUILT FOR WHAT'S NEXT</span></div>
+        </div>
+        <div class="hero-art" aria-label="Armaco MG Edition emblem">
+          <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div><div class="art-orbit orbit-three"></div>
+          <span class="art-label art-label-top">ARMACO MG EDITION <b>✳</b></span>
+          <div class="emblem-wrap">
+            <svg class="emblem" viewBox="0 0 500 330" role="img" aria-label="MG monogram inside a shield">
+              <defs><linearGradient id="neon" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#00e5e0"/><stop offset=".5" stop-color="#12c9a6"/><stop offset="1" stop-color="#e3ec44"/></linearGradient></defs>
+              <path d="M250 24 463 87v78c0 77-94 112-213 135C131 277 37 242 37 165V87Z" fill="none" stroke="url(#neon)" stroke-width="7" stroke-linejoin="round"/>
+              <path d="M102 250V86l62 91 62-91v164 M387 111a88 88 0 1 0 17 76h-78" fill="none" stroke="url(#neon)" stroke-width="17" stroke-linejoin="miter"/>
+            </svg>
+          </div>
+          <div class="art-bottom"><span>SONIC IDENTITY<br><strong>MG / 3010</strong></span><span class="mini-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span>FREQUENCY<br><strong>UNLIMITED</strong></span></div>
+          <span class="orbit-point" aria-hidden="true"></span>
+        </div>
+      </div>
+      <div class="shell hero-bottom"><span>SCROLL TO EXPLORE <span aria-hidden="true">↓</span></span><span>ARMACO MG EDITION <span class="divider">/</span> TIGERBEATS STUDIO</span><span>EST. IN THE FUTURE <span class="divider">✳</span></span></div>
+    </section>
+
+    <div class="ticker" aria-hidden="true"><div><span>BEYOND SOUND</span> ✳ <span>BUILT FOR THE FUTURE</span> ✳ <span>FEEL THE FREQUENCY</span> ✳ <span>ARMACO MG EDITION</span> ✳ <span>BEYOND SOUND</span> ✳ <span>BUILT FOR THE FUTURE</span> ✳</div></div>
+
+    <section class="experience section" id="experience">
+      <div class="shell">
+        <div class="section-top"><div><p class="section-index"><span>01 / THE EXPERIENCE</span> — A DIFFERENT KIND OF STUDIO</p><h2>Not just heard.<br><em>Felt.</em></h2></div><p class="section-intro">Where sound meets imagination. Tigerbeats is an invitation to create without limits and experience music in a whole new way.</p></div>
+        <div class="feature-grid">
+          <article class="feature-card"><div class="feature-number">01 <span>↗</span></div><div class="feature-symbol rings" aria-hidden="true"><i></i><i></i><i></i></div><h3>Sound with soul<span>.</span></h3><p>Every frequency has a feeling. We bring intention, energy, and character to every sound.</p><div class="feature-tag">THE FEELING / 01</div></article>
+          <article class="feature-card featured"><div class="feature-number">02 <span>↗</span></div><div class="feature-symbol waveform" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><h3>Made to move<span>.</span></h3><p>From the first pulse to the final echo, this is sound designed to take you somewhere new.</p><div class="feature-tag">THE MOVEMENT / 02</div></article>
+          <article class="feature-card"><div class="feature-number">03 <span>↗</span></div><div class="feature-symbol star" aria-hidden="true">✳</div><h3>Future in focus<span>.</span></h3><p>Bold ideas, fresh perspectives, and a little curiosity about what comes next.</p><div class="feature-tag">THE VISION / 03</div></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="lab section" id="soundlab">
+      <div class="shell lab-layout">
+        <div class="lab-copy"><p class="section-index"><span>02 / SOUND LAB</span> — YOUR TURN</p><h2>Make a little<br><em>noise.</em></h2><p class="section-intro">The future sounds better when you're part of it. Play the pads, shape a 16-step rhythm, and save the patterns you create.</p><div class="lab-note"><span>✳</span><p>GENERATED IN YOUR BROWSER<br><strong>Synthesized live in your browser. No sample packs required.</strong></p></div></div>
+        <div class="lab-console">
+          <div class="console-head"><div><span class="console-dot"></span> TIGERBEATS / SOUND LAB</div><span>INTERACTIVE_01</span></div>
+          <div class="console-title"><div><span class="console-caption">YOUR SIGNAL STARTS HERE</span><h3>Find your frequency<span>.</span></h3></div><span class="console-mark" aria-hidden="true">✳</span></div>
+          <div class="pads" aria-label="Sound pads">
+            <button class="pad pad-kick" data-sound="kick" type="button"><span>01 / LOW END</span><strong>KICK</strong><i>↗</i></button>
+            <button class="pad pad-snare" data-sound="snare" type="button"><span>02 / TEXTURE</span><strong>SNARE</strong><i>↗</i></button>
+            <button class="pad pad-hat" data-sound="hat" type="button"><span>03 / HIGH END</span><strong>HI-HAT</strong><i>↗</i></button>
+            <button class="pad pad-clap" data-sound="clap" type="button"><span>04 / BACKBEAT</span><strong>CLAP</strong><i>↗</i></button>
+          </div>
+          <div class="sequencer-header"><div><span class="console-caption">THE SEQUENCER / 16 STEPS</span><p>Tap a cell to switch a hit on or off.</p></div><button class="play-button" id="play-sequence" type="button" aria-pressed="false"><span aria-hidden="true">▶</span> PLAY LOOP</button></div>
+          <div class="sequencer-scroll"><div class="sequencer" id="sequencer" aria-label="Sixteen-step drum sequencer"></div></div>
+          <div class="studio-controls">
+            <label class="control-field" for="preset">PATTERN<select id="preset"><option value="starter">Neon starter</option><option value="house">House pulse</option><option value="breakbeat">Broken beat</option><option value="minimal">Minimal</option></select></label>
+            <button class="utility-button" id="random-beat" type="button">↻ RANDOM</button>
+            <button class="utility-button" id="save-beat" type="button">SAVE</button>
+            <button class="utility-button" id="load-beat" type="button">LOAD</button>
+            <button class="utility-button" id="export-beat" type="button">EXPORT</button>
+          </div>
+          <div class="console-footer advanced-footer">
+            <label for="tempo">TEMPO <strong id="tempo-value">110 BPM</strong></label><input id="tempo" type="range" min="60" max="180" value="110" aria-label="Tempo in beats per minute">
+            <label for="swing">SWING <strong id="swing-value">0%</strong></label><input id="swing" type="range" min="0" max="60" value="0" aria-label="Swing amount">
+            <label for="volume">VOLUME <strong id="volume-value">80%</strong></label><input id="volume" type="range" min="0" max="100" value="80" aria-label="Master volume">
+            <button id="clear-sequence" type="button">CLEAR ALL ↗</button>
+          </div>
+          <p class="sound-status" id="sound-status" role="status" aria-live="polite">Ready when you are. Sound starts after your first tap.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="vision section" id="vision"><div class="shell vision-inner"><p class="section-index"><span>03 / THE VISION</span> — ALWAYS IN MOTION</p><div class="vision-mark" aria-hidden="true">✳</div><h2>The future is<br><em>what we make it.</em></h2><p>For the curious. For the creators. For everyone who believes sound can take us further.</p><a class="button button-primary" href="#soundlab">CREATE YOUR SOUND <span aria-hidden="true">↗</span></a><div class="vision-coordinates" aria-hidden="true">TIGERBEATS STUDIO<br>ARMACO MG EDITION / 3010</div></div></section>
+
+    <section class="connect section" id="connect" aria-labelledby="connect-title">
+      <div class="shell">
+        <div class="connect-heading">
+          <div><p class="section-index"><span>04 / ACCESS POINT</span> — STAY CONNECTED</p><h2 id="connect-title">Your portal to<br><em>what's next.</em></h2></div>
+          <p class="section-intro">Take the experience further. Download the Android edition and connect with the people behind the frequency.</p>
+        </div>
+        <div class="connect-grid">
+          <article class="connect-card connect-apk">
+            <div class="connect-card-top"><span>01 / ANDROID EDITION</span><span aria-hidden="true">↘</span></div>
+            <div class="connect-icon" aria-hidden="true">↓</div>
+            <h3>Sound in your<br>orbit<span>.</span></h3>
+            <p>The Armaco MG experience, ready for your Android device once the app is available.</p>
+            <button class="connect-action" type="button" disabled>APK NOT YET AVAILABLE <span aria-hidden="true">↗</span></button>
+          </article>
+          <article class="connect-card">
+            <div class="connect-card-top"><span>02 / OPEN SOURCE</span><span aria-hidden="true">↗</span></div>
+            <div class="connect-icon connect-icon-small" aria-hidden="true">&lt;/&gt;</div>
+            <h3>Explore the code<span>.</span></h3>
+            <p>Find the project and follow its development on GitHub.</p>
+            <button class="connect-action" type="button" disabled>GITHUB LINK COMING SOON <span aria-hidden="true">↗</span></button>
+          </article>
+          <article class="connect-card">
+            <div class="connect-card-top"><span>03 / DIRECT SIGNAL</span><span aria-hidden="true">↗</span></div>
+            <div class="connect-icon connect-icon-small" aria-hidden="true">✈</div>
+            <h3>Start a signal<span>.</span></h3>
+            <p>Get in touch and stay connected with the studio on Telegram.</p>
+            <button class="connect-action" type="button" disabled>TELEGRAM LINK COMING SOON <span aria-hidden="true">↗</span></button>
+          </article>
+        </div>
+        <div class="connect-bottom"><span><i></i> ARMACO MG / ACCESS POINT</span><span>DESIGNED FOR THE NEXT FREQUENCY ✳</span></div>
+      </div>
+    </section>
+  </main>
+
+  <footer><div class="shell"><div class="footer-main"><a class="brand footer-brand" href="#home"><span class="brand-icon">T<span>.</span></span><span>TIGERBEATS <small>STUDIO</small></span></a><p>INDEPENDENT SOUND.<br>INFINITE POSSIBILITY.</p><a href="#home" class="back-top">BACK TO TOP ↑</a></div><div class="footer-bottom"><span>© <span id="year"></span> TIGERBEATS STUDIO</span><span>ARMACO MG EDITION <span class="divider">✳</span> MADE FOR THE FUTURE</span></div></div></footer>
+<script>
+(() => {
+  'use strict';
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+  const menuButton = $('.menu-toggle');
+  const mobileNav = $('#mobile-nav');
+  const setMenu = open => {
+    if (!menuButton || !mobileNav) return;
+    mobileNav.hidden = !open;
+    menuButton.setAttribute('aria-expanded', String(open));
+    menuButton.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+  };
+  menuButton?.addEventListener('click', () => setMenu(mobileNav.hidden));
+  mobileNav?.addEventListener('click', event => { if (event.target.closest('a')) setMenu(false); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && mobileNav && !mobileNav.hidden) { setMenu(false); menuButton?.focus(); } });
+  document.addEventListener('click', event => { if (mobileNav && !mobileNav.hidden && !mobileNav.contains(event.target) && !menuButton?.contains(event.target)) setMenu(false); });
+  window.addEventListener('resize', () => { if (window.innerWidth > 700) setMenu(false); });
+  const year = $('#year'); if (year) year.textContent = new Date().getFullYear();
+
+  const sequencer = $('#sequencer'), playButton = $('#play-sequence'), tempoInput = $('#tempo');
+  const swingInput = $('#swing'), volumeInput = $('#volume'), status = $('#sound-status');
+  if (!sequencer || !playButton || !tempoInput || !status) return;
+  const STEPS = 16;
+  const sounds = ['kick', 'snare', 'hat', 'clap'];
+  const labels = { kick: 'Kick', snare: 'Snare', hat: 'Hi-hat', clap: 'Clap' };
+  const blank = () => Object.fromEntries(sounds.map(sound => [sound, Array(STEPS).fill(false)]));
+  const presets = {
+    starter: {kick:[0,8],snare:[4,12],hat:[0,2,4,6,8,10,12,14],clap:[]},
+    house: {kick:[0,4,8,12],snare:[4,12],hat:[2,6,10,14],clap:[4,12]},
+    breakbeat: {kick:[0,3,7,10],snare:[4,12,14],hat:[0,2,3,6,8,10,11,14],clap:[12]},
+    minimal: {kick:[0,8],snare:[4,12],hat:[2,6,10,14],clap:[]}
+  };
+  let pattern = blank(), audioContext = null, masterGain = null, timer = null, stepIndex = 0;
+  let isPlaying = false;
+  function setStatus(message) { status.textContent = message; }
+  function applyPreset(name) {
+    pattern = blank();
+    const preset = presets[name] || presets.starter;
+    sounds.forEach(sound => (preset[sound] || []).forEach(index => { pattern[sound][index] = true; }));
+    renderSequencer(); setStatus(`${name.replace('-', ' ')} pattern loaded.`);
+  }
+  function renderSequencer() {
+    sequencer.replaceChildren();
+    sounds.forEach(sound => {
+      const row = document.createElement('div'); row.className = 'sequence-row';
+      const label = document.createElement('span'); label.className = 'sequence-label'; label.textContent = labels[sound].toUpperCase(); row.append(label);
+      pattern[sound].forEach((enabled, index) => {
+        const button = document.createElement('button'); button.type = 'button'; button.className = 'step';
+        button.dataset.sound = sound; button.dataset.step = String(index);
+        button.setAttribute('aria-label', `${labels[sound]}, step ${index + 1}`);
+        button.setAttribute('aria-pressed', String(enabled));
+        button.addEventListener('click', () => {
+          pattern[sound][index] = !pattern[sound][index];
+          button.setAttribute('aria-pressed', String(pattern[sound][index]));
+        });
+        row.append(button);
+      });
+      sequencer.append(row);
+    });
+  }
+  async function prepareAudio() {
+    try {
+      const AudioEngine = window.AudioContext || window.webkitAudioContext;
+      if (!AudioEngine) throw new Error('Web Audio is not supported here.');
+      if (!audioContext) {
+        audioContext = new AudioEngine(); masterGain = audioContext.createGain();
+        masterGain.gain.value = Number(volumeInput?.value ?? 80) / 100;
+        masterGain.connect(audioContext.destination);
+      }
+      if (audioContext.state === 'suspended') await audioContext.resume();
+      if (audioContext.state !== 'running') throw new Error('Audio could not start.');
+      return true;
+    } catch (error) { setStatus(error.message || 'Audio is unavailable in this browser.'); return false; }
+  }
+  function voice(sound, when = audioContext.currentTime) {
+    const gain = audioContext.createGain(); gain.connect(masterGain);
+    if (sound === 'kick') {
+      const osc = audioContext.createOscillator(); osc.type = 'sine';
+      osc.frequency.setValueAtTime(155, when); osc.frequency.exponentialRampToValueAtTime(42, when + .22);
+      gain.gain.setValueAtTime(.9, when); gain.gain.exponentialRampToValueAtTime(.001, when + .34);
+      osc.connect(gain); osc.start(when); osc.stop(when + .35);
+    } else {
+      const duration = sound === 'hat' ? .055 : sound === 'clap' ? .12 : .19;
+      const buffer = audioContext.createBuffer(1, Math.ceil(audioContext.sampleRate * duration), audioContext.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const source = audioContext.createBufferSource(); source.buffer = buffer;
+      const filter = audioContext.createBiquadFilter(); filter.type = 'highpass';
+      filter.frequency.value = sound === 'hat' ? 7200 : sound === 'clap' ? 1500 : 1050;
+      const level = sound === 'hat' ? .15 : sound === 'clap' ? .32 : .28;
+      gain.gain.setValueAtTime(level, when); gain.gain.exponentialRampToValueAtTime(.001, when + duration);
+      source.connect(filter); filter.connect(gain); source.start(when); source.stop(when + duration);
+    }
+  }
+  function flashPad(sound) {
+    const pad = $(`.pad[data-sound="${sound}"]`); if (!pad) return;
+    pad.classList.add('is-active'); window.setTimeout(() => pad.classList.remove('is-active'), 110);
+  }
+  $$('.pad').forEach(pad => pad.addEventListener('click', async () => {
+    if (!await prepareAudio()) return;
+    voice(pad.dataset.sound); flashPad(pad.dataset.sound); setStatus(`${labels[pad.dataset.sound]} triggered.`);
+  }));
+  function clearPlayhead() { $$('.step.current').forEach(cell => cell.classList.remove('current')); }
+  function stopLoop(message = 'Loop stopped.') {
+    if (timer !== null) window.clearTimeout(timer);
+    timer = null; isPlaying = false; stepIndex = 0; clearPlayhead();
+    playButton.setAttribute('aria-pressed', 'false'); playButton.innerHTML = '<span aria-hidden="true">▶</span> PLAY LOOP';
+    setStatus(message);
+  }
+  function tick() {
+    if (!isPlaying) return;
+    clearPlayhead();
+    $$(`.step[data-step="${stepIndex}"]`).forEach(cell => cell.classList.add('current'));
+    sounds.forEach(sound => { if (pattern[sound][stepIndex]) { voice(sound); flashPad(sound); } });
+    const currentStep = stepIndex; stepIndex = (stepIndex + 1) % STEPS;
+    const base = 60000 / Number(tempoInput.value) / 4;
+    const swing = Number(swingInput?.value || 0) / 100;
+    const delay = currentStep % 2 === 0 ? base * (1 + swing * .45) : base * (1 - swing * .45);
+    timer = window.setTimeout(tick, delay);
+  }
+  playButton.addEventListener('click', async () => {
+    if (isPlaying) return stopLoop();
+    playButton.disabled = true; const ready = await prepareAudio(); playButton.disabled = false;
+    if (!ready) return;
+    isPlaying = true; playButton.setAttribute('aria-pressed', 'true');
+    playButton.innerHTML = '<span aria-hidden="true">■</span> STOP LOOP';
+    setStatus('Loop playing. Change steps live while it runs.'); tick();
+  });
+  tempoInput.addEventListener('input', () => { $('#tempo-value').textContent = `${tempoInput.value} BPM`; });
+  swingInput?.addEventListener('input', () => { $('#swing-value').textContent = `${swingInput.value}%`; });
+  volumeInput?.addEventListener('input', () => {
+    $('#volume-value').textContent = `${volumeInput.value}%`;
+    if (masterGain && audioContext) masterGain.gain.setTargetAtTime(Number(volumeInput.value) / 100, audioContext.currentTime, .015);
+  });
+  $('#clear-sequence')?.addEventListener('click', () => { pattern = blank(); renderSequencer(); setStatus('Pattern cleared. Start building your own rhythm.'); });
+  $('#preset')?.addEventListener('change', event => applyPreset(event.target.value));
+  $('#random-beat')?.addEventListener('click', () => {
+    pattern = blank();
+    sounds.forEach((sound, lane) => pattern[sound] = Array.from({length:STEPS}, (_, i) => Math.random() < [0.24,0.17,0.52,0.10][lane]));
+    pattern.kick[0] = true; pattern.snare[4] = true; pattern.snare[12] = true;
+    renderSequencer(); setStatus('A fresh randomized groove is ready.');
+  });
+  $('#save-beat')?.addEventListener('click', () => {
+    try { localStorage.setItem('tigerbeats-pattern-v2', JSON.stringify({pattern, tempo:tempoInput.value, swing:swingInput?.value || 0})); setStatus('Beat saved on this device.'); }
+    catch { setStatus('Could not save here. Your browser may block local storage.'); }
+  });
+  $('#load-beat')?.addEventListener('click', () => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('tigerbeats-pattern-v2') || 'null');
+      if (!saved?.pattern) { setStatus('No saved beat found on this device yet.'); return; }
+      pattern = blank(); sounds.forEach(sound => { if (Array.isArray(saved.pattern[sound])) pattern[sound] = Array.from({length:STEPS}, (_, i) => Boolean(saved.pattern[sound][i])); });
+      tempoInput.value = Math.max(60, Math.min(180, Number(saved.tempo) || 110)); $('#tempo-value').textContent = `${tempoInput.value} BPM`;
+      if (swingInput) { swingInput.value = saved.swing || 0; $('#swing-value').textContent = `${swingInput.value}%`; }
+      renderSequencer(); setStatus('Your saved beat has been restored.');
+    } catch { setStatus('Could not load the saved beat.'); }
+  });
+  $('#export-beat')?.addEventListener('click', () => {
+    const payload = {title:'Tigerbeats Studio pattern', bpm:Number(tempoInput.value), swing:Number(swingInput?.value || 0), steps:STEPS, pattern};
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
+    const url = URL.createObjectURL(blob); const link = document.createElement('a');
+    link.href = url; link.download = 'tigerbeats-pattern.json'; document.body.append(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+    setStatus('Pattern exported as a JSON file.');
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && isPlaying) stopLoop('Loop paused while the page is hidden.'); });
+  applyPreset('starter');
+
+  // Ambient particle field from the original experience, with reduced-motion support.
+  const canvas = $('#hero-particles'), ctx = canvas?.getContext?.('2d');
+  if (ctx) {
+    const hero = canvas.closest('.hero'), reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const particles = Array.from({length:65}, () => ({x:Math.random(),y:Math.random(),size:.5+Math.random()*1.5,speed:.006+Math.random()*.012,phase:Math.random()*Math.PI*2}));
+    let width=0,height=0,frame=0,last=0,elapsed=0,visible=true,pointer={x:0,y:0};
+    function draw(time=0) {
+      frame=0; if(last) elapsed += Math.min((time-last)/1000,.05); last=time;
+      ctx.clearRect(0,0,width,height);
+      particles.forEach(p => { const x=p.x*width+pointer.x*p.size*8, y=(((p.y-elapsed*p.speed)%1+1)%1)*height+pointer.y*p.size*8;
+        const alpha=.25+(Math.sin(elapsed*1.3+p.phase)+1)*.22; ctx.beginPath(); ctx.arc(x,y,p.size,0,Math.PI*2); ctx.fillStyle=`rgba(125,255,220,${alpha})`; ctx.fill(); });
+      if(visible&&!document.hidden&&!reduced.matches) frame=requestAnimationFrame(draw);
+    }
+    function refresh(){ if(frame) cancelAnimationFrame(frame); frame=0; last=0; if(visible&&!document.hidden) draw(); }
+    function resize(){ const b=hero.getBoundingClientRect(), scale=Math.min(window.devicePixelRatio||1,2); width=b.width;height=b.height;canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);ctx.setTransform(scale,0,0,scale,0,0);refresh(); }
+    hero.addEventListener('pointermove',e=>{if(e.pointerType==='touch'||reduced.matches)return;const b=hero.getBoundingClientRect();pointer={x:(e.clientX-b.left)/b.width-.5,y:(e.clientY-b.top)/b.height-.5};});
+    hero.addEventListener('pointerleave',()=>pointer={x:0,y:0}); window.addEventListener('resize',resize);
+    document.addEventListener('visibilitychange',refresh); reduced.addEventListener?.('change',refresh);
+    if('IntersectionObserver'in window)new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;refresh();}).observe(hero);
+    resize();
+  }
+})();
+</script>
+</body>
+</html>

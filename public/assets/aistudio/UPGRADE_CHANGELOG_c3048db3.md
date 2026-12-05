@@ -1,0 +1,9 @@
+﻿MG-armaco-edition — Complete Surgical In-Place Upgrade Pack
+Unzip directly into your mayankg900/MG-armaco-edition repo root (keeps your 14,317-line index.html, studio-liquid.css, generateStudioPolicy CSP, ExportSink, and ListeningEffects 100% intact).
+Everything Upgraded
+1. YouTubeActivity.java (SuperX-Grade Ad-Free Browser): Pill address bar with inline clear ✕, Ad Blocker toggle, network ad-blocking + YouTube ad-skipper JS, dual-layer stream sniffing (shouldInterceptRequest + injected fetch/XHR JS hooks via strictly isolated read-only bridge), Floating Action Button (FAB) with live stream count, and dark "Found Video" Quality Card Sheet (MP3 320K, MP3 192K, MP4 1080P, MP4 720P, MP4 480P + Rename + 1-tap ConversionService download or Studio handoff).
+2. CorsRangeWebViewInterceptor.java: Keeps legacy /proxy/ 410 Gone, adds ad-blocker (isBlockedAdUrl), stream sniffer (detectStreamType), and secure allowlisted /__cors_proxy__ HTTP 206 Range proxy.
+3. MainActivity.java: 5-node Piped failover pool in searchYouTubeNativeJson(), new resolveYouTubeAudioStreamJson(videoId), ad-blocking inside previewVideo(), multi-site HTTPS link support in startNativeConversion(), and real recursive getCacheBytes() / clearAppCache().
+4. MediaLink.java & ConversionService.java: Adds canonicalOrDirectMedia() for YouTube + multi-site + .m3u8/.mpd downloads, plus --hls-use-mpegts, --embed-metadata, and --embed-thumbnail.
+5. ArmacoPlaybackService.java: Upgrades call/notification ducking to -24 dB (0.063f) and adds 3rd-party EQ AudioSession broadcast (ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION).
+6. studio-liquid-v10-polish.css & armaco-v10-enhancements.js: Optional 2-line include in index.html adding the AlgerMusicPlayer 2 px top progress rail on #v7MiniPlayer, Felicity pill seekbar, Sakuro Stats HUD (long-press ⚙️ gear per Just Player), and window.ArmacoYouTubeV10.resolveBestAudioStream(videoId).

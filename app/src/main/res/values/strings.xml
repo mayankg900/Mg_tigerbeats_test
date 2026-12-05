@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">TigerBeats Studio</string>
+    <string name="yt_browser_name">TigerBeats Browser</string>
+    <string name="yt_browser_title">TigerBeats YouTube</string>
+    <string name="yt_options">Menu</string>
+    <string name="yt_home">YouTube Home</string>
+    <string name="yt_reload">Reload</string>
+    <string name="yt_send_video">Send Video to Studio</string>
+    <string name="yt_yandex">Open in Yandex Browser</string>
+    <string name="yt_ubol_listing">Install uBlock Origin Lite</string>
+    <string name="yt_external">Blocked external navigation outside YouTube.</string>
+    <string name="yt_load_error">Could not load YouTube. Check your connection.</string>
+    <string name="yt_yandex_unavailable">Yandex Browser is not installed on this device.</string>
+    <string name="widget_prev_desc">Previous track</string>
+    <string name="widget_play_pause_desc">Play or pause</string>
+    <string name="widget_next_desc">Next track</string>
+    <string name="widget_converter_desc">Open YouTube converter</string>
+</resources>

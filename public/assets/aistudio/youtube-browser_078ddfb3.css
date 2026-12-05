@@ -1,0 +1,56 @@
+#ytWebHub[hidden], #ytWebHub [hidden] { display: none !important; }
+
+#ytWebHub {
+  color: #e8f3ff;
+  background: radial-gradient(ellipse at 92% 0%, rgba(208, 54, 100, .18), transparent 55%),
+    linear-gradient(155deg, #142438, #0b1425 68%);
+  padding: clamp(1rem, 4vw, 2.25rem);
+  border: 1px solid #4c667c;
+  border-radius: 1.5rem;
+}
+#ytWebHub .yt-web-heading { display: flex; gap: 1rem; align-items: center; }
+#ytWebBadge {
+  display: grid; place-items: center; flex: 0 0 3rem; height: 3rem;
+  background: #be284d; border-radius: .9rem; color: #fff; font-size: 1.15rem;
+}
+#ytWebHub h2 { margin: 0; font-size: clamp(1.35rem, 4vw, 2rem); line-height: 1.18; font-weight: 750; }
+#ytWebHub .yt-web-note { color: #b9cadd; font-size: .875rem; margin-top: .32rem; }
+#ytWebForm { margin-top: 1.35rem; }
+#ytWebForm label { display: block; margin-bottom: .36rem; font-size: .86rem; font-weight: 700; }
+#ytWebRow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .55rem; }
+#ytWebInput {
+  min-width: 0; border-radius: .7rem; padding: .72rem .8rem;
+  background: #091322; color: #f2f8ff; border: 1px solid #587188; font: inherit;
+}
+#ytWebInput::placeholder { color: #9aafc5; }
+#ytWebHub :is(button, a, input, summary):focus-visible { outline: 2px solid #78e4eb; outline-offset: 3px; }
+#ytWebSubmit, #ytWebClear { padding: .65rem .9rem; min-height: 44px; border-radius: .7rem; font-weight: 700; }
+#ytWebSubmit { background: #a92149; border: 1px solid #f98aa5; color: #fff; }
+#ytWebClear { border: 1px solid #587188; }
+#ytWebClear:disabled { opacity: .55; cursor: default; }
+#ytWebStatus { font-size: .88rem; min-height: 1.45rem; margin-top: .75rem; color: #c3d9ec; }
+#ytWebWatch { display: inline-flex; color: #ffb7cb; padding-block: .45rem; text-decoration: underline; text-underline-offset: 3px; font-weight: 700; }
+#ytWebPlayer { margin-top: .6rem; }
+#ytWebViewport { overflow: hidden; min-height: 200px; border-radius: .85rem; background: #080e18; }
+#ytWebViewport iframe { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; min-height: 200px; border: 0; }
+#ytWebClose { margin-top: .55rem; }
+#ytWebTools { display: grid; gap: .65rem; margin-top: .7rem; }
+#ytWebHub details { margin-top: 1.25rem; border-top: 1px solid #466078; padding-top: .9rem; }
+#ytWebHub summary { cursor: pointer; font-size: .93rem; font-weight: 700; }
+#ytWebOpenFile { justify-self: start; }
+html.light-theme #ytWebHub { background: #fff4f8; color: #462039; border-color: #be7997; }
+html.light-theme #ytWebHub :is(.yt-web-note, #ytWebStatus) { color: #633953; }
+html.light-theme #ytWebWatch { color: #932346; }
+@media (max-width: 550px) {
+  #ytWebRow { grid-template-columns: minmax(0, 1fr) auto; }
+  #ytWebSubmit { grid-column: 1 / -1; }
+}
+
+#v7ScreenYoutube:not([data-menu]) #ytDestinations,
+#v7ScreenYoutube[data-menu] > :not(#ytDestinations) { display: none !important; }
+#ytDestinations :is(button,a) { display:block; min-height:64px; text-decoration:none; }
+#ytDestinations :focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+#ytDestinations :is(button,a) strong { font-size:1rem; }
+#ytDestinations :is(button,a) small { font-size:.8rem; font-weight:500; }
+#ytDestinations #ytChooseTools { border-inline-start:3px solid #48cfc6; }
+#ytDestinations #ytChooseBrowse { border-inline-start:3px solid #e47b95; }

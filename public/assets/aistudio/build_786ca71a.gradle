@@ -1,0 +1,104 @@
+plugins {
+    id 'com.android.application'
+}
+
+def signing = new Properties()
+def signingFile = rootProject.file('keystore.properties')
+if (signingFile.isFile()) signingFile.withInputStream { signing.load(it) }
+def credential = { name -> System.getenv(name) ?: signing.getProperty(name) }
+def signingKeys = ['TB_STORE_FILE', 'TB_STORE_PASSWORD', 'TB_KEY_ALIAS', 'TB_KEY_PASSWORD']
+def readyToSign = signingKeys.every { credential(it) }
+def requireReleaseSigning = tasks.register('requireReleaseSigning') {
+    doLast {
+        if (!readyToSign || !rootProject.file(credential('TB_STORE_FILE')).isFile())
+            throw new GradleException('Configure all four TB signing settings and an existing private keystore before building release.')
+    }
+}
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach { dependsOn requireReleaseSigning }
+
+android {
+    namespace 'com.mg.tigerbeats.studio'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.mg.tigerbeats.studio"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        minSdk 24
+        targetSdk 35
+        versionCode 94
+        versionName "9.4.0-Liquid3D"
+    }
+
+    signingConfigs {
+        release {
+            if (readyToSign) {
+                storeFile rootProject.file(credential('TB_STORE_FILE'))
+                storePassword credential('TB_STORE_PASSWORD')
+                keyAlias credential('TB_KEY_ALIAS')
+                keyPassword credential('TB_KEY_PASSWORD')
+            }
+        }
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+        debug {
+            minifyEnabled false
+            ndk {
+                abiFilters "arm64-v8a"
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'com.google.android.material:material:1.11.0'
+    implementation 'androidx.webkit:webkit:1.10.0'
+    implementation 'androidx.media:media:1.7.0'
+    implementation 'io.github.junkfood02.youtubedl-android:library:0.17.2'
+    implementation 'io.github.junkfood02.youtubedl-android:ffmpeg:0.17.2'
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+}
+
+// The privileged document contains legacy inline bundles. Authorize their exact bytes,
+// so markup from a library entry or a network response cannot introduce inline code.
+def studioPage = file('src/main/assets/index.html')
+def policyDir = layout.buildDirectory.dir('generated/studio-policy')
+def generateStudioPolicy = tasks.register('generateStudioPolicy') {
+    inputs.file(studioPage)
+    outputs.dir(policyDir)
+    doLast {
+        def html = studioPage.getText('UTF-8').replace('\r\n','\n')
+        def tags = html =~ /(?is)<script\b([^>]*)>(.*?)<\/script>/
+        def hashes = tags.findAll { !it[1].contains('src=') && it[2].trim() }.collect {
+            def digest = java.security.MessageDigest.getInstance('SHA-256').digest(it[2].getBytes('UTF-8'))
+            "'sha256-" + digest.encodeBase64().toString() + "'"
+        }
+        if (!hashes) throw new GradleException('No studio scripts found')
+        def dir = policyDir.get().asFile
+        dir.mkdirs()
+        new File(dir,'studio-policy.txt').text = "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self' blob: " + hashes.join(' ') + "; worker-src 'self' blob:"
+    }
+}
+android.sourceSets.main.assets.srcDir(policyDir)
+tasks.named('preBuild').configure { dependsOn generateStudioPolicy }

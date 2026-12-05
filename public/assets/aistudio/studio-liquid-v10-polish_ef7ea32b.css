@@ -1,0 +1,29 @@
+/* Drop-in Visual Polish for MG-armaco-edition (append <link rel="stylesheet" href="studio-liquid-v10-polish.css"> in index.html) */
+#v7MiniPlayer {
+  position: relative;
+  border-top: 2px solid rgba(var(--liquid-rim), 0.72) !important;
+  box-shadow: 0 -6px 22px rgba(0, 0, 0, 0.35);
+  transition: transform 220ms cubic-bezier(0.05, 0.7, 0.1, 1.0);
+}
+#v7SeekSlider {
+  accent-color: rgb(var(--liquid-rim));
+  height: 6px;
+  border-radius: 999px;
+}
+#v94MainBottomNav .v7-nav-tab[aria-selected="true"],
+#v94MainBottomNav .v7-nav-tab.active {
+  background: rgba(var(--liquid-rim), 0.16);
+  border-radius: 12px;
+  color: var(--liquid-light);
+}
+#ytAndroidHub .studio-panel,
+#v7YtResultsGrid > * {
+  transition: transform 140ms cubic-bezier(0.2, 0.0, 0.0, 1.0), border-color 140ms ease;
+}
+#v7YtResultsGrid > *:active {
+  transform: scale(0.985);
+}
+html.low-ram-guard #v7MiniPlayer,
+@media (prefers-reduced-motion: reduce) {
+  #v7MiniPlayer, #ytAndroidHub .studio-panel, #v7YtResultsGrid > * { transition: none !important; }
+}

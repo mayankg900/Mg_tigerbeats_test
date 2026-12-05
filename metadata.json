@@ -1,0 +1,6 @@
+{
+  "name": "TigerBeats Studio",
+  "description": "Local-first ARMaco Liquid 3D audio studio, ad-free YouTube & multi-site extractor, 5-band DSP, Hi-Res/Video upscaling controls, LRCLIB synced lyrics, and EarGuard hearing safety.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
