@@ -7,32 +7,80 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
+import android.os.Bundle
 import android.widget.RemoteViews
 
 /**
- * Functional Home-Screen Music Widget with live artwork, title, artist, playback status,
- * Previous, Play/Pause, Next, Studio, and YT Converter shortcuts.
+ * ARMaco Liquid 3D Home-Screen Music Widget with live rounded artwork, dynamic Liquid theme sync
+ * across all 5 Studio themes, Material Rounded transport icons, foreground-safe PendingIntents,
+ * and 1-tap Studio / YouTube Converter shortcuts.
  */
 class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        refreshAllWidgets(context)
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_WIDGET_REFRESH) {
+            refreshAllWidgets(context)
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
+    }
+
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         val prefs = context.getSharedPreferences(PREFS_WIDGET, Context.MODE_PRIVATE)
         val title = prefs.getString("title", "TigerBeats Studio") ?: "TigerBeats Studio"
-        val artist = prefs.getString("artist", "Armaco MG Edition") ?: "Armaco MG Edition"
+        val artist = prefs.getString("artist", "ARMaco MG Edition") ?: "ARMaco MG Edition"
         val status = prefs.getString("status", "Ready") ?: "Ready"
         val isPlaying = prefs.getBoolean("is_playing", false)
+        val spec = LiquidThemePalette.forContext(context)
 
         for (widgetId in appWidgetIds) {
             appWidgetManager.updateAppWidget(
                 widgetId,
-                buildRemoteViews(context, title, artist, status, isPlaying, cachedArtwork)
+                buildRemoteViews(context, title, artist, status, isPlaying, cachedArtwork, spec)
             )
         }
     }
 
     companion object {
+        const val ACTION_WIDGET_REFRESH = "com.example.ACTION_WIDGET_REFRESH"
         private const val PREFS_WIDGET = "tigerbeats_widget_state"
+
         @Volatile
         private var cachedArtwork: Bitmap? = null
+
+        fun refreshAllWidgets(context: Context) {
+            try {
+                val prefs = context.getSharedPreferences(PREFS_WIDGET, Context.MODE_PRIVATE)
+                val title = prefs.getString("title", "TigerBeats Studio") ?: "TigerBeats Studio"
+                val artist = prefs.getString("artist", "ARMaco MG Edition") ?: "ARMaco MG Edition"
+                val status = prefs.getString("status", "Ready") ?: "Ready"
+                val isPlaying = prefs.getBoolean("is_playing", false)
+                val spec = LiquidThemePalette.forContext(context)
+                val mgr = AppWidgetManager.getInstance(context)
+                val ids = mgr.getAppWidgetIds(ComponentName(context, TigerBeatsStudioWidgetProvider::class.java))
+                for (id in ids) {
+                    mgr.updateAppWidget(
+                        id,
+                        buildRemoteViews(context, title, artist, status, isPlaying, cachedArtwork, spec)
+                    )
+                }
+            } catch (_: Exception) {}
+        }
 
         fun updateAllWidgets(
             context: Context,
@@ -43,10 +91,10 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
             artwork: Bitmap? = null
         ) {
             try {
-                val safeTitle = title ?: "TigerBeats Studio"
-                val safeArtist = artist ?: "Armaco MG Edition"
-                val safeStatus = status ?: "Ready"
-                if (artwork != null || !isPlaying && safeStatus == "Stopped") {
+                val safeTitle = title?.takeIf { it.isNotBlank() } ?: "TigerBeats Studio"
+                val safeArtist = artist?.takeIf { it.isNotBlank() } ?: "ARMaco MG Edition"
+                val safeStatus = status?.takeIf { it.isNotBlank() } ?: "Ready"
+                if (artwork != null || (!isPlaying && safeStatus.equals("Stopped", ignoreCase = true))) {
                     cachedArtwork = artwork
                 }
                 context.getSharedPreferences(PREFS_WIDGET, Context.MODE_PRIVATE).edit()
@@ -56,45 +104,82 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
                     .putBoolean("is_playing", isPlaying)
                     .apply()
 
+                val spec = LiquidThemePalette.forContext(context)
                 val mgr = AppWidgetManager.getInstance(context)
                 val ids = mgr.getAppWidgetIds(ComponentName(context, TigerBeatsStudioWidgetProvider::class.java))
                 for (id in ids) {
                     mgr.updateAppWidget(
                         id,
-                        buildRemoteViews(context, safeTitle, safeArtist, safeStatus, isPlaying, cachedArtwork)
+                        buildRemoteViews(context, safeTitle, safeArtist, safeStatus, isPlaying, cachedArtwork, spec)
                     )
                 }
             } catch (_: Exception) {}
         }
 
-        private fun buildRemoteViews(
+        internal fun buildRemoteViews(
             context: Context,
             title: String,
             artist: String,
             status: String,
             isPlaying: Boolean,
-            artwork: Bitmap?
+            artwork: Bitmap?,
+            spec: LiquidThemePalette.Spec = LiquidThemePalette.forContext(context)
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_tigerbeats_studio)
-            views.setTextViewText(R.id.widget_track_title, title)
-            views.setTextViewText(R.id.widget_track_artist, artist)
-            views.setTextViewText(R.id.widget_playback_status, status)
-            views.setTextViewText(R.id.widget_play_pause, if (isPlaying) "❚❚" else "▶")
-            if (artwork != null) {
-                views.setImageViewBitmap(R.id.widget_album_art, artwork)
-            } else {
-                views.setImageViewResource(R.id.widget_album_art, R.mipmap.ic_launcher)
-            }
 
+            // Sync Liquid 3D theme surfaces, glass rims, badges, and contrast text
+            views.setInt(R.id.widget_root_container, "setBackgroundResource", spec.widgetBgRes)
+            views.setInt(R.id.widget_playback_status, "setBackgroundResource", spec.widgetBadgeBgRes)
+            views.setInt(R.id.widget_play_pause, "setBackgroundResource", spec.widgetPlayBtnRes)
+            views.setInt(R.id.widget_previous, "setBackgroundResource", spec.widgetSecondaryBtnRes)
+            views.setInt(R.id.widget_next, "setBackgroundResource", spec.widgetSecondaryBtnRes)
+            views.setInt(R.id.widget_open_player, "setBackgroundResource", spec.widgetSecondaryBtnRes)
+            views.setInt(R.id.widget_open_converter, "setBackgroundResource", spec.widgetSecondaryBtnRes)
+
+            views.setTextViewText(R.id.widget_brand_tag, "ARMACO · ${spec.displayLabel.uppercase()}")
+            views.setTextColor(R.id.widget_brand_tag, spec.accentColor)
+            views.setTextViewText(R.id.widget_track_title, title)
+            views.setTextColor(R.id.widget_track_title, spec.titleColor)
+            views.setTextViewText(R.id.widget_track_artist, artist)
+            views.setTextColor(R.id.widget_track_artist, spec.subtitleColor)
+            views.setTextViewText(R.id.widget_playback_status, status.uppercase())
+            views.setTextColor(R.id.widget_playback_status, spec.badgeTextColor)
+            views.setTextColor(R.id.widget_open_player, spec.iconTintColor)
+            views.setTextColor(R.id.widget_open_converter, spec.iconTintColor)
+
+            // Crisp modern Material Rounded transport icons tinted to match active theme
+            views.setImageViewResource(
+                R.id.widget_play_pause,
+                if (isPlaying) R.drawable.ic_notif_pause else R.drawable.ic_notif_play
+            )
+            views.setInt(R.id.widget_play_pause, "setColorFilter", spec.playIconTintColor)
+            views.setInt(R.id.widget_previous, "setColorFilter", spec.iconTintColor)
+            views.setInt(R.id.widget_next, "setColorFilter", spec.iconTintColor)
+
+            // Rounded Liquid 3D artwork (embedded album art or theme-matched Liquid artwork)
+            val artSource = artwork ?: LiquidThemePalette.createFallbackArtwork(context, spec)
+            val roundedArt = try {
+                LiquidThemePalette.createRoundedBitmap(artSource, 180, 34f)
+            } catch (_: Exception) {
+                artSource
+            }
+            views.setImageViewBitmap(R.id.widget_album_art, roundedArt)
+
+            val playerIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
             val playerPi = PendingIntent.getActivity(
-                context, 201, Intent(context, MainActivity::class.java),
+                context, 201, playerIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             views.setOnClickPendingIntent(R.id.widget_root_container, playerPi)
             views.setOnClickPendingIntent(R.id.widget_open_player, playerPi)
 
+            val converterIntent = Intent(context, ConverterActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
             val converterPi = PendingIntent.getActivity(
-                context, 202, Intent(context, ConverterActivity::class.java),
+                context, 202, converterIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             views.setOnClickPendingIntent(R.id.widget_open_converter, converterPi)
@@ -116,9 +201,12 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
 
         private fun servicePi(context: Context, action: String, code: Int): PendingIntent {
             val svc = Intent(context, ArmacoPlaybackService::class.java).setAction(action)
-            return PendingIntent.getService(
-                context, code, svc, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                PendingIntent.getForegroundService(context, code, svc, flags)
+            } else {
+                PendingIntent.getService(context, code, svc, flags)
+            }
         }
     }
 }

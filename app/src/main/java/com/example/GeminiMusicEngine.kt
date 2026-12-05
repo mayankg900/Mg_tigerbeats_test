@@ -1,0 +1,303 @@
+package com.example
+
+import android.content.Context
+import android.util.Log
+import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Gemini AI Music Generation Trial Engine powered by Firebase AI Logic (`Firebase.ai`).
+ *
+ * Uses `gemini-4-hydrogen` (ThinkingLevel.LOW) with automatic transient failover to
+ * `gemini-3.5-flash-lite` (ThinkingLevel.MINIMAL) and strict structured JSON output
+ * (`Schema.obj`) streamed via `generateContentStream()` to compose playable multi-track
+ * arrangements (chords, lead melody, 808 bassline, 16-step drums, Slowed+Reverb FX tuning)
+ * that TigerBeats Studio's Web Audio Synthesizer renders and plays instantaneously.
+ */
+object GeminiMusicEngine {
+
+    private const val TAG = "GeminiMusicEngine"
+    private const val PREFS_TRIAL = "tigerbeats_gemini_music_trial"
+    private const val KEY_USED_COUNT = "trial_used_count"
+    const val MAX_FREE_TRIALS = 5
+
+    private const val PRIMARY_TIMEOUT_MS = 25_000L
+    private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+    private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+    private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+    private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+        "unavailable",
+        "overloaded",
+        "high demand",
+        "resource exhausted",
+        "resource_exhausted",
+        "quota",
+        "rate limit",
+        "too many requests",
+        "deadline exceeded"
+    )
+
+    private val compositionSchema = Schema.obj(
+        properties = mapOf(
+            "title" to Schema.string(description = "Catchy track title, 2 to 5 words"),
+            "genre" to Schema.string(description = "Music genre label, e.g. Slowed Reverb Phonk or Synthwave"),
+            "mood" to Schema.string(description = "Atmospheric mood, e.g. Midnight Dreamy or High-Energy Bass"),
+            "bpm" to Schema.integer(description = "Tempo in beats per minute between 65 and 160"),
+            "musicalKey" to Schema.string(description = "Key signature such as F minor, C minor, or D# minor"),
+            "reverbAmount" to Schema.double(description = "Reverb wet mix from 0.15 to 0.75"),
+            "slowedRate" to Schema.double(description = "Playback tape rate from 0.80 to 1.15; 1.0 for normal, 0.84 for slowed reverb"),
+            "bassPunch" to Schema.double(description = "Sub-bass 808 drive from 0.4 to 1.0"),
+            "chordProgression" to Schema.array(
+                items = Schema.array(
+                    items = Schema.integer(description = "MIDI note number 45..76"),
+                    description = "3 or 4 MIDI notes forming one chord"
+                ),
+                description = "Exactly 4 chords, one per bar"
+            ),
+            "melodyMidi" to Schema.array(
+                items = Schema.integer(description = "MIDI note 55..88, or 0 for rest"),
+                description = "Exactly 16 sixteenth-note melody steps"
+            ),
+            "bassMidi" to Schema.array(
+                items = Schema.integer(description = "MIDI note 28..52, or 0 for rest"),
+                description = "Exactly 16 sixteenth-note 808 sub-bass steps"
+            ),
+            "kickSteps" to Schema.array(
+                items = Schema.integer(description = "1 for kick hit, 0 for rest"),
+                description = "Exactly 16 steps"
+            ),
+            "snareSteps" to Schema.array(
+                items = Schema.integer(description = "1 for snare/clap hit, 0 for rest"),
+                description = "Exactly 16 steps"
+            ),
+            "hihatSteps" to Schema.array(
+                items = Schema.integer(description = "1 for closed hat, 2 for open hat, 0 for rest"),
+                description = "Exactly 16 steps"
+            ),
+            "productionNotes" to Schema.string(description = "1-sentence Dolby/boAt mastering and slowed-reverb tip for this track")
+        )
+    )
+
+    private val systemPrompt = content {
+        text(
+            "You are TigerBeats ARMaco's studio hit-maker music composer. " +
+                "Compose catchy, harmonically coherent, chart-ready electronic, phonk, lo-fi, synthwave, " +
+                "Bollywood midnight, or slowed+reverb instrumentals as structured 16-step MIDI arrangements. " +
+                "Ensure every chord, melody note, and 808 bass note stays strictly in key and hits hard."
+        )
+    }
+
+    private fun buildConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = compositionSchema
+        maxOutputTokens = 4096
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private val primaryModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = buildConfig(ThinkingLevel.LOW),
+            systemInstruction = systemPrompt
+        )
+    }
+
+    private val fallbackModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = buildConfig(ThinkingLevel.MINIMAL),
+            systemInstruction = systemPrompt
+        )
+    }
+
+    data class TrialStatus(
+        val used: Int,
+        val remaining: Int,
+        val maxTrials: Int
+    ) {
+        fun toJson(): JSONObject = JSONObject()
+            .put("used", used)
+            .put("remaining", remaining)
+            .put("maxTrials", maxTrials)
+    }
+
+    sealed interface GenerationResult {
+        data class Success(val compositionJson: JSONObject, val modelUsed: String, val trialStatus: TrialStatus) : GenerationResult
+        data class Error(val message: String, val trialStatus: TrialStatus) : GenerationResult
+    }
+
+    fun getTrialStatus(context: Context): TrialStatus {
+        val used = context.applicationContext
+            .getSharedPreferences(PREFS_TRIAL, Context.MODE_PRIVATE)
+            .getInt(KEY_USED_COUNT, 0)
+            .coerceIn(0, MAX_FREE_TRIALS)
+        return TrialStatus(used = used, remaining = (MAX_FREE_TRIALS - used).coerceAtLeast(0), maxTrials = MAX_FREE_TRIALS)
+    }
+
+    fun resetTrialQuota(context: Context): TrialStatus {
+        context.applicationContext
+            .getSharedPreferences(PREFS_TRIAL, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_USED_COUNT, 0)
+            .apply()
+        return getTrialStatus(context)
+    }
+
+    private fun consumeOneTrial(context: Context): TrialStatus {
+        val current = getTrialStatus(context)
+        val nextUsed = (current.used + 1).coerceAtMost(MAX_FREE_TRIALS)
+        context.applicationContext
+            .getSharedPreferences(PREFS_TRIAL, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_USED_COUNT, nextUsed)
+            .apply()
+        return TrialStatus(used = nextUsed, remaining = (MAX_FREE_TRIALS - nextUsed).coerceAtLeast(0), maxTrials = MAX_FREE_TRIALS)
+    }
+
+    internal fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    /** Sanitizes and validates a parsed Gemini composition JSON so every sequencer array has safe bounds. */
+    internal fun sanitizeCompositionJson(rawJson: String): JSONObject {
+        val obj = JSONObject(rawJson)
+        val bpm = obj.optInt("bpm", 112).coerceIn(65, 160)
+        val reverb = obj.optDouble("reverbAmount", 0.35).coerceIn(0.10, 0.80)
+        val slowedRate = obj.optDouble("slowedRate", 1.0).coerceIn(0.78, 1.20)
+        val bassPunch = obj.optDouble("bassPunch", 0.80).coerceIn(0.30, 1.0)
+
+        obj.put("title", obj.optString("title", "ARMaco Gemini Session").ifBlank { "ARMaco Gemini Session" })
+        obj.put("genre", obj.optString("genre", "Liquid Synth").ifBlank { "Liquid Synth" })
+        obj.put("mood", obj.optString("mood", "Atmospheric").ifBlank { "Atmospheric" })
+        obj.put("bpm", bpm)
+        obj.put("musicalKey", obj.optString("musicalKey", "F minor").ifBlank { "F minor" })
+        obj.put("reverbAmount", reverb)
+        obj.put("slowedRate", slowedRate)
+        obj.put("bassPunch", bassPunch)
+        obj.put("melodyMidi", normalizeIntArray(obj.optJSONArray("melodyMidi"), 16, 0, 96))
+        obj.put("bassMidi", normalizeIntArray(obj.optJSONArray("bassMidi"), 16, 0, 64))
+        obj.put("kickSteps", normalizeIntArray(obj.optJSONArray("kickSteps"), 16, 0, 1))
+        obj.put("snareSteps", normalizeIntArray(obj.optJSONArray("snareSteps"), 16, 0, 1))
+        obj.put("hihatSteps", normalizeIntArray(obj.optJSONArray("hihatSteps"), 16, 0, 2))
+
+        val chords = obj.optJSONArray("chordProgression")
+        val cleanChords = JSONArray()
+        val count = chords?.length()?.coerceAtLeast(1)?.coerceAtMost(8) ?: 0
+        for (i in 0 until count) {
+            val ch = chords?.optJSONArray(i)
+            if (ch != null && ch.length() > 0) {
+                val arr = JSONArray()
+                for (j in 0 until ch.length().coerceAtMost(5)) {
+                    arr.put(ch.optInt(j, 60).coerceIn(36, 84))
+                }
+                cleanChords.put(arr)
+            }
+        }
+        if (cleanChords.length() > 0) {
+            obj.put("chordProgression", cleanChords)
+        }
+        return obj
+    }
+
+    private fun normalizeIntArray(src: JSONArray?, length: Int, minVal: Int, maxVal: Int): JSONArray {
+        val out = JSONArray()
+        for (i in 0 until length) {
+            val v = if (src != null && i < src.length()) src.optInt(i, 0) else 0
+            out.put(v.coerceIn(minVal, maxVal))
+        }
+        return out
+    }
+
+    suspend fun generateTrackTrial(
+        context: Context,
+        promptText: String,
+        stylePreset: String
+    ): GenerationResult {
+        val status = getTrialStatus(context)
+        if (status.remaining <= 0) {
+            return GenerationResult.Error(
+                "Free Gemini Music Trial limit reached (${status.maxTrials}/${status.maxTrials}). Tap Reset Trial to keep experimenting.",
+                status
+            )
+        }
+        val cleanPrompt = promptText.trim().ifEmpty { "Dreamy slowed reverb midnight synth with heavy 808 sub bass" }
+        val cleanStyle = stylePreset.trim().ifEmpty { "Slowed + Reverb" }
+        val fullPrompt = "Compose a hit playable 16-step studio arrangement for TigerBeats ARMaco.\n" +
+            "Style preset: $cleanStyle\n" +
+            "User prompt: $cleanPrompt\n" +
+            "Return exact structured JSON with catchy melodyMidi, deep bassMidi, punchy kickSteps/snareSteps/hihatSteps, and 4 chordProgression bars."
+
+        return try {
+            val (rawJson, usedModel) = runWithFallback { model, name ->
+                val buffer = StringBuilder()
+                model.generateContentStream(fullPrompt).collect { chunk ->
+                    buffer.append(chunk.text.orEmpty())
+                }
+                buffer.toString() to name
+            }
+            if (rawJson.isBlank()) {
+                return GenerationResult.Error("Gemini returned an empty composition. Please try again.", status)
+            }
+            val parsed = sanitizeCompositionJson(rawJson)
+            val updatedStatus = consumeOneTrial(context)
+            GenerationResult.Success(parsed, usedModel, updatedStatus)
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Gemini music generation timed out after fallback attempt", e)
+            GenerationResult.Error("Gemini generation timed out. Check your connection and try again.", status)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Gemini music generation failed", e)
+            GenerationResult.Error(e.localizedMessage ?: "Gemini music generation failed.", status)
+        }
+    }
+
+    private suspend fun <T> runWithFallback(
+        block: suspend (GenerativeModel, String) -> T
+    ): T {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel, "gemini-4-hydrogen") }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back to gemini-3.5-flash-lite", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary model hit transient error; falling back to gemini-3.5-flash-lite", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel, "gemini-3.5-flash-lite") }
+    }
+}

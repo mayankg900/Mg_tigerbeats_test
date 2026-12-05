@@ -156,9 +156,26 @@ class ConversionService : Service() {
             } else {
                 val videoId = MediaLink.extractVideoId(targetUrl)
                 val wantVideo = format == "mp4"
-                val preferYtDlp = ReVancedEngine.getSettings(this).preferYtDlpEngine
-                val downloaded = if (preferYtDlp) {
-                    runSealBackupDownload(targetUrl!!, wantVideo, quality, proxyUrl, dir, reason = "Seal Engine")
+                val rvSettings = ReVancedEngine.getSettings(this)
+                val useSealFirst = rvSettings.downloadEngineMode == ReVancedEngine.ENGINE_SEAL_PERMANENT || rvSettings.preferYtDlpEngine
+                val downloaded = if (useSealFirst) {
+                    try {
+                        runSealBackupDownload(targetUrl!!, wantVideo, quality, proxyUrl, dir, reason = "Seal Permanent Engine")
+                    } catch (e: CancelledException) {
+                        throw e
+                    } catch (sealErr: Exception) {
+                        Log.w("TigerBeats", "Seal primary failed (${sealErr.message}); falling back to fast gateway path")
+                        val fast = if (videoId != null) {
+                            downloadFromYouTube(videoId, wantVideo, quality, proxyUrl, dir)
+                        } else {
+                            downloadFromDirectOrHls(targetUrl!!, wantVideo, quality, proxyUrl, dir)
+                        }
+                        if (!wantVideo && fast.extension != "mp3") {
+                            maybeTranscodeAudioToMp3(fast, quality, dir)
+                        } else {
+                            fast
+                        }
+                    }
                 } else {
                     try {
                         val fast = if (videoId != null) {
@@ -855,6 +872,8 @@ class ConversionService : Service() {
     }
 
     private fun notification(text: String, progress: Int): Notification {
+        val themeSpec = LiquidThemePalette.forContext(this)
+        val clampedProgress = progress.coerceIn(0, 100)
         val cancelPi = PendingIntent.getService(
             this,
             9404,
@@ -867,14 +886,27 @@ class ConversionService : Service() {
             Intent(this, MainActivity::class.java).putExtra("open_converter_tab", true),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val title = if (clampedProgress > 0) {
+            "TigerBeats Downloader · $clampedProgress%"
+        } else {
+            "TigerBeats Studio Downloader"
+        }
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("TigerBeats Studio Downloader")
+            .setContentTitle(title)
             .setContentText(text)
+            .setSubText("ARMaco · Seal yt-dlp")
             .setSmallIcon(R.drawable.ic_stat_tigerbeats)
+            .setLargeIcon(LiquidThemePalette.createFallbackArtwork(this, themeSpec))
+            .setColor(themeSpec.accentColor)
+            .setColorized(true)
             .setContentIntent(openPi)
-            .setProgress(100, progress.coerceIn(0, 100), progress <= 0)
+            .setProgress(100, clampedProgress, clampedProgress <= 0)
+            .setOngoing(true)
+            .setSilent(true)
             .setOnlyAlertOnce(true)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelPi)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .addAction(R.drawable.ic_notif_close, "Cancel", cancelPi)
             .build()
     }
 

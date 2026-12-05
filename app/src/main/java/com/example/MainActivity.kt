@@ -56,6 +56,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabColorSchemeParams
@@ -65,7 +66,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewAssetLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -120,6 +124,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         YouTubeGatewayClient.bindContext(this)
         bgExecutor.submit {
             SealYtDlpEngine.ensureInitialized(applicationContext)
@@ -496,19 +501,41 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applySystemBarContrast(themeMode: String) {
-        val isLight = themeMode == "light"
-        val bgColor = when (themeMode) {
-            "light" -> Color.parseColor("#FAF0EE")
-            "gold" -> Color.parseColor("#0D0804")
-            "violet" -> Color.parseColor("#070412")
-            "obsidian-fury-armaco" -> Color.parseColor("#050508")
-            else -> Color.parseColor("#07090E")
+        val spec = LiquidThemePalette.forTheme(themeMode)
+        val liquidBackdrop = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(spec.surfaceStartColor, spec.windowBgColor, spec.surfaceEndColor)
+        )
+        rootContainer?.background = liquidBackdrop
+        webView?.setBackgroundColor(spec.windowBgColor)
+
+        val barStyle = if (spec.isLightSystemBars) {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.dark(Color.TRANSPARENT)
         }
-        rootContainer?.setBackgroundColor(bgColor)
-        webView?.setBackgroundColor(bgColor)
+        try {
+            enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+        } catch (_: Exception) {}
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = isLight
-            isAppearanceLightNavigationBars = isLight
+            isAppearanceLightStatusBars = spec.isLightSystemBars
+            isAppearanceLightNavigationBars = spec.isLightSystemBars
+        }
+
+        // Sync active Liquid 3D theme immediately to Home-Screen Widget & Media Notification
+        TigerBeatsStudioWidgetProvider.refreshAllWidgets(this)
+        if (ArmacoPlaybackService.playbackSnapshot() != null) {
+            try {
+                startService(
+                    Intent(this, ArmacoPlaybackService::class.java)
+                        .setAction(ArmacoPlaybackService.ACTION_REFRESH_THEME)
+                )
+            } catch (_: Exception) {}
         }
     }
 
@@ -543,16 +570,27 @@ class MainActivity : AppCompatActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            try {
-                val state = ArmacoPlaybackService.playbackSnapshot()?.optString("state")
-                if (state == "playing") {
-                    val params = PictureInPictureParams.Builder()
-                        .setAspectRatio(Rational(16, 9))
-                        .build()
-                    enterPictureInPictureMode(params)
-                }
-            } catch (_: Exception) {}
+        val state = ArmacoPlaybackService.playbackSnapshot()?.optString("state").orEmpty()
+        val bgAllowed = ReVancedEngine.getSettings(this).backgroundPlayEnabled
+        if (bgAllowed && (state == "playing" || state == "loading")) {
+            enterFloatingMiniPlayerPip()
+        }
+    }
+
+    private fun enterFloatingMiniPlayerPip(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false
+        return try {
+            webView?.evaluateJavascript(
+                "if(window.__setBackgroundMiniPlayerActive){window.__setBackgroundMiniPlayerActive(true);}",
+                null
+            )
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 10))
+                .build()
+            enterPictureInPictureMode(params)
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -561,7 +599,8 @@ class MainActivity : AppCompatActivity() {
             super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         }
         webView?.evaluateJavascript(
-            "if(window.__setPipMode){window.__setPipMode($isInPictureInPictureMode);}",
+            "if(window.__setPipMode){window.__setPipMode($isInPictureInPictureMode);}" +
+                "if(window.__setBackgroundMiniPlayerActive){window.__setBackgroundMiniPlayerActive($isInPictureInPictureMode);}",
             null
         )
     }
@@ -784,15 +823,15 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setSavedStudioTheme(theme: String?) {
-            val allowed = setOf("dark", "light", "gold", "violet", "obsidian-fury-armaco")
-            val clean = if (theme in allowed) theme!! else "dark"
+            val clean = LiquidThemePalette.normalizeThemeId(theme)
             getSharedPreferences(THEME_PREFS, MODE_PRIVATE).edit().putString("studio_theme", clean).apply()
             runOnUiThread { applySystemBarContrast(clean) }
         }
 
         @JavascriptInterface
         fun onStudioThemeChanged(theme: String?) {
-            val clean = theme?.takeIf { it.isNotBlank() } ?: "dark"
+            val clean = LiquidThemePalette.normalizeThemeId(theme)
+            getSharedPreferences(THEME_PREFS, MODE_PRIVATE).edit().putString("studio_theme", clean).apply()
             runOnUiThread { applySystemBarContrast(clean) }
         }
 
@@ -1226,7 +1265,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        /** Pipeline B: Resolves fast verified ad-free audio stream + backup failover + artwork and starts ArmacoPlaybackService. */
+        /** Pipeline B: Resolves fast verified ad-free audio stream + Seal yt-dlp PO Token fallback + artwork and starts ArmacoPlaybackService. */
         @JavascriptInterface
         fun streamYouTubeAudioAsync(videoId: String?, title: String?, author: String?, callbackId: String?) {
             bgExecutor.submit {
@@ -1236,12 +1275,16 @@ class MainActivity : AppCompatActivity() {
                     result.put("ok", false).put("error", "Invalid YouTube video ID.")
                 } else {
                     val pair = YouTubeGatewayClient.resolveAudioStreamPair(cleanId)
-                    val resolved = pair.firstOrNull()
+                    var resolved = pair.firstOrNull()
                     val backup = pair.getOrNull(1)
+                    if (resolved == null) {
+                        // Unstoppable Seal yt-dlp + PO Token fallback so Stream never fails with "no screen / no play"
+                        resolved = SealYtDlpEngine.resolveAudioStreamFallback(this@MainActivity, cleanId)
+                    }
                     if (resolved == null) {
                         result.put("ok", false).put(
                             "error",
-                            "Ad-free audio gateways could not fetch this track right now. Tap 👁 Preview or ⤓ MP3 instead."
+                            "Could not reach an ad-free audio stream right now. Tap 👁 Preview or ⤓ MP3 instead."
                         )
                     } else {
                         val finalTitle = title?.takeIf { it.isNotBlank() && !it.startsWith("YouTube Video (") } ?: resolved.title
@@ -1457,17 +1500,34 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun requestPinHomeWidget() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val awm = getSystemService(AppWidgetManager::class.java)
-                val provider = ComponentName(this@MainActivity, TigerBeatsStudioWidgetProvider::class.java)
-                if (awm != null && awm.isRequestPinAppWidgetSupported) {
-                    val pinnedIntent = Intent(this@MainActivity, MainActivity::class.java)
-                    val successCallback = PendingIntent.getActivity(
-                        this@MainActivity, 0, pinnedIntent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    awm.requestPinAppWidget(provider, null, successCallback)
+            runOnUiThread {
+                TigerBeatsStudioWidgetProvider.refreshAllWidgets(this@MainActivity)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val awm = getSystemService(AppWidgetManager::class.java)
+                    val provider = ComponentName(this@MainActivity, TigerBeatsStudioWidgetProvider::class.java)
+                    if (awm != null && awm.isRequestPinAppWidgetSupported) {
+                        val pinnedIntent = Intent(this@MainActivity, TigerBeatsStudioWidgetProvider::class.java)
+                            .setAction(TigerBeatsStudioWidgetProvider.ACTION_WIDGET_REFRESH)
+                        val successCallback = PendingIntent.getBroadcast(
+                            this@MainActivity, 210, pinnedIntent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        )
+                        val requested = awm.requestPinAppWidget(provider, null, successCallback)
+                        if (requested) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Confirm to pin the TigerBeats Liquid 3D widget to your home screen.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            return@runOnUiThread
+                        }
+                    }
                 }
+                Toast.makeText(
+                    this@MainActivity,
+                    "Long-press your home screen -> Widgets -> TigerBeats Studio to add the widget.",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
 
@@ -1524,7 +1584,17 @@ class MainActivity : AppCompatActivity() {
                         sendPlaybackCommand(Intent(ArmacoPlaybackService.ACTION_SKIP_SILENCE).putExtra("enabled", boolVal))
                         cur.copy(skipSilenceEnabled = boolVal)
                     }
-                    "preferYtDlpEngine" -> cur.copy(preferYtDlpEngine = boolVal)
+                    "preferYtDlpEngine" -> cur.copy(
+                        preferYtDlpEngine = boolVal,
+                        downloadEngineMode = if (boolVal) ReVancedEngine.ENGINE_SEAL_PERMANENT else ReVancedEngine.ENGINE_AUTO_HYBRID
+                    )
+                    "downloadEngineMode" -> {
+                        val mode = ReVancedEngine.normalizeEngineMode(value)
+                        cur.copy(
+                            downloadEngineMode = mode,
+                            preferYtDlpEngine = (mode == ReVancedEngine.ENGINE_SEAL_PERMANENT)
+                        )
+                    }
                     "loudnessBoostDb" -> {
                         val db = intVal.coerceIn(0, 9)
                         sendPlaybackCommand(Intent(ArmacoPlaybackService.ACTION_LOUDNESS_BOOST).putExtra("db", db))
@@ -1556,6 +1626,51 @@ class MainActivity : AppCompatActivity() {
                 Intent(ArmacoPlaybackService.ACTION_LOUDNESS_BOOST)
                     .putExtra("db", db.coerceIn(0, 9))
             )
+
+        /** Activates Background Play floating mini-player (PiP) on user tap. */
+        @JavascriptInterface
+        fun triggerBackgroundMiniPlayer(): Boolean {
+            runOnUiThread {
+                val enteredPip = enterFloatingMiniPlayerPip()
+                if (!enteredPip) {
+                    webView?.evaluateJavascript(
+                        "if(window.__setBackgroundMiniPlayerActive){window.__setBackgroundMiniPlayerActive(true);}",
+                        null
+                    )
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun getGeminiTrialStatusJson(): String =
+            GeminiMusicEngine.getTrialStatus(this@MainActivity).toJson().toString()
+
+        @JavascriptInterface
+        fun resetGeminiMusicTrial(): String =
+            GeminiMusicEngine.resetTrialQuota(this@MainActivity).toJson().toString()
+
+        @JavascriptInterface
+        fun generateGeminiMusicTrialAsync(prompt: String?, style: String?, callbackId: String?) {
+            val cb = callbackId.orEmpty()
+            lifecycleScope.launch(Dispatchers.IO) {
+                val payload = when (val res = GeminiMusicEngine.generateTrackTrial(this@MainActivity, prompt.orEmpty(), style.orEmpty())) {
+                    is GeminiMusicEngine.GenerationResult.Success -> JSONObject()
+                        .put("ok", true)
+                        .put("model", res.modelUsed)
+                        .put("composition", res.compositionJson)
+                        .put("trial", res.trialStatus.toJson())
+                    is GeminiMusicEngine.GenerationResult.Error -> JSONObject()
+                        .put("ok", false)
+                        .put("error", res.message)
+                        .put("trial", res.trialStatus.toJson())
+                }
+                val b64 = Base64.encodeToString(payload.toString().toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+                val js = "if(window.__onGeminiMusicDone){window.__onGeminiMusicDone(" +
+                    "${JSONObject.quote(cb)},${JSONObject.quote(b64)});}"
+                webView?.post { webView?.evaluateJavascript(js, null) }
+            }
+        }
     }
 
     companion object {

@@ -4,10 +4,17 @@
         <item name="android:windowBackground">#07090E</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowTranslucentStatus">false</item>
+        <item name="android:windowTranslucentNavigation">false</item>
+        <item name="colorAccent">#66E5DF</item>
+        <item name="colorPrimary">#66E5DF</item>
+        <item name="colorPrimaryDark">#07090E</item>
     </style>
 
     <style name="Theme.TigerBeatsDialog" parent="Theme.AppCompat.Dialog">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowIsFloating">true</item>
+        <item name="colorAccent">#66E5DF</item>
     </style>
 </resources>

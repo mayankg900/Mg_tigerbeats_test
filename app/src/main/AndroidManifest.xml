@@ -44,9 +44,10 @@
 
         <activity
             android:name=".YouTubeActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
             android:exported="false"
             android:label="@string/yt_browser_name"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.TigerBeatsStudio" />
 
         <activity

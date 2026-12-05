@@ -37,6 +37,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import okhttp3.Request
@@ -282,9 +283,40 @@ class ArmacoPlaybackService : Service() {
                 }
                 if (player != null) updateMediaSessionAndNotification()
             }
+            ACTION_REFRESH_THEME -> {
+                if (player != null) {
+                    updateMediaSessionAndNotification()
+                } else {
+                    TigerBeatsStudioWidgetProvider.refreshAllWidgets(this)
+                    stopSelf()
+                }
+            }
             else -> {
                 if (player == null) {
-                    stopSelf()
+                    // Safely satisfy foreground contract if invoked via widget PendingIntent.getForegroundService while idle
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !foreground) {
+                        try {
+                            val spec = LiquidThemePalette.forContext(this)
+                            val idleNotif = NotificationCompat.Builder(this, CHANNEL_ID)
+                                .setSmallIcon(R.drawable.ic_stat_tigerbeats)
+                                .setContentTitle("TigerBeats Studio")
+                                .setContentText("Opening ARMaco Studio…")
+                                .setColor(spec.accentColor)
+                                .setSilent(true)
+                                .build()
+                            startForeground(NOTIF_ID, idleNotif)
+                            foreground = true
+                        } catch (_: Exception) {}
+                    }
+                    if (intent?.action == ACTION_TOGGLE_PLAY) {
+                        try {
+                            val launch = Intent(this, MainActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                            }
+                            startActivity(launch)
+                        } catch (_: Exception) {}
+                    }
+                    clearNotificationAndStop()
                 } else when (intent?.action) {
                     ACTION_TOGGLE_PLAY -> if (isPlaying() || (!ready && playWhenReadyFlag)) pausePlayback() else resumePlayback()
                     ACTION_PAUSE -> pausePlayback()
@@ -428,8 +460,19 @@ class ArmacoPlaybackService : Service() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                15_000, // minBufferMs for rock-solid stutter-free streaming
+                50_000, // maxBufferMs
+                1_500,  // bufferForPlaybackMs for snappy stream start
+                2_500   // bufferForPlaybackAfterRebufferMs
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
         return ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
+            .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, true) // Automatic OS AudioFocus + ducking handled by Media3
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -613,7 +656,7 @@ class ArmacoPlaybackService : Service() {
 
     private fun applyVolume() {
         val exo = player ?: return
-        val headroom = if (effects.hasEq || effects.hasRoom) profile.headroom else 1f
+        val headroom = if (effects.hasEq || effects.hasRoom || effects.hasBassBoost || effects.hasVirtualizer) profile.headroom else 1f
         val earGuardCeiling = if (earGuardEnabled) 0.595f else 1f
         val gain = (headroom * earGuardCeiling * sleepFadeMultiplier).coerceIn(0f, 1f)
         try { exo.volume = gain } catch (_: Exception) {}
@@ -686,6 +729,18 @@ class ArmacoPlaybackService : Service() {
         }
         publishSnapshot(state, pos, duration, null)
 
+        val themeSpec = LiquidThemePalette.forContext(this)
+        val effectiveArt = currentArtwork ?: LiquidThemePalette.createFallbackArtwork(this, themeSpec)
+        val eqTag = when (profile) {
+            ListeningEffects.Profile.ORIGINAL -> themeSpec.displayLabel
+            ListeningEffects.Profile.CINEMA -> "Dolby Atmos 3D"
+            ListeningEffects.Profile.SLOWED -> "Slowed + Reverb"
+            ListeningEffects.Profile.LOFI -> "Midnight Lo-Fi"
+            ListeningEffects.Profile.BASS -> "boAt Bass Boost"
+            ListeningEffects.Profile.NIGHTCORE -> "Nightcore"
+            ListeningEffects.Profile.SPATIAL_8D -> "Dolby 8D Spatial"
+        }
+
         mediaSession?.let { session ->
             session.isActive = true
             val actions = PlaybackStateCompat.ACTION_PLAY or
@@ -710,10 +765,10 @@ class ArmacoPlaybackService : Service() {
             val metaBuilder = MediaMetadataCompat.Builder()
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
                 .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
+                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "ARMaco · $eqTag")
                 .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
-            currentArtwork?.let {
-                metaBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it)
-            }
+                .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, effectiveArt)
+                .putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, effectiveArt)
             session.setMetadata(metaBuilder.build())
         }
 
@@ -725,23 +780,29 @@ class ArmacoPlaybackService : Service() {
             .setSmallIcon(R.drawable.ic_stat_tigerbeats)
             .setContentTitle(currentTitle)
             .setContentText(currentArtist)
+            .setSubText("ARMaco · $eqTag")
+            .setColor(themeSpec.accentColor)
+            .setColorized(true)
+            .setLargeIcon(effectiveArt)
             .setContentIntent(open)
             .setDeleteIntent(servicePendingIntent(ACTION_STOP_CLEAR, 14))
             .setOngoing(playing)
+            .setShowWhen(false)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(android.R.drawable.ic_media_previous, "Previous", servicePendingIntent(ACTION_PREV, 11))
+            .addAction(R.drawable.ic_notif_prev, "Previous", servicePendingIntent(ACTION_PREV, 11))
             .addAction(
-                if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                if (playing) R.drawable.ic_notif_pause else R.drawable.ic_notif_play,
                 if (playing) "Pause" else "Play",
                 servicePendingIntent(ACTION_TOGGLE_PLAY, 12)
             )
-            .addAction(android.R.drawable.ic_media_next, "Next", servicePendingIntent(ACTION_NEXT, 13))
+            .addAction(R.drawable.ic_notif_next, "Next", servicePendingIntent(ACTION_NEXT, 13))
             .setStyle(
                 MediaStyle()
                     .setMediaSession(mediaSession?.sessionToken)
                     .setShowActionsInCompactView(0, 1, 2)
             )
-        currentArtwork?.let { notifBuilder.setLargeIcon(it) }
         val notification = notifBuilder.build()
 
         if (!foreground) {
@@ -777,6 +838,8 @@ class ArmacoPlaybackService : Service() {
             .put("speed", speed)
             .put("profile", profile.id)
             .put("equalized", effects.hasEq)
+            .put("bassBoost", effects.hasBassBoost)
+            .put("virtualizer", effects.hasVirtualizer)
             .put("room", effects.hasRoom)
             .put("loudnessBoostDb", loudnessBoostDb)
             .put("skipSilence", skipSilenceEnabled)
@@ -878,6 +941,7 @@ class ArmacoPlaybackService : Service() {
         const val ACTION_SKIP_SILENCE = "com.example.ACTION_SKIP_SILENCE"
         const val ACTION_LOUDNESS_BOOST = "com.example.ACTION_LOUDNESS_BOOST"
         const val ACTION_SLEEP_TIMER = "com.example.ACTION_SLEEP_TIMER"
+        const val ACTION_REFRESH_THEME = "com.example.ACTION_REFRESH_THEME"
         const val ACTION_STATE = "com.example.PLAYBACK_STATE"
         private const val LISTENING_PREFS = "armaco_listening"
 

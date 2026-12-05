@@ -2,17 +2,21 @@ package com.example
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.app.PictureInPictureParams
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -41,6 +45,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabColorSchemeParams
@@ -70,6 +75,8 @@ class YouTubeActivity : AppCompatActivity() {
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var browserColumn: LinearLayout
+    private lateinit var topBar: LinearLayout
+    private lateinit var quickStripBar: HorizontalScrollView
     private lateinit var webView: WebView
     private lateinit var addressBar: EditText
     private lateinit var btnAdBlock: Button
@@ -105,22 +112,36 @@ class YouTubeActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        val themeSpec = LiquidThemePalette.forContext(this)
+        val barStyle = if (themeSpec.isLightSystemBars) {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         super.onCreate(savedInstanceState)
         YouTubeGatewayClient.bindContext(this)
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
+            isAppearanceLightStatusBars = themeSpec.isLightSystemBars
+            isAppearanceLightNavigationBars = themeSpec.isLightSystemBars
         }
 
+        val liquidBg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(themeSpec.surfaceStartColor, themeSpec.windowBgColor, themeSpec.surfaceEndColor)
+        )
         rootFrame = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#07090E"))
+            background = liquidBg
         }
 
         browserColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#07090E"))
+            background = liquidBg
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -144,6 +165,7 @@ class YouTubeActivity : AppCompatActivity() {
             setPadding(dp(8), dp(8), dp(8), dp(6))
             setBackgroundColor(Color.parseColor("#0D131F"))
         }
+        topBar = top
 
         val btnBack = makePillBtn("←", "#EFFCF5", "#142438").apply {
             contentDescription = "Back"
@@ -247,16 +269,37 @@ class YouTubeActivity : AppCompatActivity() {
         top.addView(btnReVanced, rvLp)
         top.addView(btnMenu, menuLp)
 
-        // Quick-access site chips strip
+        // Quick-access site chips strip + 1-tap Background Play / Floating Mini-Player (PiP)
         val quickStrip = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             setBackgroundColor(Color.parseColor("#0B101A"))
             setPadding(dp(8), dp(2), dp(8), dp(6))
         }
+        quickStripBar = quickStrip
         val chipRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        val btnBgPipChip = Button(this).apply {
+            text = "🎧 BG / Mini"
+            contentDescription = "Enter Background Play floating mini-player"
+            isAllCaps = false
+            textSize = 11.5f
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
+            setTextColor(Color.parseColor("#07090E"))
+            background = makeRoundedBg("#66E5DF", "#D4FFFA", dp(14))
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(32)
+            ).apply { marginEnd = dp(6) }
+            setOnClickListener { triggerBackgroundOrPipMiniPlayer() }
+        }
+        chipRow.addView(btnBgPipChip)
+
         val quickSites = listOf(
             "YouTube" to "https://m.youtube.com/",
             "YT Music" to "https://music.youtube.com/",
@@ -372,11 +415,19 @@ class YouTubeActivity : AppCompatActivity() {
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(webView, true)
 
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             @Suppress("DEPRECATION")
             databaseEnabled = true
+            cacheMode = WebSettings.LOAD_DEFAULT
+            loadsImagesAutomatically = true
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                offscreenPreRaster = true
+            }
             mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
             allowContentAccess = false
@@ -791,7 +842,7 @@ class YouTubeActivity : AppCompatActivity() {
         val baseJs = if (adBlockEnabled) AD_CLEAN_AND_SNIFF_JS else SNIFF_ONLY_JS
         val hideShortsJs = if (rv.hideShortsEnabled) HIDE_SHORTS_JS else ""
         val bgPlayJs = if (rv.backgroundPlayEnabled) BG_PLAY_JS else ""
-        view.evaluateJavascript(baseJs + PO_TOKEN_HARVEST_JS + hideShortsJs + bgPlayJs, null)
+        view.evaluateJavascript(baseJs + FAST_RENDER_OLED_JS + PO_TOKEN_HARVEST_JS + hideShortsJs + bgPlayJs, null)
 
         val videoId = MediaLink.extractVideoId(url)
         if (videoId != null && videoId != lastReVancedVideoId) {
@@ -894,8 +945,13 @@ class YouTubeActivity : AppCompatActivity() {
             ReVancedEngine.updateSettings(this) { it.copy(skipSilenceEnabled = v) }
             startService(Intent(this, ArmacoPlaybackService::class.java).setAction(ArmacoPlaybackService.ACTION_SKIP_SILENCE).putExtra("enabled", v))
         }
-        addToggle("Always Use Seal yt-dlp + FFmpeg (Backup Always On)", rv.preferYtDlpEngine) { v ->
-            ReVancedEngine.updateSettings(this) { it.copy(preferYtDlpEngine = v) }
+        addToggle("Seal yt-dlp + FFmpeg Permanent Engine (Default)", rv.preferYtDlpEngine) { v ->
+            ReVancedEngine.updateSettings(this) {
+                it.copy(
+                    preferYtDlpEngine = v,
+                    downloadEngineMode = if (v) ReVancedEngine.ENGINE_SEAL_PERMANENT else ReVancedEngine.ENGINE_AUTO_HYBRID
+                )
+            }
         }
 
         scroll.addView(list)
@@ -1358,8 +1414,11 @@ class YouTubeActivity : AppCompatActivity() {
         Toast.makeText(this, "Starting ad-free background audio…", Toast.LENGTH_SHORT).show()
         bgExecutor.execute {
             val pair = YouTubeGatewayClient.resolveAudioStreamPair(videoId)
-            val primary = pair.firstOrNull()
+            var primary = pair.firstOrNull()
             val backup = pair.getOrNull(1)
+            if (primary == null) {
+                primary = SealYtDlpEngine.resolveAudioStreamFallback(this, videoId)
+            }
             runOnUiThread {
                 if (primary == null) {
                     Toast.makeText(this, "Could not resolve audio stream right now. Try Download MP3.", Toast.LENGTH_LONG).show()
@@ -1442,9 +1501,62 @@ class YouTubeActivity : AppCompatActivity() {
         webView.saveState(outState)
     }
 
+    private fun triggerBackgroundOrPipMiniPlayer() {
+        val enteredPip = enterYouTubePipIfPossible()
+        if (!enteredPip) {
+            val ytId = MediaLink.extractVideoId(webView.url)
+            if (ytId != null) {
+                streamVideoInBackground(ytId, webView.title?.replace(" - YouTube", "")?.trim().orEmpty().ifBlank { "YouTube Audio" })
+            } else {
+                Toast.makeText(this, "Open any YouTube video to launch floating PiP mini-player.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun enterYouTubePipIfPossible(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false
+        return try {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build()
+            enterPictureInPictureMode(params)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val rv = ReVancedEngine.getSettings(this)
+        val isVideoPage = MediaLink.extractVideoId(webView.url) != null || fullscreenView != null
+        if (rv.backgroundPlayEnabled && isVideoPage) {
+            enterYouTubePipIfPossible()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        }
+        val chromeVis = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
+        topBar.visibility = chromeVis
+        quickStripBar.visibility = chromeVis
+        fabDownload.visibility = chromeVis
+        if (isInPictureInPictureMode) {
+            authNoticeBar.visibility = View.GONE
+            downloadBanner.visibility = View.GONE
+            webView.evaluateJavascript(
+                "(function(){try{var v=document.querySelector('video');if(v){v.scrollIntoView({block:'start'});}}catch(e){}})();",
+                null
+            )
+        }
+    }
+
     override fun onPause() {
         CookieManager.getInstance().flush()
-        if (!ReVancedEngine.getSettings(this).backgroundPlayEnabled) {
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        if (!inPip && !ReVancedEngine.getSettings(this).backgroundPlayEnabled) {
             webView.onPause()
         }
         super.onPause()
@@ -1524,6 +1636,14 @@ class YouTubeActivity : AppCompatActivity() {
             "(function(){try{if(document.getElementById('tb-hide-shorts'))return;" +
                 "var st=document.createElement('style');st.id='tb-hide-shorts';" +
                 "st.innerHTML='ytm-reel-shelf-renderer,ytm-pivot-bar-item-renderer:has(.pivot-shorts),a[href*=\"/shorts/\"]{display:none!important;}';" +
+                "document.head&&document.head.appendChild(st);}catch(e){}})();"
+
+        private const val FAST_RENDER_OLED_JS =
+            "(function(){try{if(document.getElementById('tb-fast-render-oled'))return;" +
+                "var st=document.createElement('style');st.id='tb-fast-render-oled';" +
+                "st.innerHTML='html,body{background:#07090E!important;-webkit-overflow-scrolling:touch;}" +
+                "video{transform:translateZ(0);will-change:transform;}" +
+                "ytm-mealbar-promo-renderer,ytm-app-banner-renderer,ytm-promoted-video-renderer,.open-app-button,.yt-upsell-dialog-renderer,ytm-statement-banner-renderer{display:none!important;}';" +
                 "document.head&&document.head.appendChild(st);}catch(e){}})();"
 
         private const val BG_PLAY_JS =

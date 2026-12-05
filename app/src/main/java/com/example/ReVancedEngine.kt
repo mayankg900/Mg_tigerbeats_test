@@ -27,7 +27,18 @@ object ReVancedEngine {
     private const val KEY_BG_PLAY = "bg_play_enabled"
     private const val KEY_SKIP_SILENCE = "skip_silence_enabled"
     private const val KEY_PREFER_YTDLP = "prefer_ytdlp_engine"
+    private const val KEY_ENGINE_MODE = "download_engine_mode"
     private const val KEY_LOUDNESS_DB = "loudness_boost_db"
+
+    const val ENGINE_SEAL_PERMANENT = "seal_permanent"
+    const val ENGINE_AUTO_HYBRID = "auto_hybrid"
+    const val ENGINE_GATEWAY_FAST = "gateway_fast"
+
+    fun normalizeEngineMode(mode: String?): String = when (mode?.trim()?.lowercase(Locale.ROOT)) {
+        ENGINE_GATEWAY_FAST -> ENGINE_GATEWAY_FAST
+        ENGINE_AUTO_HYBRID -> ENGINE_AUTO_HYBRID
+        else -> ENGINE_SEAL_PERMANENT
+    }
 
     data class SponsorSegment(
         val startSec: Double,
@@ -60,7 +71,8 @@ object ReVancedEngine {
         val gesturesEnabled: Boolean = true,
         val backgroundPlayEnabled: Boolean = true,
         val skipSilenceEnabled: Boolean = false,
-        val preferYtDlpEngine: Boolean = false,
+        val preferYtDlpEngine: Boolean = true,
+        val downloadEngineMode: String = ENGINE_SEAL_PERMANENT,
         val loudnessBoostDb: Int = 0
     ) {
         fun toJson(): JSONObject = JSONObject()
@@ -72,6 +84,7 @@ object ReVancedEngine {
             .put("backgroundPlayEnabled", backgroundPlayEnabled)
             .put("skipSilenceEnabled", skipSilenceEnabled)
             .put("preferYtDlpEngine", preferYtDlpEngine)
+            .put("downloadEngineMode", downloadEngineMode)
             .put("loudnessBoostDb", loudnessBoostDb)
     }
 
@@ -85,6 +98,19 @@ object ReVancedEngine {
 
     fun getSettings(context: Context): Settings {
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val savedMode = p.getString(KEY_ENGINE_MODE, null)
+        val preferYtDlp = if (savedMode != null) {
+            normalizeEngineMode(savedMode) == ENGINE_SEAL_PERMANENT
+        } else {
+            p.getBoolean(KEY_PREFER_YTDLP, true)
+        }
+        val engineMode = if (savedMode != null) {
+            normalizeEngineMode(savedMode)
+        } else if (preferYtDlp) {
+            ENGINE_SEAL_PERMANENT
+        } else {
+            ENGINE_AUTO_HYBRID
+        }
         return Settings(
             sponsorBlockEnabled = p.getBoolean(KEY_SPONSORBLOCK, true),
             skipNonMusicAudio = p.getBoolean(KEY_SKIP_NON_MUSIC, true),
@@ -93,13 +119,25 @@ object ReVancedEngine {
             gesturesEnabled = p.getBoolean(KEY_GESTURES, true),
             backgroundPlayEnabled = p.getBoolean(KEY_BG_PLAY, true),
             skipSilenceEnabled = p.getBoolean(KEY_SKIP_SILENCE, false),
-            preferYtDlpEngine = p.getBoolean(KEY_PREFER_YTDLP, false),
+            preferYtDlpEngine = preferYtDlp,
+            downloadEngineMode = engineMode,
             loudnessBoostDb = p.getInt(KEY_LOUDNESS_DB, 0).coerceIn(0, 9)
         )
     }
 
     fun updateSettings(context: Context, transform: (Settings) -> Settings): Settings {
-        val updated = transform(getSettings(context))
+        val current = getSettings(context)
+        val raw = transform(current)
+        val normalizedMode = when {
+            raw.downloadEngineMode != current.downloadEngineMode -> normalizeEngineMode(raw.downloadEngineMode)
+            raw.preferYtDlpEngine != current.preferYtDlpEngine ->
+                if (raw.preferYtDlpEngine) ENGINE_SEAL_PERMANENT else ENGINE_AUTO_HYBRID
+            else -> normalizeEngineMode(raw.downloadEngineMode)
+        }
+        val updated = raw.copy(
+            downloadEngineMode = normalizedMode,
+            preferYtDlpEngine = normalizedMode == ENGINE_SEAL_PERMANENT
+        )
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_SPONSORBLOCK, updated.sponsorBlockEnabled)
             .putBoolean(KEY_SKIP_NON_MUSIC, updated.skipNonMusicAudio)
@@ -109,6 +147,7 @@ object ReVancedEngine {
             .putBoolean(KEY_BG_PLAY, updated.backgroundPlayEnabled)
             .putBoolean(KEY_SKIP_SILENCE, updated.skipSilenceEnabled)
             .putBoolean(KEY_PREFER_YTDLP, updated.preferYtDlpEngine)
+            .putString(KEY_ENGINE_MODE, updated.downloadEngineMode)
             .putInt(KEY_LOUDNESS_DB, updated.loudnessBoostDb.coerceIn(0, 9))
             .apply()
         return updated
