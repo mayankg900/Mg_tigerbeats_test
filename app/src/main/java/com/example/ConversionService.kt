@@ -3,6 +3,7 @@ package com.example
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.ContentValues
 import android.content.Intent
@@ -29,28 +30,27 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 
 /**
  * Pipeline A — On-Device Media Download & Export Service.
- * Engineered with NewPipeExtractor / OuterTune chunked byte-range downloading and strict file-size verification:
- * - Strips MSE chunk parameters (&range=, &rn=, &rbuf=, &ump=) from googlevideo URLs.
- * - Downloads googlevideo streams in 512 KB bounded chunks using &range=start-end (or HTTP Range headers)
- *   to prevent open-ended GET throttling, HTTP 403 mid-stream cutoffs, and tiny byte-sized files.
- * - Verifies Content-Type, magic bytes (rejecting HTML/JSON error pages), minimum media size (>= 16 KB),
- *   and expected clen/Content-Range completeness before committing to MediaStore Downloads.
- * - Automatically fails over across InnerTube IOS, ANDROID_VR, TV_EMBEDDED, HLS manifests (with #EXT-X-MAP
- *   init segment support), Piped, and Invidious candidates.
+ * - Bounded 512 KB byte-range chunk downloading (NewPipe/OuterTune pattern) with strict magic-byte & size validation.
+ * - Resolution-aware HLS master playlist selector (480p / 720p / 1080p) + #EXT-X-MAP init segment support.
+ * - Honors custom SAF Download Folder when set in Settings, falling back cleanly to Downloads/TigerBeatsStudio.
+ * - Live notification progress bar with 1-tap Cancel action and monochrome status bar icon.
  */
 class ConversionService : Service() {
     private val executor = Executors.newSingleThreadExecutor()
     private val cancelled = AtomicBoolean(false)
     @Volatile private var running = false
     @Volatile private var activeCall: Call? = null
+    @Volatile private var activeYtDlpProcessId: String? = null
     @Volatile private var workDir: File? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
+        YouTubeGatewayClient.bindContext(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "TigerBeats Conversion", NotificationManager.IMPORTANCE_LOW)
@@ -74,7 +74,7 @@ class ConversionService : Service() {
             wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TigerBeats:Conversion")
             wakeLock?.acquire(TimeUnit.HOURS.toMillis(2))
         }
-        startForeground(NOTIFICATION_ID, notification("Preparing download…"))
+        startForeground(NOTIFICATION_ID, notification("Preparing download…", 0))
 
         val input = intent.getStringExtra("input")
         val source = intent.getStringExtra("source")
@@ -126,19 +126,58 @@ class ConversionService : Service() {
             if (source != null) {
                 val uri = Uri.parse(source)
                 title = displayName(uri)
-                val ext = if (format == "mp4") "mp4" else extensionNoDot(title).ifBlank { "mp3" }
-                outputFile = File(dir, "output.$ext")
-                update("Processing local media", 25, "running", null, null)
-                copyInput(uri, outputFile)
-                outMime = if (format == "mp4") "video/mp4" else "audio/mpeg"
-                outExt = ext
+                val srcExt = extensionNoDot(title).ifBlank { if (format == "mp4") "mp4" else "m4a" }
+                val rawCopy = File(dir, "input_local.$srcExt")
+                update("Reading local media…", 18, "running", null, null)
+                copyInput(uri, rawCopy)
+                checkCancelled()
+
+                val targetExt = if (format == "mp4") "mp4" else "mp3"
+                val transcoded = File(dir, "transcoded.$targetExt")
+                val bitrate = if (format == "mp3" && quality in 64..320) quality else 320
+                update("FFmpeg converting to ${targetExt.uppercase(Locale.ROOT)}…", 48, "running", null, null)
+                val didTranscode = SealYtDlpEngine.transcodeWithBundledFfmpeg(
+                    context = this,
+                    inputFile = rawCopy,
+                    outputFile = transcoded,
+                    toMp3 = (format == "mp3"),
+                    bitrateKbps = bitrate,
+                    title = stripExtension(title)
+                )
+                if (didTranscode) {
+                    outputFile = transcoded
+                    outExt = targetExt
+                    outMime = if (format == "mp4") "video/mp4" else "audio/mpeg"
+                } else {
+                    outputFile = rawCopy
+                    outExt = srcExt
+                    outMime = if (format == "mp4") "video/mp4" else "audio/mpeg"
+                }
             } else {
                 val videoId = MediaLink.extractVideoId(targetUrl)
                 val wantVideo = format == "mp4"
-                val downloaded = if (videoId != null) {
-                    downloadFromYouTube(videoId, wantVideo, quality, proxyUrl, dir)
+                val preferYtDlp = ReVancedEngine.getSettings(this).preferYtDlpEngine
+                val downloaded = if (preferYtDlp) {
+                    runSealBackupDownload(targetUrl!!, wantVideo, quality, proxyUrl, dir, reason = "Seal Engine")
                 } else {
-                    downloadFromDirectOrHls(targetUrl!!, wantVideo, proxyUrl, dir)
+                    try {
+                        val fast = if (videoId != null) {
+                            downloadFromYouTube(videoId, wantVideo, quality, proxyUrl, dir)
+                        } else {
+                            downloadFromDirectOrHls(targetUrl!!, wantVideo, quality, proxyUrl, dir)
+                        }
+                        // If user requested MP3 and fast download produced M4A/WebM, encode real MP3 via bundled FFmpeg
+                        if (!wantVideo && fast.extension != "mp3") {
+                            maybeTranscodeAudioToMp3(fast, quality, dir)
+                        } else {
+                            fast
+                        }
+                    } catch (e: CancelledException) {
+                        throw e
+                    } catch (fastErr: Exception) {
+                        Log.w("TigerBeats", "Fast path failed (${fastErr.message}); activating Seal yt-dlp + FFmpeg + PO Token backup")
+                        runSealBackupDownload(targetUrl!!, wantVideo, quality, proxyUrl, dir, reason = "Backup yt-dlp")
+                    }
                 }
                 title = downloaded.title
                 outputFile = downloaded.file
@@ -153,12 +192,14 @@ class ConversionService : Service() {
 
             val requested = outputName?.trim().takeIf { !it.isNullOrEmpty() } ?: title
             val finalName = "${safeName(stripExtension(requested))}.$outExt"
-            val sizeLabel = CorsRangeWebViewInterceptor.formatBytes(outputFile.length())
-            update("Saving $sizeLabel to Downloads…", 95, "running", null, null)
+            val sizeBytes = outputFile.length()
+            val sizeLabel = CorsRangeWebViewInterceptor.formatBytes(sizeBytes)
+            val folderLabel = DownloadFolderStore.getLabel(this)
+            update("Saving $sizeLabel to $folderLabel…", 95, "running", null, null)
             val saved = saveToDownloads(outputFile, finalName, outMime)
                 ?: throw IllegalStateException("Android could not save the file to Downloads.")
-            remember(saved, finalName, format)
-            update("Completed · $sizeLabel · Downloads/TigerBeatsStudio/$finalName", 100, "complete", saved.toString(), finalName)
+            remember(saved, finalName, format, sizeBytes)
+            update("Completed · $sizeLabel · $folderLabel/$finalName", 100, "complete", saved.toString(), finalName)
         } catch (_: CancelledException) {
             update("Download cancelled.", 0, "cancelled", null, null)
         } catch (e: Exception) {
@@ -169,6 +210,7 @@ class ConversionService : Service() {
                 update(ConversionFailure.classify(e).diagnostic(), 0, "error", null, null)
             }
         } finally {
+            activeYtDlpProcessId = null
             deleteTree(workDir)
             workDir = null
             activeCall = null
@@ -178,6 +220,64 @@ class ConversionService : Service() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
+    }
+
+    private fun maybeTranscodeAudioToMp3(raw: DownloadedMedia, quality: Int, dir: File): DownloadedMedia {
+        checkCancelled()
+        val mp3Dest = File(dir, "encoded_track.mp3")
+        val bitrate = if (quality in 64..320) quality else 320
+        update("FFmpeg encoding ${bitrate}k MP3…", 88, "running", null, null)
+        val ok = SealYtDlpEngine.transcodeWithBundledFfmpeg(
+            context = this,
+            inputFile = raw.file,
+            outputFile = mp3Dest,
+            toMp3 = true,
+            bitrateKbps = bitrate,
+            title = raw.title
+        )
+        return if (ok) {
+            raw.file.delete()
+            DownloadedMedia(mp3Dest, raw.title, "audio/mpeg", "mp3")
+        } else {
+            raw
+        }
+    }
+
+    private fun runSealBackupDownload(
+        url: String,
+        wantVideo: Boolean,
+        quality: Int,
+        proxyUrl: String?,
+        dir: File,
+        reason: String
+    ): DownloadedMedia {
+        checkCancelled()
+        val isYt = MediaLink.extractVideoId(url) != null
+        val client = YouTubeGatewayClient.buildClient(proxyUrl)
+        val tokenBundle = if (isYt) {
+            update("$reason · Minting PO Token…", 6, "running", null, null)
+            PoTokenManager.ensureTokenBundleBlocking(this, client, timeoutMs = 6500L)
+        } else {
+            null
+        }
+        checkCancelled()
+        val result = SealYtDlpEngine.downloadWithYtDlp(
+            context = this,
+            url = url,
+            wantVideo = wantVideo,
+            quality = quality,
+            proxyUrl = proxyUrl,
+            workDir = dir,
+            tokenBundle = tokenBundle,
+            onProcessId = { pid -> activeYtDlpProcessId = pid },
+            onProgress = { pct, msg ->
+                if (!cancelled.get()) {
+                    update(msg, pct, "running", null, null)
+                }
+            }
+        )
+        activeYtDlpProcessId = null
+        return DownloadedMedia(result.file, result.title, result.mimeType, result.extension)
     }
 
     private data class DownloadedMedia(
@@ -211,7 +311,7 @@ class ConversionService : Service() {
                 update("Fetching via ${candidate.gatewayName} (${index + 1}/${candidates.size})…", 8, "running", null, null)
                 if (candidate.mimeType.contains("mpegurl") || candidate.streamUrl.contains(".m3u8", ignoreCase = true)) {
                     if (triedHls.add(candidate.streamUrl)) {
-                        return downloadHlsPlaylist(client, candidate.streamUrl, candidate.userAgent, candidate.title, dir)
+                        return downloadHlsPlaylist(client, candidate.streamUrl, candidate.userAgent, candidate.title, quality, dir)
                     }
                     continue
                 }
@@ -246,12 +346,11 @@ class ConversionService : Service() {
                 lastError = e
                 candidateFile.delete()
                 Log.w("TigerBeats", "Candidate ${candidate.gatewayName} failed: ${e.message}")
-                // If this candidate also supplied an HLS manifest (e.g., InnerTube iOS), try it next
                 val hls = candidate.hlsManifestUrl
                 if (!hls.isNullOrBlank() && triedHls.add(hls)) {
                     try {
                         update("Switching to HLS manifest via ${candidate.gatewayName}…", 10, "running", null, null)
-                        return downloadHlsPlaylist(client, hls, candidate.userAgent, candidate.title, dir)
+                        return downloadHlsPlaylist(client, hls, candidate.userAgent, candidate.title, quality, dir)
                     } catch (hlsErr: CancelledException) {
                         throw hlsErr
                     } catch (hlsErr: Exception) {
@@ -268,16 +367,16 @@ class ConversionService : Service() {
     private fun downloadFromDirectOrHls(
         mediaUrl: String,
         wantVideo: Boolean,
+        quality: Int,
         proxyUrl: String?,
         dir: File
     ): DownloadedMedia {
         update("Connecting to media stream…", 6, "running", null, null)
         val client = YouTubeGatewayClient.buildClient(proxyUrl)
-        // Strip MSE chunk params (&range=0-715) from any sniffed googlevideo URL!
         val cleanUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(mediaUrl)
         val lower = cleanUrl.lowercase(Locale.ROOT)
         if (lower.contains(".m3u8") || lower.contains("format=m3u8") || lower.contains("hls_playlist")) {
-            return downloadHlsPlaylist(client, cleanUrl, YouTubeGatewayClient.UA_CHROME_MOBILE, "HLS_Stream", dir)
+            return downloadHlsPlaylist(client, cleanUrl, YouTubeGatewayClient.UA_CHROME_MOBILE, "HLS_Stream", quality, dir)
         }
 
         var retries = 0
@@ -285,7 +384,6 @@ class ConversionService : Service() {
             checkCancelled()
             val dest = File(dir, "direct.tmp")
             try {
-                // Quick check if server responds with an M3U8 playlist even without .m3u8 extension
                 val clen = CorsRangeWebViewInterceptor.extractClen(cleanUrl)
                 val written = downloadChunkedOrDirect(
                     client = client,
@@ -318,7 +416,7 @@ class ConversionService : Service() {
                 return DownloadedMedia(finalFile, title, mime, ext)
             } catch (e: HlsRedirectDetectedException) {
                 dest.delete()
-                return downloadHlsSegmentsFromText(client, cleanUrl, e.playlistText, YouTubeGatewayClient.UA_CHROME_MOBILE, "HLS_Stream", dir)
+                return downloadHlsSegmentsFromText(client, cleanUrl, e.playlistText, YouTubeGatewayClient.UA_CHROME_MOBILE, "HLS_Stream", quality, dir)
             } catch (e: CancelledException) {
                 dest.delete()
                 throw e
@@ -342,13 +440,7 @@ class ConversionService : Service() {
         }
     }
 
-    /**
-     * NewPipeExtractor / OuterTune style bounded byte-range chunk downloader:
-     * - For googlevideo.com streams (or any URL with known clen / range support), fetches in 512 KB chunks
-     *   using &range=start-end (or HTTP Range headers) to avoid open-ended GET throttling & mid-stream 403s.
-     * - Verifies Content-Type, rejects HTML/JSON error pages via magic-byte check, and enforces expected total size.
-     */
-    private fun downloadChunkedOrDirect(
+    internal fun downloadChunkedOrDirect(
         client: OkHttpClient,
         rawUrl: String,
         userAgent: String,
@@ -453,20 +545,10 @@ class ConversionService : Service() {
                 activeCall = null
                 chunkIndex++
 
-                if (!useChunked || (!isPartial && responseCode == 200)) {
-                    // Server delivered the full body in one shot
-                    break
-                }
-                if (chunkBytesRead <= 0L) {
-                    break
-                }
-                if (totalExpected > 0L && offset >= totalExpected) {
-                    break
-                }
-                if (totalExpected <= 0L && chunkBytesRead < CHUNK_SIZE_BYTES) {
-                    // Reached natural EOF on a server without Content-Range/clen
-                    break
-                }
+                if (!useChunked || (!isPartial && responseCode == 200)) break
+                if (chunkBytesRead <= 0L) break
+                if (totalExpected > 0L && offset >= totalExpected) break
+                if (totalExpected <= 0L && chunkBytesRead < CHUNK_SIZE_BYTES) break
                 if (chunkIndex > 2048) {
                     throw IllegalStateException("Stream exceeded maximum safe download size.")
                 }
@@ -474,23 +556,13 @@ class ConversionService : Service() {
             out.flush()
         }
 
-        // Strict completeness validation so truncated byte-sized files are NEVER saved as valid downloads
         if (offset < MIN_VALID_MEDIA_BYTES) {
             throw IllegalStateException("Downloaded data too small ($offset bytes) — stream incomplete.")
         }
         if (totalExpected > MIN_VALID_MEDIA_BYTES && offset < (totalExpected * 0.98).toLong()) {
-            throw IllegalStateException(
-                "Connection reset mid-stream ($offset of $totalExpected bytes received)."
-            )
+            throw IllegalStateException("Connection reset mid-stream ($offset of $totalExpected bytes received).")
         }
         return offset
-    }
-
-    private fun parseContentRangeTotal(header: String?): Long {
-        if (header.isNullOrBlank()) return -1L
-        val slash = header.lastIndexOf('/')
-        if (slash < 0 || slash == header.lastIndex) return -1L
-        return header.substring(slash + 1).trim().toLongOrNull() ?: -1L
     }
 
     private fun downloadHlsPlaylist(
@@ -498,6 +570,7 @@ class ConversionService : Service() {
         playlistUrl: String,
         userAgent: String,
         title: String,
+        targetHeight: Int,
         dir: File
     ): DownloadedMedia {
         val req = Request.Builder()
@@ -511,7 +584,7 @@ class ConversionService : Service() {
             resp.body?.string().orEmpty()
         }
         activeCall = null
-        return downloadHlsSegmentsFromText(client, playlistUrl, text, userAgent, title, dir)
+        return downloadHlsSegmentsFromText(client, playlistUrl, text, userAgent, title, targetHeight, dir)
     }
 
     private fun downloadHlsSegmentsFromText(
@@ -520,6 +593,7 @@ class ConversionService : Service() {
         playlistText: String,
         userAgent: String,
         title: String,
+        targetHeight: Int,
         dir: File
     ): DownloadedMedia {
         val lines = playlistText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
@@ -527,24 +601,12 @@ class ConversionService : Service() {
             throw IllegalStateException("Encrypted HLS stream is not supported for direct download.")
         }
         if (lines.any { it.startsWith("#EXT-X-STREAM-INF") }) {
-            var bestBw = -1L
-            var bestVariant: String? = null
-            for (i in lines.indices) {
-                if (lines[i].startsWith("#EXT-X-STREAM-INF") && i + 1 < lines.size) {
-                    val bw = Regex("BANDWIDTH=(\\d+)").find(lines[i])?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-                    val nextLine = lines[i + 1]
-                    if (!nextLine.startsWith("#") && bw >= bestBw) {
-                        bestBw = bw
-                        bestVariant = nextLine
-                    }
-                }
-            }
+            val bestVariant = selectBestHlsVariant(lines, targetHeight)
             val resolvedVariant = bestVariant?.let { resolveRelativeUrl(baseUrl, it) }
                 ?: throw IllegalStateException("The site did not provide a compatible HLS stream.")
-            return downloadHlsPlaylist(client, resolvedVariant, userAgent, title, dir)
+            return downloadHlsPlaylist(client, resolvedVariant, userAgent, title, targetHeight, dir)
         }
 
-        // Support fragmented MP4 initialization segment (#EXT-X-MAP:URI="...")
         val initMapUrl = lines.firstOrNull { it.startsWith("#EXT-X-MAP:") }?.let { mapLine ->
             Regex("URI=\"([^\"]+)\"").find(mapLine)?.groupValues?.get(1)?.let { resolveRelativeUrl(baseUrl, it) }
         }
@@ -622,6 +684,8 @@ class ConversionService : Service() {
     }
 
     private fun saveToDownloads(file: File, name: String, mime: String): Uri? {
+        DownloadFolderStore.copyFileToCustomFolder(this, file, name, mime)?.let { return it }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -751,7 +815,7 @@ class ConversionService : Service() {
         if (cancelled.get()) throw CancelledException()
     }
 
-    private fun remember(uri: Uri, name: String, mode: String) {
+    private fun remember(uri: Uri, name: String, mode: String, sizeBytes: Long) {
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         val old = try { JSONArray(prefs.getString("conversion_history", "[]")) } catch (_: Exception) { JSONArray() }
         val rows = JSONArray()
@@ -760,6 +824,7 @@ class ConversionService : Service() {
                 .put("uri", uri.toString())
                 .put("name", name)
                 .put("mode", mode)
+                .put("sizeBytes", sizeBytes)
                 .put("date", System.currentTimeMillis())
         )
         for (i in 0 until old.length().coerceAtMost(39)) {
@@ -785,20 +850,38 @@ class ConversionService : Service() {
         if (name != null) event.putExtra("name", name)
         sendBroadcast(event)
         if (state == "running") {
-            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification(message.orEmpty()))
+            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification(message.orEmpty(), progress))
         }
     }
 
-    private fun notification(text: String): Notification =
-        NotificationCompat.Builder(this, CHANNEL_ID)
+    private fun notification(text: String, progress: Int): Notification {
+        val cancelPi = PendingIntent.getService(
+            this,
+            9404,
+            Intent(this, ConversionService::class.java).setAction(ACTION_CANCEL),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val openPi = PendingIntent.getActivity(
+            this,
+            9405,
+            Intent(this, MainActivity::class.java).putExtra("open_converter_tab", true),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("TigerBeats Studio Downloader")
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_menu_save)
+            .setSmallIcon(R.drawable.ic_stat_tigerbeats)
+            .setContentIntent(openPi)
+            .setProgress(100, progress.coerceIn(0, 100), progress <= 0)
+            .setOnlyAlertOnce(true)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelPi)
             .build()
+    }
 
     private fun cancelCurrent() {
         cancelled.set(true)
         try { activeCall?.cancel() } catch (_: Exception) {}
+        SealYtDlpEngine.cancelProcess(activeYtDlpProcessId)
     }
 
     private fun releaseWakeLock() {
@@ -833,11 +916,47 @@ class ConversionService : Service() {
         const val PREFS_NAME = "conversion_service_prefs"
         private const val CHANNEL_ID = "conversion_channel"
         private const val NOTIFICATION_ID = 9403
-        private const val CHUNK_SIZE_BYTES = 524_288L // 512 KB bounded chunks (NewPipe/OuterTune pattern)
-        private const val MIN_VALID_MEDIA_BYTES = 16_384L // Reject tiny/corrupt byte-sized downloads
+        private const val CHUNK_SIZE_BYTES = 524_288L // 512 KB bounded chunks
+        internal const val MIN_VALID_MEDIA_BYTES = 16_384L // Reject tiny/corrupt byte-sized downloads
         @Volatile
         private var active = false
 
         fun isConversionRunning(): Boolean = active
+
+        fun parseContentRangeTotal(header: String?): Long {
+            if (header.isNullOrBlank()) return -1L
+            val slash = header.lastIndexOf('/')
+            if (slash < 0 || slash == header.lastIndex) return -1L
+            return header.substring(slash + 1).trim().toLongOrNull() ?: -1L
+        }
+
+        /** Picks the HLS variant matching targetHeight (480/720/1080) cleanly, falling back to highest bandwidth. */
+        fun selectBestHlsVariant(lines: List<String>, targetHeight: Int): String? {
+            var bestUrl: String? = null
+            var bestScore = Long.MIN_VALUE
+            val cap = if (targetHeight > 0) targetHeight else 1080
+            for (i in lines.indices) {
+                val line = lines[i]
+                if (!line.startsWith("#EXT-X-STREAM-INF") || i + 1 >= lines.size) continue
+                val nextLine = lines[i + 1]
+                if (nextLine.startsWith("#")) continue
+                val bw = Regex("BANDWIDTH=(\\d+)").find(line)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                val height = Regex("RESOLUTION=\\d+x(\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val score = if (height > 0) {
+                    if (height <= cap) {
+                        1_000_000_000L + height * 100_000L + bw / 1000L
+                    } else {
+                        500_000_000L - abs(height - cap) * 100_000L
+                    }
+                } else {
+                    bw
+                }
+                if (score > bestScore) {
+                    bestScore = score
+                    bestUrl = nextLine
+                }
+            }
+            return bestUrl
+        }
     }
 }

@@ -10220,10 +10220,10 @@ function appendV7LibraryEmpty(container, message) {
 }
 
 const DEFAULT_YT_SUGGESTIONS = [
-  { ytId: '5qap5aO4i9A', title: 'Lo-Fi Hip Hop Chill Beats — Late Night Focus Session', author: 'ChilledCow / Lofi Girl', dur: '3:42' },
-  { ytId: 'bebuiaSKtU4', title: 'Midnight Drift Phonk — Extreme Sub-Bass Boosted', author: 'Phonk House', dur: '2:54' },
-  { ytId: 'jfKfPfyJRdk', title: 'Synthwave Cyber Horizon — 8D Armaco 3D Spatial Mix', author: 'Armaco MG Radio', dur: '3:18' },
-  { ytId: 'DWcJFNfaw9c', title: 'Ambient Deep Space Sleep & Study Rain Soundscape', author: 'Atmos Lab', dur: '4:10' }
+  { ytId: 'K4DyBUG242c', title: 'Cartoon, Jéja — On & On (feat. Daniel Levi)', author: 'NCS Official', dur: '3:28' },
+  { ytId: 'TW9d8vYrVFQ', title: 'Elektronomia — Sky High (Progressive House)', author: 'NCS Official', dur: '3:58' },
+  { ytId: 'EP625xQIGzs', title: 'Tobu — Hope (Melodic EDM Studio Master)', author: 'NCS Official', dur: '4:46' },
+  { ytId: '6FNHe3kf8_s', title: 'Different Heaven — Nekozilla (Bass Boost Ready)', author: 'NCS Official', dur: '2:46' }
 ];
 
 function renderV7YoutubeCards(items) {
@@ -10844,13 +10844,15 @@ function v9StartConversion() {
   const input = youtube ? (($('v9YtUrl') && $('v9YtUrl').value) || '').trim() : v9SelectedMediaUri;
   if (youtube) {
     let hasPlaylist = false;
+    let isHttpsDirect = false;
     try {
       const parsed = new URL(input);
+      isHttpsDirect = parsed.protocol === 'https:';
       hasPlaylist = [...parsed.searchParams.keys()].some(key => key.toLowerCase() === 'list')
         || /^\/playlist(?:\/|$)/i.test(parsed.pathname);
     } catch (_) { /* The native validator also rejects malformed links. */ }
-    if (hasPlaylist || !extractYouTubeId(input)) {
-      v9SetMessage('Enter a single video link without a playlist parameter.', true); return false;
+    if (hasPlaylist || (!extractYouTubeId(input) && !isHttpsDirect)) {
+      v9SetMessage('Enter a single video link or direct HTTPS media URL without a playlist parameter.', true); return false;
     }
   }
   if (!youtube && !input) { v9SetMessage('Choose a local media file with the Android system picker first.', true); return false; }
@@ -10933,14 +10935,33 @@ function v9RefreshNativeHistory() {
     const label = document.createElement('span');
     label.className = 'min-w-0 flex-1 truncate';
     const date = Number(row.date) > 0 ? new Date(Number(row.date)).toLocaleString() : '';
-    label.textContent = (row.name || 'Converted media') + (date ? ' · ' + date : '');
+    const sizeMb = Number(row.sizeBytes) > 0 ? ' · ' + (Number(row.sizeBytes) / (1024 * 1024)).toFixed(1) + ' MB' : '';
+    label.textContent = (row.name || 'Converted media') + sizeMb + (date ? ' · ' + date : '');
+    const isAudio = /\.(mp3|m4a|aac|ogg|opus|webm|wav|flac)$/i.test(row.name || '');
+    if (isAudio && row.uri && window.AndroidBridge && typeof window.AndroidBridge.playDeviceSong === 'function') {
+      const playBtn = document.createElement('button');
+      playBtn.type = 'button'; playBtn.className = 'daw-btn daw-btn-blue py-1 px-2 text-[10px] font-bold'; playBtn.textContent = '▶ PLAY';
+      playBtn.addEventListener('click', () => {
+        const cleanTitle = String(row.name || 'Downloaded Audio').replace(/\.[A-Za-z0-9]{2,5}$/, '');
+        const reqId = window.AndroidBridge.playDeviceSong(row.uri, cleanTitle, 'TigerBeats Downloads', '[]', 0);
+        if (reqId) {
+          if (typeof switchV7Screen === 'function') switchV7Screen('player');
+          toast('▶ Playing "' + cleanTitle + '"');
+        } else {
+          v9SetMessage('Could not play this saved file.', true);
+        }
+      });
+      item.append(label, playBtn);
+    } else {
+      item.append(label);
+    }
     const share = document.createElement('button');
     share.type = 'button'; share.className = 'daw-btn py-1 px-2 text-[10px] font-bold'; share.textContent = 'SHARE';
     share.addEventListener('click', () => {
-      const mime = /\.mp4$/i.test(row.name || '') ? 'video/mp4' : 'audio/mpeg';
+      const mime = /\.mp4$/i.test(row.name || '') ? 'video/mp4' : 'audio/*';
       if (!window.AndroidBridge || !window.AndroidBridge.shareNativeFile(row.uri || '', mime)) v9SetMessage('Could not share this history item.', true);
     });
-    item.append(label, share); list.appendChild(item);
+    item.append(share); list.appendChild(item);
   });
 }
 
@@ -10973,31 +10994,44 @@ function v9ResumeNativeState() {
 }
 
 async function v9LoadNativeMp3IntoStudio() {
-  if (!v9LastNativeUri || !/\.mp3$/i.test(v9LastNativeName || '') || !window.AndroidBridge || typeof window.AndroidBridge.readDeviceSongBase64 !== 'function') {
-    v9SetMessage('A saved MP3 is required before loading audio into the player.', true); return false;
+  const isPlayableAudio = /\.(mp3|m4a|aac|ogg|opus|webm|wav|flac)$/i.test(v9LastNativeName || '');
+  if (!v9LastNativeUri || !isPlayableAudio || !window.AndroidBridge || typeof window.AndroidBridge.readDeviceSongBase64 !== 'function') {
+    v9SetMessage('A saved audio file is required before loading into the player.', true); return false;
   }
-  showProgress('LOADING SAVED MP3 INTO PLAYER');
+  showProgress('LOADING SAVED AUDIO INTO PLAYER');
   setProgress(10, 'Reading the saved Android file…');
   try {
+    const cleanTitle = (v9LastNativeName || 'Converted Audio').replace(/\.[A-Za-z0-9]{2,5}$/, '');
     const base64 = window.AndroidBridge.readDeviceSongBase64(v9LastNativeUri);
-    if (!base64) throw new Error('This MP3 is too large for safe in-memory waveform playback. It is saved in Downloads and can still be opened or shared from there.');
-    setProgress(55, 'Decoding the complete MP3 for the player…');
+    if (!base64) {
+      hideProgress();
+      if (typeof window.AndroidBridge.playDeviceSong === 'function') {
+        const reqId = window.AndroidBridge.playDeviceSong(v9LastNativeUri, cleanTitle, 'TigerBeats Downloads', '[]', 0);
+        if (reqId) {
+          if (typeof switchV7Screen === 'function') switchV7Screen('player');
+          toast('▶ Playing full track natively via Android engine');
+          return true;
+        }
+      }
+      throw new Error('This track is saved in Downloads and can be opened or shared from there.');
+    }
+    setProgress(55, 'Decoding complete audio for the Studio player…');
     const binary = atob(base64);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     const ctx = S.ctx || await initRealtimeAudioContext(S.projectSampleRate);
     const decoded = await ctx.decodeAudioData(bytes.buffer);
-    onAudioReady(decoded, (v9LastNativeName || 'Converted MP3').replace(/\.mp3$/i, ''));
+    onAudioReady(decoded, cleanTitle);
     if (typeof switchV7Screen === 'function') switchV7Screen('player');
     hideProgress();
     if (ctx.state === 'suspended') await ctx.resume();
     if (v9AutoPlayNativePlayer) { v9AutoPlayNativePlayer = false; await play(); }
-    else toast('✓ MP3 decoded into the full-length player');
+    else toast('✓ Track decoded into the full-length Studio player');
     return true;
   } catch (error) {
     hideProgress(); v9AutoLoadNativeIntoPlayer = false; v9AutoPlayNativePlayer = false;
-    v9SetMessage(error.message || 'Could not decode this MP3 into the player.', true);
-    toast(error.message || 'Could not decode this MP3 into the player.', 'err');
+    v9SetMessage(error.message || 'Could not decode this audio into the player.', true);
+    toast(error.message || 'Could not decode this audio into the player.', 'err');
     return false;
   }
 }
@@ -11022,11 +11056,11 @@ window.onNativeConversionUpdate = function(message, state, progress, uri, name) 
   if (currentState === 'complete' && uri) {
     v9LastNativeUri = String(uri); v9LastNativeName = String(name || '');
     if ($('btnV9Share')) $('btnV9Share').classList.remove('hidden');
-    const isMp3 = /\.mp3$/i.test(v9LastNativeName);
-    if ($('btnV9LoadPlayer')) $('btnV9LoadPlayer').classList.toggle('hidden', !isMp3);
+    const isAudio = /\.(mp3|m4a|aac|ogg|opus|webm|wav|flac)$/i.test(v9LastNativeName);
+    if ($('btnV9LoadPlayer')) $('btnV9LoadPlayer').classList.toggle('hidden', !isAudio);
     v9RefreshNativeHistory();
     toast('✓ ' + (message || 'Conversion completed and saved.'), 'quest');
-    const shouldAutoLoad = v9AutoLoadNativeIntoPlayer && isMp3;
+    const shouldAutoLoad = v9AutoLoadNativeIntoPlayer && isAudio;
     v9AutoLoadNativeIntoPlayer = false;
     if (shouldAutoLoad) {
       v9AutoPlayNativePlayer = true;

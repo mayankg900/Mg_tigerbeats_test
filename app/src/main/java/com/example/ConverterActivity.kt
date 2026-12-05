@@ -16,7 +16,11 @@ class ConverterActivity : Activity() {
             putExtra("open_converter_tab", true)
             val sharedText = intent?.getStringExtra(Intent.EXTRA_TEXT)?.trim()
             if (!sharedText.isNullOrEmpty()) {
-                putExtra("shared_youtube_url", sharedText)
+                val extractedUrl = Regex("https://\\S+").find(sharedText)?.value
+                    ?.trimEnd('.', ',', ')', ']', '"', '\'')
+                    ?: sharedText
+                val cleanUrl = MediaLink.canonicalOrDirectMedia(extractedUrl) ?: sharedText
+                putExtra("shared_youtube_url", cleanUrl)
             }
         }
         startActivity(launch)

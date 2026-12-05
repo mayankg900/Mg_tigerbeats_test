@@ -6,11 +6,12 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.widget.RemoteViews
 
 /**
- * Functional Home-Screen Music Widget matching Git TigerBeatsStudioWidgetProvider.
- * Displays artwork, title, artist, playback status, Previous, Play/Pause, Next, Studio, and YT Converter shortcuts.
+ * Functional Home-Screen Music Widget with live artwork, title, artist, playback status,
+ * Previous, Play/Pause, Next, Studio, and YT Converter shortcuts.
  */
 class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
@@ -21,24 +22,33 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
         val isPlaying = prefs.getBoolean("is_playing", false)
 
         for (widgetId in appWidgetIds) {
-            appWidgetManager.updateAppWidget(widgetId, buildRemoteViews(context, title, artist, status, isPlaying))
+            appWidgetManager.updateAppWidget(
+                widgetId,
+                buildRemoteViews(context, title, artist, status, isPlaying, cachedArtwork)
+            )
         }
     }
 
     companion object {
         private const val PREFS_WIDGET = "tigerbeats_widget_state"
+        @Volatile
+        private var cachedArtwork: Bitmap? = null
 
         fun updateAllWidgets(
             context: Context,
             title: String?,
             artist: String?,
             status: String?,
-            isPlaying: Boolean
+            isPlaying: Boolean,
+            artwork: Bitmap? = null
         ) {
             try {
                 val safeTitle = title ?: "TigerBeats Studio"
                 val safeArtist = artist ?: "Armaco MG Edition"
                 val safeStatus = status ?: "Ready"
+                if (artwork != null || !isPlaying && safeStatus == "Stopped") {
+                    cachedArtwork = artwork
+                }
                 context.getSharedPreferences(PREFS_WIDGET, Context.MODE_PRIVATE).edit()
                     .putString("title", safeTitle)
                     .putString("artist", safeArtist)
@@ -49,7 +59,10 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
                 val mgr = AppWidgetManager.getInstance(context)
                 val ids = mgr.getAppWidgetIds(ComponentName(context, TigerBeatsStudioWidgetProvider::class.java))
                 for (id in ids) {
-                    mgr.updateAppWidget(id, buildRemoteViews(context, safeTitle, safeArtist, safeStatus, isPlaying))
+                    mgr.updateAppWidget(
+                        id,
+                        buildRemoteViews(context, safeTitle, safeArtist, safeStatus, isPlaying, cachedArtwork)
+                    )
                 }
             } catch (_: Exception) {}
         }
@@ -59,14 +72,19 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
             title: String,
             artist: String,
             status: String,
-            isPlaying: Boolean
+            isPlaying: Boolean,
+            artwork: Bitmap?
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_tigerbeats_studio)
             views.setTextViewText(R.id.widget_track_title, title)
             views.setTextViewText(R.id.widget_track_artist, artist)
             views.setTextViewText(R.id.widget_playback_status, status)
             views.setTextViewText(R.id.widget_play_pause, if (isPlaying) "❚❚" else "▶")
-            views.setImageViewResource(R.id.widget_album_art, R.mipmap.ic_launcher)
+            if (artwork != null) {
+                views.setImageViewBitmap(R.id.widget_album_art, artwork)
+            } else {
+                views.setImageViewResource(R.id.widget_album_art, R.mipmap.ic_launcher)
+            }
 
             val playerPi = PendingIntent.getActivity(
                 context, 201, Intent(context, MainActivity::class.java),

@@ -11,6 +11,7 @@ import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -19,6 +20,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.RingtoneManager
@@ -29,19 +31,29 @@ import android.os.Environment
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.util.Base64
 import android.util.Rational
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.JsResult
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -60,21 +72,22 @@ import java.io.BufferedReader
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 
 /**
- * Main Studio Activity hosting the authentic Git Liquid 3D DAW frontend via hardened WebViewAssetLoader
- * with generated SHA-256 CSP, full native AndroidDawBridge, resilient multi-gateway YouTube search &
- * Pipeline B ad-free streaming, Pipeline A conversion service, PiP, and edge-to-edge WindowInsets.
+ * Main Studio Activity hosting the authentic Liquid 3D DAW frontend via hardened WebViewAssetLoader
+ * with generated SHA-256 CSP, complete native AndroidDawBridge (zero stubbed buttons),
+ * fast multi-client YouTube search & Pipeline B ad-free streaming, Pipeline A conversion service,
+ * SAF custom download folder support, PiP, smooth native splash overlay, and edge-to-edge WindowInsets.
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var sink: ExportSink
     private lateinit var studioPolicy: String
     private lateinit var assetLoader: WebViewAssetLoader
     private var rootContainer: FrameLayout? = null
+    private var splashOverlay: LinearLayout? = null
     private var webView: WebView? = null
     private var pendingMic: PermissionRequest? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
@@ -107,6 +120,15 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        YouTubeGatewayClient.bindContext(this)
+        bgExecutor.submit {
+            SealYtDlpEngine.ensureInitialized(applicationContext)
+            if (!PoTokenManager.getCached(applicationContext).hasVisitorData) {
+                PoTokenManager.fetchFreshVisitorData(YouTubeGatewayClient.defaultClient)?.let { vis ->
+                    PoTokenManager.save(applicationContext, null, vis, "startup_visitor")
+                }
+            }
+        }
         sink = ExportSink(this)
 
         studioPolicy = try {
@@ -125,17 +147,20 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
-        val wv = WebView(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        }
-        container.addView(wv)
-        setContentView(container)
         rootContainer = container
-        webView = wv
+
+        assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
+        val wv = createAndAttachStudioWebView(container, useSoftwareLayer = false)
+        val splash = buildLaunchSplashOverlay()
+        container.addView(splash)
+        setContentView(container)
+        splashOverlay = splash
+
+        // Failsafe: never allow the launch splash to block interaction if a GPU/renderer hiccup delays onPageFinished
+        container.postDelayed({ dismissSplashOverlay() }, 3500L)
 
         ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -143,10 +168,56 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        assetLoader = WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
-            .build()
+        WebView.setWebContentsDebuggingEnabled((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
 
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val activeWeb = webView
+                if (activeWeb != null && playbackPageReady) {
+                    activeWeb.evaluateJavascript(
+                        "(function(){return typeof window.__handleAndroidBack==='function'?!!window.__handleAndroidBack():false;})()"
+                    ) { result ->
+                        if (result != "true") {
+                            isEnabled = false
+                            onBackPressedDispatcher.onBackPressed()
+                            isEnabled = true
+                        }
+                    }
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
+
+        ContextCompat.registerReceiver(
+            this,
+            conversionReceiver,
+            IntentFilter(ConversionService.ACTION_BROADCAST_UPDATE),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+
+        applySystemBarContrast(
+            getSharedPreferences(THEME_PREFS, MODE_PRIVATE).getString("studio_theme", "dark") ?: "dark"
+        )
+        wv.loadUrl(STUDIO_PAGE)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createAndAttachStudioWebView(container: FrameLayout, useSoftwareLayer: Boolean): WebView {
+        val wv = WebView(this).apply {
+            setBackgroundColor(Color.parseColor("#07090E"))
+            if (useSoftwareLayer) {
+                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -158,7 +229,6 @@ class MainActivity : AppCompatActivity() {
             allowUniversalAccessFromFileURLs = false
             allowContentAccess = false
         }
-        WebView.setWebContentsDebuggingEnabled((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
 
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -196,9 +266,26 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 if (url != null && trustedPage(url)) {
                     playbackPageReady = true
+                    dismissSplashOverlay()
                     syncPlaybackPage()
                     handleIncomingAudioIntent(intent)
                 }
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (view != webView) return true
+                playbackPageReady = false
+                val parent = rootContainer ?: return true
+                try {
+                    parent.removeView(view)
+                    view.destroy()
+                } catch (_: Exception) {}
+                webView = null
+                if (!isFinishing && !isDestroyed) {
+                    val recovered = createAndAttachStudioWebView(parent, useSoftwareLayer = true)
+                    recovered.loadUrl(STUDIO_PAGE)
+                }
+                return true
             }
         }
 
@@ -224,6 +311,32 @@ class MainActivity : AppCompatActivity() {
                 if (request == pendingMic) pendingMic = null
             }
 
+            override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                if (isFinishing || result == null) return false
+                showStyledDialog(
+                    title = "TigerBeats Studio",
+                    message = message.orEmpty(),
+                    positiveLabel = "Continue",
+                    negativeLabel = "Cancel",
+                    onPositive = { result.confirm() },
+                    onNegative = { result.cancel() }
+                )
+                return true
+            }
+
+            override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                if (isFinishing || result == null) return false
+                showStyledDialog(
+                    title = "TigerBeats Studio",
+                    message = message.orEmpty(),
+                    positiveLabel = "OK",
+                    negativeLabel = null,
+                    onPositive = { result.confirm() },
+                    onNegative = { result.confirm() }
+                )
+                return true
+            }
+
             override fun onShowFileChooser(
                 webView: WebView,
                 callback: ValueCallback<Array<Uri>>,
@@ -243,38 +356,143 @@ class MainActivity : AppCompatActivity() {
         }
 
         wv.addJavascriptInterface(AndroidDawBridge(), "AndroidBridge")
+        container.addView(wv, 0)
+        webView = wv
+        return wv
+    }
 
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                val activeWeb = webView
-                if (activeWeb != null && playbackPageReady) {
-                    activeWeb.evaluateJavascript(
-                        "(function(){return typeof window.__handleAndroidBack==='function'?!!window.__handleAndroidBack():false;})()"
-                    ) { result ->
-                        if (result != "true") {
-                            isEnabled = false
-                            onBackPressedDispatcher.onBackPressed()
-                            isEnabled = true
-                        }
-                    }
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun makeRoundedBg(fillHex: String, strokeHex: String, radiusPx: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(Color.parseColor(fillHex))
+            setStroke(2, Color.parseColor(strokeHex))
+            cornerRadius = radiusPx.toFloat()
+        }
+
+    private fun buildLaunchSplashOverlay(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#07090E"))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            val logo = ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_tigerbeats_mg_logo)
+                contentDescription = getString(R.string.app_name)
+                layoutParams = LinearLayout.LayoutParams(dp(92), dp(92))
+            }
+            val title = TextView(this@MainActivity).apply {
+                text = getString(R.string.app_name)
+                setTextColor(Color.parseColor("#EFFCF5"))
+                textSize = 20f
+                gravity = Gravity.CENTER
+                setPadding(0, dp(16), 0, dp(4))
+            }
+            val subtitle = TextView(this@MainActivity).apply {
+                text = "ARMaco MG Edition · Loading 64-bit Audio Engine"
+                setTextColor(Color.parseColor("#66E5DF"))
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, dp(18))
+            }
+            val spinner = ProgressBar(this@MainActivity).apply {
+                isIndeterminate = true
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            }
+            addView(logo)
+            addView(title)
+            addView(subtitle)
+            addView(spinner)
+        }
+    }
+
+    private fun dismissSplashOverlay() {
+        val overlay = splashOverlay ?: return
+        if (overlay.visibility != View.VISIBLE) return
+        overlay.animate()
+            .alpha(0f)
+            .setDuration(220L)
+            .withEndAction {
+                overlay.visibility = View.GONE
+                (overlay.parent as? ViewGroup)?.removeView(overlay)
+                splashOverlay = null
+            }
+            .start()
+    }
+
+    private fun showStyledDialog(
+        title: String,
+        message: String,
+        positiveLabel: String,
+        negativeLabel: String?,
+        onPositive: () -> Unit,
+        onNegative: () -> Unit
+    ) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(16))
+            background = makeRoundedBg("#0B0F17", "#4D66E5DF", dp(18))
+        }
+        card.addView(TextView(this).apply {
+            text = title
+            setTextColor(Color.parseColor("#D4FFFA"))
+            textSize = 16f
+        })
+        card.addView(TextView(this).apply {
+            text = message
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 13.5f
+            setPadding(0, dp(10), 0, dp(16))
+        })
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setView(card)
+            .setOnCancelListener { onNegative() }
+            .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        if (negativeLabel != null) {
+            btnRow.addView(Button(this).apply {
+                text = negativeLabel
+                isAllCaps = false
+                setTextColor(Color.parseColor("#CBD5E1"))
+                background = makeRoundedBg("#142438", "#3366E5DF", dp(12))
+                minHeight = dp(48)
+                setPadding(dp(16), 0, dp(16), 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    dp(44)
+                ).apply { marginEnd = dp(8) }
+                setOnClickListener {
+                    dialog.dismiss()
+                    onNegative()
                 }
+            })
+        }
+        btnRow.addView(Button(this).apply {
+            text = positiveLabel
+            isAllCaps = false
+            setTextColor(Color.parseColor("#07090E"))
+            background = makeRoundedBg("#66E5DF", "#D4FFFA", dp(12))
+            minHeight = dp(48)
+            setPadding(dp(18), 0, dp(18), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(44)
+            )
+            setOnClickListener {
+                dialog.dismiss()
+                onPositive()
             }
         })
-
-        ContextCompat.registerReceiver(
-            this,
-            conversionReceiver,
-            IntentFilter(ConversionService.ACTION_BROADCAST_UPDATE),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
-
-        applySystemBarContrast(
-            getSharedPreferences(THEME_PREFS, MODE_PRIVATE).getString("studio_theme", "dark") ?: "dark"
-        )
-        wv.loadUrl(STUDIO_PAGE)
+        card.addView(btnRow)
+        dialog.show()
     }
 
     private fun applySystemBarContrast(themeMode: String) {
@@ -287,6 +505,7 @@ class MainActivity : AppCompatActivity() {
             else -> Color.parseColor("#07090E")
         }
         rootContainer?.setBackgroundColor(bgColor)
+        webView?.setBackgroundColor(bgColor)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = isLight
             isAppearanceLightNavigationBars = isLight
@@ -295,13 +514,29 @@ class MainActivity : AppCompatActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_MIC_PERM && pendingMic != null) {
-            val req = pendingMic
-            pendingMic = null
-            if (trustedPage(webView?.url) && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                req?.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
-            } else {
-                req?.deny()
+        when (requestCode) {
+            REQUEST_MIC_PERM -> {
+                if (pendingMic != null) {
+                    val req = pendingMic
+                    pendingMic = null
+                    if (trustedPage(webView?.url) && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                        req?.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                    } else {
+                        req?.deny()
+                    }
+                }
+            }
+            REQUEST_AUDIO_PERM -> {
+                val audioGranted = permissions.indices.any { i ->
+                    permissions[i] == Manifest.permission.READ_MEDIA_AUDIO &&
+                        grantResults.getOrNull(i) == PackageManager.PERMISSION_GRANTED
+                }
+                if (audioGranted && playbackPageReady) {
+                    webView?.evaluateJavascript(
+                        "if(typeof scanDeviceStorageSongs==='function'){scanDeviceStorageSongs(true);}",
+                        null
+                    )
+                }
             }
         }
     }
@@ -402,6 +637,20 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
                 } catch (_: Exception) {}
+            }
+            REQUEST_CHOOSE_FOLDER -> {
+                if (resultCode != RESULT_OK) return
+                val treeUri = data?.data ?: return
+                try {
+                    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    contentResolver.takePersistableUriPermission(treeUri, flags)
+                } catch (_: SecurityException) {}
+                val label = DownloadFolderStore.saveTreeUri(this, treeUri)
+                webView?.evaluateJavascript(
+                    "if(window.onDownloadFolderSelected){window.onDownloadFolderSelected(${JSONObject.quote(label)});}",
+                    null
+                )
+                Toast.makeText(this, "Saved download folder: $label", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -566,14 +815,31 @@ class MainActivity : AppCompatActivity() {
             if (id == null || !id.matches(Regex("[A-Za-z0-9_-]{11}"))) return
             runOnUiThread {
                 if (isFinishing || !trustedPage(webView?.url)) return@runOnUiThread
+                val watchUrl = "https://www.youtube.com/watch?v=$id"
+                val card = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(14), dp(14), dp(14), dp(14))
+                    background = makeRoundedBg("#0B0F17", "#4D66E5DF", dp(18))
+                }
+                val titleRow = TextView(this@MainActivity).apply {
+                    text = "Ad-Free Video Preview"
+                    setTextColor(Color.parseColor("#D4FFFA"))
+                    textSize = 14.5f
+                    setPadding(dp(4), 0, dp(4), dp(10))
+                }
                 val preview = WebView(this@MainActivity).apply {
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    setBackgroundColor(Color.BLACK)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.mediaPlaybackRequiresUserGesture = false
                     settings.allowFileAccess = false
                     settings.allowContentAccess = false
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        dp(220)
+                    )
                     webViewClient = object : WebViewClient() {
                         override fun shouldInterceptRequest(v: WebView, req: WebResourceRequest): WebResourceResponse? {
                             if (CorsRangeWebViewInterceptor.isBlockedAdUrl(req.url?.toString())) {
@@ -583,21 +849,66 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                val watchUrl = "https://www.youtube.com/watch?v=$id"
+
                 val dialog = AlertDialog.Builder(this@MainActivity)
-                    .setView(preview)
-                    .setNeutralButton("Open in Yandex / Tab") { _, _ ->
-                        openCustomTabUrl(watchUrl)
-                    }
-                    .setNegativeButton("Close", null)
+                    .setView(card)
                     .create()
+                dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
                 dialog.setOnDismissListener {
                     preview.stopLoading()
                     preview.destroy()
                 }
+
+                val actionRow = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(12), 0, 0)
+                }
+                fun pill(label: String, textHex: String, fillHex: String, strokeHex: String, onClick: () -> Unit): Button =
+                    Button(this@MainActivity).apply {
+                        text = label
+                        isAllCaps = false
+                        textSize = 11.5f
+                        setTextColor(Color.parseColor(textHex))
+                        background = makeRoundedBg(fillHex, strokeHex, dp(12))
+                        setPadding(dp(10), 0, dp(10), 0)
+                        layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) }
+                        setOnClickListener { onClick() }
+                    }
+
+                actionRow.addView(pill("▶ Audio", "#07090E", "#66E5DF", "#D4FFFA") {
+                    dialog.dismiss()
+                    streamYouTubeAudioAsync(id, "YouTube Stream", "YouTube", "")
+                    Toast.makeText(this@MainActivity, "Starting ad-free background audio…", Toast.LENGTH_SHORT).show()
+                })
+                actionRow.addView(pill("⬇ MP3", "#EFFCF5", "#142438", "#4D66E5DF") {
+                    dialog.dismiss()
+                    if (startNativeConversion(watchUrl, "yt-mp3", 320, 720, "")) {
+                        Toast.makeText(this@MainActivity, "Downloading audio to ${DownloadFolderStore.getLabel(this@MainActivity)}", Toast.LENGTH_SHORT).show()
+                    }
+                })
+                actionRow.addView(pill("Tab ↗", "#EFFCF5", "#142438", "#4D66E5DF") {
+                    dialog.dismiss()
+                    openCustomTabUrl(watchUrl)
+                })
+                actionRow.addView(Button(this@MainActivity).apply {
+                    text = "✕"
+                    contentDescription = "Close preview"
+                    isAllCaps = false
+                    textSize = 13f
+                    setTextColor(Color.parseColor("#CBD5E1"))
+                    background = makeRoundedBg("#1E293B", "#3394A3B8", dp(12))
+                    layoutParams = LinearLayout.LayoutParams(dp(44), dp(42))
+                    setOnClickListener { dialog.dismiss() }
+                })
+
+                card.addView(titleRow)
+                card.addView(preview)
+                card.addView(actionRow)
                 dialog.show()
-                val html = "<meta name='viewport' content='width=device-width'>" +
-                    "<style>*{margin:0;border:0;background:#000}iframe{width:100vw;height:56.25vw;min-height:240px}</style>" +
+
+                val html = "<meta name='viewport' content='width=device-width,initial-scale=1'>" +
+                    "<style>*{margin:0;padding:0;border:0;background:#000}html,body,iframe{width:100%;height:100%;display:block}</style>" +
                     "<iframe referrerpolicy='strict-origin-when-cross-origin' allow='autoplay; encrypted-media; fullscreen' " +
                     "allowfullscreen src='https://www.youtube-nocookie.com/embed/$id?autoplay=1&rel=0'></iframe>"
                 preview.loadDataWithBaseURL("https://appassets.androidplatform.net/", html, "text/html", "UTF-8", null)
@@ -715,17 +1026,19 @@ class MainActivity : AppCompatActivity() {
                     MediaStore.Audio.Media.ALBUM,
                     MediaStore.Audio.Media.DURATION,
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.Audio.Media.RELATIVE_PATH
-                    else @Suppress("DEPRECATION") MediaStore.Audio.Media.DATA
+                    else @Suppress("DEPRECATION") MediaStore.Audio.Media.DATA,
+                    MediaStore.Audio.Media.MIME_TYPE
                 )
+                val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} >= 5000"
                 contentResolver.query(
                     uri,
                     proj,
-                    "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+                    selection,
                     null,
                     "${MediaStore.Audio.Media.DATE_ADDED} DESC"
                 )?.use { cursor ->
                     var count = 0
-                    while (cursor.moveToNext() && count < 200) {
+                    while (cursor.moveToNext() && count < 1000) {
                         val id = cursor.getLong(0)
                         val rawPath = cursor.getString(5).orEmpty()
                         val folderName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -741,6 +1054,7 @@ class MainActivity : AppCompatActivity() {
                                 .put("album", cursor.getString(3) ?: "Local Album")
                                 .put("folder", folderName)
                                 .put("duration", cursor.getLong(4) / 1000.0)
+                                .put("mimeType", cursor.getString(6) ?: "audio/*")
                                 .put("uri", ContentUris.withAppendedId(uri, id).toString())
                         )
                         count++
@@ -752,16 +1066,16 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun playDeviceSong(uriStr: String?, title: String?, artist: String?, queueJson: String?, speed: Float): Int {
+            val validatedSpeed = normalizePlaybackSpeed(speed) ?: return 0
             if (!contentUri(uriStr) ||
                 (title != null && title.length > 1024) ||
                 (artist != null && artist.length > 1024) ||
-                (queueJson != null && queueJson.length > 512000) ||
-                !speed.isFinite() || speed <= 0f || speed > 4f
+                (queueJson != null && queueJson.length > 512000)
             ) return 0
             val uri = Uri.parse(uriStr)
             if (!ArmacoPlaybackService.isLocalAudioUri(uri)) return 0
             return try {
-                ArmacoPlaybackService.openTrack(this@MainActivity, uri, title, artist, queueJson, speed)
+                ArmacoPlaybackService.openTrack(this@MainActivity, uri, title, artist, queueJson, validatedSpeed)
             } catch (_: RuntimeException) {
                 0
             }
@@ -851,16 +1165,42 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setAsDeviceRingtoneBase64(b64: String?, title: String?): Boolean {
+            if (b64 == null || b64.length > 16777216 || title == null || title.length > 160) return false
+            if (!Settings.System.canWrite(this@MainActivity)) {
+                runOnUiThread {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Allow 'Modify system settings' to set ringtones.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    try {
+                        startActivity(
+                            Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
+                                .setData(Uri.parse("package:$packageName"))
+                        )
+                    } catch (_: Exception) {}
+                }
+                return false
+            }
             return try {
-                if (b64 == null || b64.length > 16777216 || title == null || title.length > 160) return false
                 val bytes = Base64.decode(b64, Base64.DEFAULT)
-                val out = File(getExternalFilesDir(Environment.DIRECTORY_RINGTONES), "${File(title).name}.mp3")
-                FileOutputStream(out).use { it.write(bytes) }
-                RingtoneManager.setActualDefaultRingtoneUri(
-                    this@MainActivity,
-                    RingtoneManager.TYPE_RINGTONE,
-                    Uri.fromFile(out)
-                )
+                val safeTitle = title.replace(Regex("[^A-Za-z0-9_ .-]+"), "_").trim().ifEmpty { "TigerBeats_Ringtone" }
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "$safeTitle.mp3")
+                    put(MediaStore.MediaColumns.TITLE, safeTitle)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "audio/mpeg")
+                    put(MediaStore.Audio.Media.IS_RINGTONE, true)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_RINGTONES)
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                }
+                val uri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+                contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                }
+                RingtoneManager.setActualDefaultRingtoneUri(this@MainActivity, RingtoneManager.TYPE_RINGTONE, uri)
                 true
             } catch (_: Exception) {
                 false
@@ -886,7 +1226,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        /** Pipeline B: Resolves ad-free audio stream via Piped/Invidious/InnerTube and starts ArmacoPlaybackService. */
+        /** Pipeline B: Resolves fast verified ad-free audio stream + backup failover + artwork and starts ArmacoPlaybackService. */
         @JavascriptInterface
         fun streamYouTubeAudioAsync(videoId: String?, title: String?, author: String?, callbackId: String?) {
             bgExecutor.submit {
@@ -895,7 +1235,9 @@ class MainActivity : AppCompatActivity() {
                 if (cleanId == null) {
                     result.put("ok", false).put("error", "Invalid YouTube video ID.")
                 } else {
-                    val resolved = YouTubeGatewayClient.resolveAudioStream(cleanId)
+                    val pair = YouTubeGatewayClient.resolveAudioStreamPair(cleanId)
+                    val resolved = pair.firstOrNull()
+                    val backup = pair.getOrNull(1)
                     if (resolved == null) {
                         result.put("ok", false).put(
                             "error",
@@ -905,13 +1247,17 @@ class MainActivity : AppCompatActivity() {
                         val finalTitle = title?.takeIf { it.isNotBlank() && !it.startsWith("YouTube Video (") } ?: resolved.title
                         val finalAuthor = author?.takeIf { it.isNotBlank() && it != "Direct YouTube Link" } ?: resolved.author
                         val requestId = ArmacoPlaybackService.openTrack(
-                            this@MainActivity,
-                            Uri.parse(resolved.streamUrl),
-                            finalTitle,
-                            finalAuthor,
-                            null,
-                            1f,
-                            resolved.userAgent
+                            context = this@MainActivity,
+                            uri = Uri.parse(resolved.streamUrl),
+                            title = finalTitle,
+                            artist = finalAuthor,
+                            queue = null,
+                            speed = Float.NaN,
+                            userAgent = resolved.userAgent,
+                            artworkUrl = "https://i.ytimg.com/vi/$cleanId/hqdefault.jpg",
+                            fallbackUrl = backup?.streamUrl,
+                            fallbackUserAgent = backup?.userAgent,
+                            videoId = cleanId
                         )
                         result.put("ok", requestId > 0)
                             .put("requestId", requestId)
@@ -920,10 +1266,12 @@ class MainActivity : AppCompatActivity() {
                             .put("gateway", resolved.gatewayName)
                     }
                 }
-                val b64 = Base64.encodeToString(result.toString().toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
-                val js = "if(window.__onNativeYtStreamDone){window.__onNativeYtStreamDone(" +
-                    "${JSONObject.quote(callbackId.orEmpty())},${JSONObject.quote(b64)});}"
-                webView?.post { webView?.evaluateJavascript(js, null) }
+                if (!callbackId.isNullOrBlank()) {
+                    val b64 = Base64.encodeToString(result.toString().toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+                    val js = "if(window.__onNativeYtStreamDone){window.__onNativeYtStreamDone(" +
+                        "${JSONObject.quote(callbackId)},${JSONObject.quote(b64)});}"
+                    webView?.post { webView?.evaluateJavascript(js, null) }
+                }
             }
         }
 
@@ -949,19 +1297,46 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getDownloadFolderLabel(): String = "Downloads/TigerBeatsStudio"
+        fun getDownloadFolderLabel(): String = DownloadFolderStore.getLabel(this@MainActivity)
 
         @JavascriptInterface
-        fun chooseDownloadFolder() {}
+        fun chooseDownloadFolder() {
+            runOnUiThread {
+                val pickTree = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                    addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                    )
+                }
+                try {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(pickTree, REQUEST_CHOOSE_FOLDER)
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(this@MainActivity, "Folder picker is unavailable on this device.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
 
         @JavascriptInterface
-        fun resetDownloadFolder() {}
+        fun resetDownloadFolder(): Boolean {
+            val ok = DownloadFolderStore.reset(this@MainActivity)
+            val label = DownloadFolderStore.DEFAULT_LABEL
+            webView?.post {
+                webView?.evaluateJavascript(
+                    "if(window.onDownloadFolderSelected){window.onDownloadFolderSelected(${JSONObject.quote(label)});}",
+                    null
+                )
+            }
+            return ok
+        }
 
         @JavascriptInterface
         fun getCacheBytes(): Long = dirSizeBytes(cacheDir)
 
         @JavascriptInterface
         fun clearAppCache(): Boolean {
+            if (ConversionService.isConversionRunning()) return false
             clearDirSafely(cacheDir)
             return true
         }
@@ -1018,10 +1393,24 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun signOutGoogle() {}
+        fun signOutGoogle() {
+            webView?.post {
+                webView?.evaluateJavascript(
+                    "if(window.onFirebaseGoogleUser){window.onFirebaseGoogleUser({signedIn:false});}",
+                    null
+                )
+            }
+        }
 
         @JavascriptInterface
-        fun requestMakeItHitAdvice(payloadJson: String?) {}
+        fun requestMakeItHitAdvice(payloadJson: String?): Boolean {
+            bgExecutor.submit {
+                val advice = MasteringAdvisor.analyzeMetricsJson(payloadJson)
+                val js = "if(window.onMakeItHitAdvice){window.onMakeItHitAdvice(${JSONObject.quote(advice)},true,'');}"
+                webView?.post { webView?.evaluateJavascript(js, null) }
+            }
+            return true
+        }
 
         @JavascriptInterface
         fun getConnectedHeadphoneType(): String {
@@ -1049,7 +1438,13 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setHardwareDolbyProfile(bass: Int, treble: Int, spatial: Int, enabled: Boolean) {
-            setListeningProfile(if (enabled) "dolby_cinema" else "original", 0)
+            sendPlaybackCommand(
+                Intent(ArmacoPlaybackService.ACTION_DOLBY_TUNING)
+                    .putExtra("bass", bass)
+                    .putExtra("treble", treble)
+                    .putExtra("spatial", spatial)
+                    .putExtra("enabled", enabled)
+            )
         }
 
         @JavascriptInterface
@@ -1075,6 +1470,92 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
+        @JavascriptInterface
+        fun getPoTokenStatus(): String = PoTokenManager.statusJson(this@MainActivity)
+
+        @JavascriptInterface
+        fun mintPoTokenAsync(): Boolean {
+            PoTokenManager.mintPoTokenAsync(this@MainActivity) {
+                val status = PoTokenManager.statusJson(this@MainActivity)
+                webView?.post {
+                    webView?.evaluateJavascript(
+                        "if(window.onPoTokenUpdated){window.onPoTokenUpdated($status);}",
+                        null
+                    )
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun setManualPoToken(poToken: String?, visitorData: String?): Boolean {
+            PoTokenManager.save(this@MainActivity, poToken, visitorData, "manual_override", isManual = true)
+            return PoTokenManager.getCached(this@MainActivity).hasPoToken
+        }
+
+        @JavascriptInterface
+        fun clearPoToken(): Boolean {
+            PoTokenManager.clear(this@MainActivity)
+            return true
+        }
+
+        @JavascriptInterface
+        fun getSealEngineStatus(): String = SealYtDlpEngine.statusJson(this@MainActivity)
+
+        @JavascriptInterface
+        fun getReVancedSettingsJson(): String =
+            ReVancedEngine.getSettings(this@MainActivity).toJson().toString()
+
+        @JavascriptInterface
+        fun setReVancedOption(key: String?, value: String?): Boolean {
+            val k = key?.trim().orEmpty()
+            val boolVal = value.equals("true", ignoreCase = true) || value == "1"
+            val intVal = value?.toIntOrNull() ?: 0
+            ReVancedEngine.updateSettings(this@MainActivity) { cur ->
+                when (k) {
+                    "sponsorBlockEnabled" -> cur.copy(sponsorBlockEnabled = boolVal)
+                    "skipNonMusicAudio" -> cur.copy(skipNonMusicAudio = boolVal)
+                    "returnDislikeEnabled" -> cur.copy(returnDislikeEnabled = boolVal)
+                    "hideShortsEnabled" -> cur.copy(hideShortsEnabled = boolVal)
+                    "gesturesEnabled" -> cur.copy(gesturesEnabled = boolVal)
+                    "backgroundPlayEnabled" -> cur.copy(backgroundPlayEnabled = boolVal)
+                    "skipSilenceEnabled" -> {
+                        sendPlaybackCommand(Intent(ArmacoPlaybackService.ACTION_SKIP_SILENCE).putExtra("enabled", boolVal))
+                        cur.copy(skipSilenceEnabled = boolVal)
+                    }
+                    "preferYtDlpEngine" -> cur.copy(preferYtDlpEngine = boolVal)
+                    "loudnessBoostDb" -> {
+                        val db = intVal.coerceIn(0, 9)
+                        sendPlaybackCommand(Intent(ArmacoPlaybackService.ACTION_LOUDNESS_BOOST).putExtra("db", db))
+                        cur.copy(loudnessBoostDb = db)
+                    }
+                    else -> cur
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun setSleepTimerMinutes(minutes: Int): Boolean =
+            sendPlaybackCommand(
+                Intent(ArmacoPlaybackService.ACTION_SLEEP_TIMER)
+                    .putExtra("minutes", minutes.coerceIn(0, 180))
+            )
+
+        @JavascriptInterface
+        fun setSkipSilence(enabled: Boolean): Boolean =
+            sendPlaybackCommand(
+                Intent(ArmacoPlaybackService.ACTION_SKIP_SILENCE)
+                    .putExtra("enabled", enabled)
+            )
+
+        @JavascriptInterface
+        fun setLoudnessBoostDb(db: Int): Boolean =
+            sendPlaybackCommand(
+                Intent(ArmacoPlaybackService.ACTION_LOUDNESS_BOOST)
+                    .putExtra("db", db.coerceIn(0, 9))
+            )
     }
 
     companion object {
@@ -1082,6 +1563,7 @@ class MainActivity : AppCompatActivity() {
         private const val REQUEST_FILE_CHOOSER = 102
         private const val REQUEST_PLAYBACK_FILE = 103
         private const val REQUEST_RESTORE_BACKUP = 104
+        private const val REQUEST_CHOOSE_FOLDER = 105
         private const val REQUEST_PICK_CONVERSION_MEDIA = 4101
         private const val REQUEST_AUDIO_PERM = 4102
         private const val THEME_PREFS = "tigerbeats_theme_prefs"
@@ -1090,7 +1572,18 @@ class MainActivity : AppCompatActivity() {
         private fun trustedPage(value: String?): Boolean =
             value != null && STUDIO_PAGE == value.split(Regex("[?#]"), limit = 2)[0]
 
-        private fun contentUri(value: String?): Boolean =
+        internal fun contentUri(value: String?): Boolean =
             value != null && value.length <= 4096 && Uri.parse(value).scheme == "content"
+
+        /**
+         * Validates playback speed passed from JS:
+         * - 0f means "use active listening profile's default rate" (mapped to Float.NaN).
+         * - Finite values in (0f, 4f] are accepted directly.
+         * - Negative, NaN, infinite, or > 4f values are rejected (returns null).
+         */
+        internal fun normalizePlaybackSpeed(speed: Float): Float? {
+            if (!speed.isFinite() || speed < 0f || speed > 4f) return null
+            return if (speed == 0f) Float.NaN else speed
+        }
     }
 }

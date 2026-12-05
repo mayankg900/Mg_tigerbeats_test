@@ -9,57 +9,134 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioManager
-import android.media.MediaPlayer
-import android.media.PlaybackParams
+import android.media.MediaMetadataRetriever
 import android.media.audiofx.AudioEffect
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
-import android.os.PowerManager
+import android.os.Looper
 import android.os.SystemClock
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.util.Log
+import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.media.app.NotificationCompat.MediaStyle
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Foreground Audio Playback Service (Git ArmacoPlaybackService + V10 Ad-Free HTTPS Stream & EarGuard support).
- * Owns MediaPlayer, MediaSessionCompat, AudioFocus, ListeningEffects, and Widget state independently of WebView lifecycle.
+ * Pro Foreground Audio Playback Service (ARMaco MG Edition — Powered by Jetpack Media3 ExoPlayer):
+ * - Native Opus, WebM, M4A, FLAC, WAV, MP3, HLS (.m3u8), and DASH playback via OkHttpDataSource.
+ * - Hardware 5-band Equalizer + PresetReverb + EarGuard™ + Dolby tuning + LoudnessEnhancer.
+ * - OuterTune/ReVanced superpowers: Skip Silence, Sleep Timer with 5s fade-out, SponsorBlock
+ *   automatic non-music/sponsor segment skipping, real ID3/YouTube artwork, automatic failover
+ *   to backup stream URL, live progress sync, and Home-Screen Widget sync.
  */
-class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener {
+@OptIn(UnstableApi::class)
+class ArmacoPlaybackService : Service() {
     private val queueUris = ArrayList<Uri>()
     private val queueTitles = ArrayList<String>()
     private val queueArtists = ArrayList<String>()
-    private var player: MediaPlayer? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val bgExecutor = Executors.newCachedThreadPool()
+
+    private var player: ExoPlayer? = null
     private var mediaSession: MediaSessionCompat? = null
-    private var audioManager: AudioManager? = null
-    private var focusRequest: AudioFocusRequest? = null
     private var currentIndex = -1
     private var currentRequestId = 0
     private var currentTitle = "TigerBeats Studio"
     private var currentArtist = "Armaco MG Edition"
-    private var playWhenReady = false
-    private var focusGranted = false
-    private var prepared = false
+    private var currentVideoId: String? = null
+    private var currentArtwork: Bitmap? = null
+    private var activeSponsorSegments: List<ReVancedEngine.SponsorSegment> = emptyList()
+    private var lastSkippedSegmentEndSec = -1.0
+
+    private var playWhenReadyFlag = false
+    private var ready = false
     private var buffering = false
     private var completed = false
     private var foreground = false
-    private var pendingSeek: Int? = null
+    private var pendingSeekMs: Long? = null
     private var speed = 1f
-    private var ducked = false
     private var currentUserAgent: String? = null
+    private var fallbackStreamUrl: String? = null
+    private var fallbackUserAgent: String? = null
+
     private var earGuardEnabled = true
+    private var skipSilenceEnabled = false
+    private var loudnessBoostDb = 0
+    private var sleepTimerEndRealtimeMs = 0L
+    private var sleepFadeMultiplier = 1f
+    private var customTuning = ListeningEffects.CustomTuning()
     private val effects = ListeningEffects()
     private var profile = ListeningEffects.Profile.ORIGINAL
+
+    private val progressTicker = object : Runnable {
+        override fun run() {
+            val exo = player ?: return
+            if (isPlaying()) {
+                try {
+                    val posMs = exo.currentPosition.coerceAtLeast(0L)
+                    val durMs = exo.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+
+                    // 1) SponsorBlock Auto-Skip for YouTube audio tracks
+                    val rv = ReVancedEngine.getSettings(this@ArmacoPlaybackService)
+                    if (rv.sponsorBlockEnabled && rv.skipNonMusicAudio && activeSponsorSegments.isNotEmpty()) {
+                        val posSec = posMs / 1000.0
+                        val seg = ReVancedEngine.findSegmentToSkip(activeSponsorSegments, posSec, audioOnly = true)
+                        if (seg != null && seg.endSec != lastSkippedSegmentEndSec) {
+                            lastSkippedSegmentEndSec = seg.endSec
+                            val targetMs = (seg.endSec * 1000.0).toLong().coerceAtMost(durMs.coerceAtLeast(posMs))
+                            exo.seekTo(targetMs)
+                            Log.d("TigerBeatsPlayback", "SponsorBlock skipped ${seg.displayLabel()} -> ${seg.endSec}s")
+                        }
+                    }
+
+                    // 2) Sleep Timer countdown + smooth 5-second fade-out
+                    if (sleepTimerEndRealtimeMs > 0L) {
+                        val remainingMs = sleepTimerEndRealtimeMs - SystemClock.elapsedRealtime()
+                        if (remainingMs <= 0L) {
+                            sleepTimerEndRealtimeMs = 0L
+                            sleepFadeMultiplier = 1f
+                            pausePlayback()
+                            applyVolume()
+                            return
+                        } else if (remainingMs <= 5000L) {
+                            sleepFadeMultiplier = (remainingMs / 5000f).coerceIn(0.05f, 1f)
+                            applyVolume()
+                        } else if (sleepFadeMultiplier != 1f) {
+                            sleepFadeMultiplier = 1f
+                            applyVolume()
+                        }
+                    }
+
+                    publishSnapshot("playing", exo.currentPosition.coerceAtLeast(0L), durMs, null)
+                } catch (_: Exception) {}
+                mainHandler.postDelayed(this, 500L)
+            }
+        }
+    }
 
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -71,10 +148,14 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
 
     override fun onCreate() {
         super.onCreate()
+        YouTubeGatewayClient.bindContext(this)
         val prefs = getSharedPreferences(LISTENING_PREFS, MODE_PRIVATE)
         ListeningEffects.Profile.fromId(prefs.getString("profile", null))?.let { profile = it }
         earGuardEnabled = prefs.getBoolean("earguard_enabled", true)
-        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val rv = ReVancedEngine.getSettings(this)
+        skipSilenceEnabled = rv.skipSilenceEnabled
+        loudnessBoostDb = rv.loudnessBoostDb
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "TigerBeats Playback", NotificationManager.IMPORTANCE_LOW)
@@ -115,14 +196,19 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
                 }
                 currentRequestId = intent.getIntExtra("request_id", 0)
                 currentUserAgent = intent.getStringExtra("user_agent")
+                fallbackStreamUrl = intent.getStringExtra("fallback_url")?.takeIf { it.startsWith("https://") }
+                fallbackUserAgent = intent.getStringExtra("fallback_user_agent")
+                val artworkUrl = intent.getStringExtra("artwork_url")
+                currentVideoId = intent.getStringExtra("video_id")?.takeIf { it.length == 11 }
+                    ?: extractVideoIdFromArtworkUrl(artworkUrl)
                 loadQueue(intent.getStringExtra("queue"))
                 val requestedSpeed = intent.getFloatExtra("speed", Float.NaN)
-                speed = if (requestedSpeed.isFinite() && requestedSpeed in 0.5f..1.5f) {
+                speed = if (requestedSpeed.isFinite() && requestedSpeed in 0.5f..2.0f) {
                     requestedSpeed
                 } else {
                     profile.rate
                 }
-                playUri(uri!!, intent.getStringExtra("title"), intent.getStringExtra("artist"))
+                playUri(uri!!, intent.getStringExtra("title"), intent.getStringExtra("artist"), artworkUrl)
             }
             ACTION_STOP_CLEAR -> {
                 val expectedUri = intent.getStringExtra("expected_uri")
@@ -137,9 +223,60 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
                 earGuardEnabled = intent.getBooleanExtra("enabled", true)
                 getSharedPreferences(LISTENING_PREFS, MODE_PRIVATE)
                     .edit().putBoolean("earguard_enabled", earGuardEnabled).apply()
-                player?.let { mp ->
-                    if (prepared) {
-                        effects.apply(mp, profile, earGuardEnabled)
+                player?.let { exo ->
+                    if (ready) {
+                        effects.apply(exo, profile, earGuardEnabled, customTuning, loudnessBoostDb)
+                        applyVolume()
+                    }
+                }
+                if (player != null) updateMediaSessionAndNotification()
+            }
+            ACTION_SKIP_SILENCE -> {
+                skipSilenceEnabled = intent.getBooleanExtra("enabled", false)
+                ReVancedEngine.updateSettings(this) { it.copy(skipSilenceEnabled = skipSilenceEnabled) }
+                try { player?.skipSilenceEnabled = skipSilenceEnabled } catch (_: Exception) {}
+                if (player != null) updateMediaSessionAndNotification()
+            }
+            ACTION_LOUDNESS_BOOST -> {
+                loudnessBoostDb = intent.getIntExtra("db", 0).coerceIn(0, 9)
+                ReVancedEngine.updateSettings(this) { it.copy(loudnessBoostDb = loudnessBoostDb) }
+                player?.let { exo ->
+                    if (ready) {
+                        effects.apply(exo, profile, earGuardEnabled, customTuning, loudnessBoostDb)
+                        applyVolume()
+                    }
+                }
+                if (player != null) updateMediaSessionAndNotification()
+            }
+            ACTION_SLEEP_TIMER -> {
+                val minutes = intent.getIntExtra("minutes", 0).coerceIn(0, 180)
+                sleepFadeMultiplier = 1f
+                sleepTimerEndRealtimeMs = if (minutes > 0) {
+                    SystemClock.elapsedRealtime() + minutes * 60_000L
+                } else {
+                    0L
+                }
+                applyVolume()
+                if (player != null) updateMediaSessionAndNotification()
+            }
+            ACTION_DOLBY_TUNING -> {
+                val enabled = intent.getBooleanExtra("enabled", true)
+                val bass = intent.getIntExtra("bass", 0).coerceIn(-12, 12)
+                val treble = intent.getIntExtra("treble", 0).coerceIn(-12, 12)
+                val spatial = intent.getIntExtra("spatial", 0).coerceIn(0, 100)
+                customTuning = if (enabled) {
+                    ListeningEffects.CustomTuning(
+                        bassMb = bass * 35,
+                        trebleMb = treble * 35,
+                        spatialSendBoost = (spatial / 100f) * 0.14f
+                    )
+                } else {
+                    ListeningEffects.CustomTuning()
+                }
+                profile = if (enabled) ListeningEffects.Profile.CINEMA else ListeningEffects.Profile.ORIGINAL
+                player?.let { exo ->
+                    if (ready) {
+                        effects.apply(exo, profile, earGuardEnabled, customTuning, loudnessBoostDb)
                         applyVolume()
                     }
                 }
@@ -149,7 +286,7 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
                 if (player == null) {
                     stopSelf()
                 } else when (intent?.action) {
-                    ACTION_TOGGLE_PLAY -> if (isPlaying() || (!prepared && playWhenReady)) pausePlayback() else resumePlayback()
+                    ACTION_TOGGLE_PLAY -> if (isPlaying() || (!ready && playWhenReadyFlag)) pausePlayback() else resumePlayback()
                     ACTION_PAUSE -> pausePlayback()
                     ACTION_PREV -> skipToPreviousTrack()
                     ACTION_NEXT -> skipToNextTrack()
@@ -165,6 +302,11 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun extractVideoIdFromArtworkUrl(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        return Regex("/vi/([A-Za-z0-9_-]{11})/").find(url)?.groupValues?.get(1)
     }
 
     private fun currentUri(): String =
@@ -191,64 +333,112 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
         }
     }
 
-    private fun musicAttributes(): AudioAttributes =
-        AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+    private fun loadArtworkAndSponsorBlockAsync(uri: Uri, artworkUrl: String?, videoId: String?, reqId: Int) {
+        currentArtwork = null
+        activeSponsorSegments = emptyList()
+        lastSkippedSegmentEndSec = -1.0
+
+        bgExecutor.execute {
+            val bmp = try {
+                if (isLocalAudioUri(uri)) {
+                    extractEmbeddedArtwork(uri)
+                } else if (!artworkUrl.isNullOrBlank() && artworkUrl.startsWith("https://")) {
+                    fetchRemoteArtwork(artworkUrl)
+                } else {
+                    null
+                }
+            } catch (_: Exception) {
+                null
+            }
+            if (bmp != null) {
+                mainHandler.post {
+                    if (currentRequestId == reqId && player != null) {
+                        currentArtwork = bmp
+                        updateMediaSessionAndNotification()
+                    }
+                }
+            }
+        }
+
+        if (!videoId.isNullOrBlank() && ReVancedEngine.getSettings(this).sponsorBlockEnabled) {
+            bgExecutor.execute {
+                val segs = ReVancedEngine.fetchSponsorSegments(videoId)
+                if (segs.isNotEmpty()) {
+                    mainHandler.post {
+                        if (currentRequestId == reqId && player != null) {
+                            activeSponsorSegments = segs
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun extractEmbeddedArtwork(uri: Uri): Bitmap? {
+        val mmr = MediaMetadataRetriever()
+        return try {
+            contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                mmr.setDataSource(pfd.fileDescriptor)
+                val bytes = mmr.embeddedPicture ?: return null
+                decodeScaledBitmap(bytes, 256)
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { mmr.release() } catch (_: Exception) {}
+        }
+    }
+
+    private fun fetchRemoteArtwork(url: String): Bitmap? {
+        return try {
+            val req = Request.Builder().url(url).build()
+            YouTubeGatewayClient.defaultClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val bytes = resp.body?.bytes() ?: return null
+                if (bytes.size > 2_000_000) return null
+                decodeScaledBitmap(bytes, 256)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun decodeScaledBitmap(bytes: ByteArray, maxDim: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > maxDim * 2 || bounds.outHeight / sample > maxDim * 2) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
+    private fun buildExoPlayer(userAgent: String?): ExoPlayer {
+        val ua = userAgent?.takeIf { it.isNotBlank() } ?: YouTubeGatewayClient.UA_CHROME_MOBILE
+        val httpFactory = OkHttpDataSource.Factory(YouTubeGatewayClient.defaultClient)
+            .setUserAgent(ua)
+            .setDefaultRequestProperties(mapOf("Accept" to "*/*"))
+        val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+
+        val audioAttrs = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-    private fun requestAudioFocus(): Boolean {
-        val am = audioManager ?: run { focusGranted = true; return true }
-        if (focusGranted) return true
-        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(musicAttributes())
-                .setOnAudioFocusChangeListener(this)
-                .build().also { focusRequest = it }
-            am.requestAudioFocus(req)
-        } else {
-            @Suppress("DEPRECATION")
-            am.requestAudioFocus(this, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
-        }
-        focusGranted = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        return focusGranted
+        return ExoPlayer.Builder(this)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .setAudioAttributes(audioAttrs, true) // Automatic OS AudioFocus + ducking handled by Media3
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build().apply {
+                skipSilenceEnabled = this@ArmacoPlaybackService.skipSilenceEnabled
+            }
     }
 
-    private fun abandonAudioFocus() {
-        focusGranted = false
-        val am = audioManager ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            focusRequest?.let { am.abandonAudioFocusRequest(it) }
-        } else {
-            @Suppress("DEPRECATION")
-            am.abandonAudioFocus(this)
-        }
-    }
-
-    override fun onAudioFocusChange(change: Int) {
-        if (player == null) return
-        when (change) {
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                focusGranted = false
-                pausePlayer()
-                updateMediaSessionAndNotification()
-            }
-            AudioManager.AUDIOFOCUS_LOSS -> pausePlayback()
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                ducked = true
-                applyVolume()
-            }
-            AudioManager.AUDIOFOCUS_GAIN -> if (playWhenReady) {
-                focusGranted = true
-                ducked = false
-                applyVolume()
-                startIfReady()
-                if (player != null) updateMediaSessionAndNotification()
-            }
-        }
-    }
-
-    private fun playUri(uri: Uri, title: String?, artist: String?) {
+    private fun playUri(uri: Uri, title: String?, artist: String?, artworkUrl: String? = null) {
         val idx = queueUris.indexOf(uri)
         if (idx >= 0) {
             currentIndex = idx
@@ -261,60 +451,108 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
         currentTitle = title?.takeIf { it.isNotBlank() } ?: queueTitles[currentIndex]
         currentArtist = artist?.takeIf { it.isNotBlank() } ?: queueArtists[currentIndex]
         releasePlayer()
-        playWhenReady = true
+        playWhenReadyFlag = true
+        buffering = true
+        loadArtworkAndSponsorBlockAsync(uri, artworkUrl, currentVideoId, currentRequestId)
+
         try {
             updateMediaSessionAndNotification()
-            if (!requestAudioFocus()) {
-                failPlayback("Audio focus is unavailable.")
-                return
-            }
-            val next = MediaPlayer()
-            player = next
-            next.setAudioAttributes(musicAttributes())
-            next.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK)
-            next.setOnPreparedListener { mp ->
-                if (player != mp) return@setOnPreparedListener
-                prepared = true
-                effects.apply(mp, profile, earGuardEnabled)
-                broadcastAudioEffectSession(true, mp.audioSessionId)
-                applyVolume()
-                pendingSeek?.let { seekMs ->
-                    mp.seekTo(seekMs)
-                    pendingSeek = null
+            val exo = buildExoPlayer(currentUserAgent)
+            player = exo
+
+            exo.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (player != exo) return
+                    when (playbackState) {
+                        Player.STATE_BUFFERING -> {
+                            buffering = true
+                            updateMediaSessionAndNotification()
+                        }
+                        Player.STATE_READY -> {
+                            val firstReady = !ready
+                            ready = true
+                            buffering = false
+                            completed = false
+                            if (firstReady) {
+                                effects.apply(exo, profile, earGuardEnabled, customTuning, loudnessBoostDb)
+                                broadcastAudioEffectSession(true, exo.audioSessionId)
+                                applyVolume()
+                                applyRate(speed)
+                                pendingSeekMs?.let { seekMs ->
+                                    exo.seekTo(seekMs)
+                                    pendingSeekMs = null
+                                }
+                            }
+                            if (exo.isPlaying) {
+                                mainHandler.removeCallbacks(progressTicker)
+                                mainHandler.postDelayed(progressTicker, 500L)
+                            }
+                            updateMediaSessionAndNotification()
+                        }
+                        Player.STATE_ENDED -> {
+                            mainHandler.removeCallbacks(progressTicker)
+                            if (queueUris.size > 1 && playWhenReadyFlag) {
+                                skipToNextTrack()
+                            } else {
+                                completed = true
+                                playWhenReadyFlag = false
+                                updateMediaSessionAndNotification()
+                            }
+                        }
+                        Player.STATE_IDLE -> {
+                            buffering = false
+                        }
+                    }
                 }
-                startIfReady()
-                if (player == mp) updateMediaSessionAndNotification()
-            }
-            next.setOnSeekCompleteListener { mp ->
-                if (player == mp) updateMediaSessionAndNotification()
-            }
-            next.setOnCompletionListener { mp ->
-                if (player != mp) return@setOnCompletionListener
-                if (queueUris.size > 1 && playWhenReady) {
-                    skipToNextTrack()
-                } else {
-                    completed = true
-                    playWhenReady = false
-                    abandonAudioFocus()
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (player != exo) return
+                    if (isPlaying) {
+                        mainHandler.removeCallbacks(progressTicker)
+                        mainHandler.postDelayed(progressTicker, 500L)
+                    } else {
+                        mainHandler.removeCallbacks(progressTicker)
+                    }
                     updateMediaSessionAndNotification()
                 }
-            }
-            next.setOnInfoListener { mp, what, _ ->
-                if (player != mp) return@setOnInfoListener false
-                when (what) {
-                    MediaPlayer.MEDIA_INFO_BUFFERING_START -> {
-                        buffering = true
-                        updateMediaSessionAndNotification()
-                    }
-                    MediaPlayer.MEDIA_INFO_BUFFERING_END -> {
-                        buffering = false
-                        updateMediaSessionAndNotification()
+
+                override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                    if (player == exo && audioSessionId > 0) {
+                        effects.apply(exo, profile, earGuardEnabled, customTuning, loudnessBoostDb)
+                        broadcastAudioEffectSession(true, audioSessionId)
                     }
                 }
-                false
-            }
-            next.setOnErrorListener { mp, _, _ ->
-                if (player == mp) {
+
+                override fun onPlayerError(error: PlaybackException) {
+                    if (player != exo) return
+                    Log.w("TigerBeatsPlayback", "ExoPlayer error (${error.errorCodeName}): ${error.message}")
+                    val backup = fallbackStreamUrl
+                    if (isRemoteStreamUri(uri) && !backup.isNullOrBlank()) {
+                        fallbackStreamUrl = null
+                        currentUserAgent = fallbackUserAgent ?: YouTubeGatewayClient.UA_CHROME_MOBILE
+                        playUri(Uri.parse(backup), currentTitle, currentArtist, artworkUrl)
+                        return
+                    }
+                    val vid = currentVideoId
+                    if (isRemoteStreamUri(uri) && !vid.isNullOrBlank()) {
+                        currentVideoId = null // Only try yt-dlp live recovery once per track
+                        val reqId = currentRequestId
+                        buffering = true
+                        updateMediaSessionAndNotification()
+                        bgExecutor.execute {
+                            val recovered = SealYtDlpEngine.resolveAudioStreamFallback(this@ArmacoPlaybackService, vid)
+                            mainHandler.post {
+                                if (currentRequestId != reqId) return@post
+                                if (recovered != null) {
+                                    currentUserAgent = recovered.userAgent
+                                    playUri(Uri.parse(recovered.streamUrl), recovered.title, recovered.author, artworkUrl)
+                                } else {
+                                    failPlayback("Could not buffer this ad-free audio stream. Try Preview or MP3 Convert.")
+                                }
+                            }
+                        }
+                        return
+                    }
                     val msg = if (isRemoteStreamUri(uri)) {
                         "Could not buffer this ad-free audio stream. Try Preview or MP3 Convert."
                     } else {
@@ -322,16 +560,11 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
                     }
                     failPlayback(msg)
                 }
-                true
-            }
-            if (isRemoteStreamUri(uri)) {
-                val ua = currentUserAgent?.takeIf { it.isNotBlank() } ?: YouTubeGatewayClient.UA_CHROME_MOBILE
-                val headers = mapOf("User-Agent" to ua, "Accept" to "*/*")
-                next.setDataSource(this, uri, headers)
-            } else {
-                next.setDataSource(this, uri)
-            }
-            next.prepareAsync()
+            })
+
+            exo.setMediaItem(MediaItem.fromUri(uri))
+            exo.playWhenReady = true
+            exo.prepare()
         } catch (e: Exception) {
             Log.w("TigerBeatsPlayback", "Could not open media URI", e)
             failPlayback("Could not open this audio track.")
@@ -339,81 +572,57 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
     }
 
     private fun isPlaying(): Boolean = try {
-        player != null && prepared && player?.isPlaying == true
+        player?.isPlaying == true
     } catch (_: Exception) {
         false
     }
 
-    private fun startIfReady() {
-        val mp = player ?: return
-        if (!prepared || !playWhenReady || !focusGranted || isPlaying()) return
-        try {
-            if (completed) mp.seekTo(0)
-            completed = false
-            if (!applyRate(speed)) {
-                speed = 1f
-                applyRate(speed)
-            }
-            mp.start()
-        } catch (_: Exception) {
-            failPlayback("Could not start playback.")
-        }
-    }
-
     private fun resumePlayback() {
-        if (player == null) return
-        if (!requestAudioFocus()) {
-            failPlayback("Audio focus is unavailable.")
-            return
+        val exo = player ?: return
+        playWhenReadyFlag = true
+        if (completed) {
+            exo.seekTo(0L)
+            completed = false
         }
-        playWhenReady = true
-        ducked = false
         applyVolume()
-        startIfReady()
-        if (player != null) updateMediaSessionAndNotification()
-    }
-
-    private fun pausePlayer() {
-        if (isPlaying()) {
-            try { player?.pause() } catch (_: Exception) {}
-        }
+        applyRate(speed)
+        exo.play()
+        updateMediaSessionAndNotification()
     }
 
     private fun pausePlayback() {
-        playWhenReady = false
-        pausePlayer()
-        abandonAudioFocus()
+        playWhenReadyFlag = false
+        mainHandler.removeCallbacks(progressTicker)
+        try { player?.pause() } catch (_: Exception) {}
         if (player != null) updateMediaSessionAndNotification()
     }
 
     private fun seekPlaybackTo(positionMs: Int) {
-        val mp = player ?: return
-        if (!prepared) {
-            pendingSeek = positionMs.coerceAtLeast(0)
+        val exo = player ?: return
+        if (!ready) {
+            pendingSeekMs = positionMs.toLong().coerceAtLeast(0L)
             return
         }
         completed = false
         try {
-            mp.seekTo(positionMs.coerceIn(0, mp.duration.coerceAtLeast(0)))
+            val dur = exo.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: Long.MAX_VALUE
+            exo.seekTo(positionMs.toLong().coerceIn(0L, dur))
+            updateMediaSessionAndNotification()
         } catch (_: Exception) {}
     }
 
     private fun applyVolume() {
-        val mp = player ?: return
+        val exo = player ?: return
         val headroom = if (effects.hasEq || effects.hasRoom) profile.headroom else 1f
-        val earGuardCeiling = if (earGuardEnabled) 0.595f else 1f // -4.5 dB safe output ceiling
-        val duckMult = if (ducked) 0.063f else 1f // -24 dB incoming call/notification duck
-        val gain = (headroom * earGuardCeiling * duckMult).coerceIn(0f, 1f)
-        try { mp.setVolume(gain, gain) } catch (_: Exception) {}
+        val earGuardCeiling = if (earGuardEnabled) 0.595f else 1f
+        val gain = (headroom * earGuardCeiling * sleepFadeMultiplier).coerceIn(0f, 1f)
+        try { exo.volume = gain } catch (_: Exception) {}
     }
 
     private fun applyRate(rate: Float): Boolean {
-        val mp = player ?: return false
+        val exo = player ?: return false
         return try {
-            mp.playbackParams = PlaybackParams()
-                .setSpeed(rate)
-                .setPitch(if (profile.tapePitch) rate else 1f)
-                .allowDefaults()
+            exo.playbackParameters = PlaybackParameters(rate, if (profile.tapePitch) rate else 1f)
             true
         } catch (_: Exception) {
             false
@@ -421,21 +630,16 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
     }
 
     private fun setPlaybackRate(rate: Float) {
-        if (!rate.isFinite() || rate < 0.5f || rate > 1.5f) return
-        if (!isPlaying() || applyRate(rate)) speed = rate
+        if (!rate.isFinite() || rate < 0.5f || rate > 2.0f) return
+        if (applyRate(rate)) speed = rate
         updateMediaSessionAndNotification()
     }
 
     private fun setProfile(id: String?) {
         val target = ListeningEffects.Profile.fromId(id) ?: return
-        if (prepared) {
-            val earGuardCeiling = if (earGuardEnabled) 0.595f else 1f
-            val trim = minOf(profile.headroom, target.headroom) * earGuardCeiling * (if (ducked) 0.063f else 1f)
-            try { player?.setVolume(trim, trim) } catch (_: Exception) {}
-        }
         profile = target
-        if (prepared) {
-            player?.let { effects.apply(it, profile, earGuardEnabled) }
+        if (ready) {
+            player?.let { effects.apply(it, profile, earGuardEnabled, customTuning, loudnessBoostDb) }
             applyVolume()
         }
         setPlaybackRate(profile.rate)
@@ -451,8 +655,8 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
     private fun skipToPreviousTrack() {
         if (queueUris.isEmpty()) return
         try {
-            val mp = player
-            if (mp != null && prepared && (queueUris.size == 1 || mp.currentPosition > 3500)) {
+            val exo = player
+            if (exo != null && ready && (queueUris.size == 1 || exo.currentPosition > 3500L)) {
                 seekPlaybackTo(0)
                 return
             }
@@ -466,10 +670,10 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
         var pos = 0L
         var duration = 0L
         try {
-            val mp = player
-            if (mp != null && prepared) {
-                pos = mp.currentPosition.toLong()
-                duration = mp.duration.coerceAtLeast(0).toLong()
+            val exo = player
+            if (exo != null && ready) {
+                pos = exo.currentPosition.coerceAtLeast(0L)
+                duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
             }
         } catch (_: Exception) {}
 
@@ -477,7 +681,7 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
             buffering -> "loading"
             playing -> "playing"
             completed -> "completed"
-            prepared -> "paused"
+            ready -> "paused"
             else -> "loading"
         }
         publishSnapshot(state, pos, duration, null)
@@ -494,7 +698,7 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
             val pbState = when {
                 buffering -> PlaybackStateCompat.STATE_BUFFERING
                 playing -> PlaybackStateCompat.STATE_PLAYING
-                prepared -> PlaybackStateCompat.STATE_PAUSED
+                ready -> PlaybackStateCompat.STATE_PAUSED
                 else -> PlaybackStateCompat.STATE_BUFFERING
             }
             session.setPlaybackState(
@@ -503,21 +707,22 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
                     .setState(pbState, pos, if (playing) speed else 0f)
                     .build()
             )
-            session.setMetadata(
-                MediaMetadataCompat.Builder()
-                    .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
-                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
-                    .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
-                    .build()
-            )
+            val metaBuilder = MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
+                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
+            currentArtwork?.let {
+                metaBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it)
+            }
+            session.setMetadata(metaBuilder.build())
         }
 
         val open = PendingIntent.getActivity(
             this, 10, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+        val notifBuilder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_tigerbeats)
             .setContentTitle(currentTitle)
             .setContentText(currentArtist)
             .setContentIntent(open)
@@ -536,7 +741,8 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
                     .setMediaSession(mediaSession?.sessionToken)
                     .setShowActionsInCompactView(0, 1, 2)
             )
-            .build()
+        currentArtwork?.let { notifBuilder.setLargeIcon(it) }
+        val notification = notifBuilder.build()
 
         if (!foreground) {
             startForeground(NOTIF_ID, notification)
@@ -548,14 +754,20 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
             this,
             currentTitle,
             currentArtist,
-            if (playing) "Playing" else if (prepared) "Paused" else "Buffering",
-            playing
+            if (playing) "Playing" else if (ready) "Paused" else "Buffering",
+            playing,
+            currentArtwork
         )
     }
 
     private fun publishSnapshot(state: String, position: Long, duration: Long, error: String?) {
+        val sleepRemSec = if (sleepTimerEndRealtimeMs > 0L) {
+            ((sleepTimerEndRealtimeMs - SystemClock.elapsedRealtime()) / 1000L).coerceAtLeast(0L)
+        } else 0L
+
         val next = JSONObject()
             .put("state", state)
+            .put("engine", "Media3 ExoPlayer")
             .put("requestId", currentRequestId)
             .put("uri", currentUri())
             .put("title", currentTitle)
@@ -566,6 +778,9 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
             .put("profile", profile.id)
             .put("equalized", effects.hasEq)
             .put("room", effects.hasRoom)
+            .put("loudnessBoostDb", loudnessBoostDb)
+            .put("skipSilence", skipSilenceEnabled)
+            .put("sleepTimerRemainingSec", sleepRemSec)
             .put("earGuard", earGuardEnabled)
             .put("elapsedRealtime", SystemClock.elapsedRealtime())
             .put("error", error)
@@ -581,24 +796,19 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
     }
 
     private fun releasePlayer() {
+        mainHandler.removeCallbacks(progressTicker)
         val old = player
         player = null
-        prepared = false
+        ready = false
         buffering = false
         if (old != null) {
             try { broadcastAudioEffectSession(false, old.audioSessionId) } catch (_: Exception) {}
             effects.release(old)
-            try {
-                old.setOnPreparedListener(null)
-                old.setOnCompletionListener(null)
-                old.setOnErrorListener(null)
-                old.reset()
-            } catch (_: Exception) {}
             try { old.release() } catch (_: Exception) {}
         }
-        playWhenReady = false
+        playWhenReadyFlag = false
         completed = false
-        pendingSeek = null
+        pendingSeekMs = null
     }
 
     private fun broadcastAudioEffectSession(open: Boolean, sessionId: Int) {
@@ -614,15 +824,11 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
         sendBroadcast(intent)
     }
 
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        // Keep audio alive when the launcher task is swiped away; stop is an explicit user action.
-        super.onTaskRemoved(rootIntent)
-    }
-
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        bgExecutor.shutdownNow()
         try { unregisterReceiver(noisyReceiver) } catch (_: Exception) {}
         releasePlayer()
-        abandonAudioFocus()
         if (foreground) publishSnapshot("stopped", 0, 0, null)
         mediaSession?.let {
             try {
@@ -640,13 +846,16 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
     private fun clearNotificationAndStop() = endPlayback("stopped", null)
 
     private fun endPlayback(state: String, error: String?) {
+        currentArtwork = null
+        activeSponsorSegments = emptyList()
+        sleepTimerEndRealtimeMs = 0L
+        sleepFadeMultiplier = 1f
         releasePlayer()
-        abandonAudioFocus()
         publishSnapshot(state, 0, 0, error)
         mediaSession?.isActive = false
         if (foreground) stopForeground(STOP_FOREGROUND_REMOVE)
         foreground = false
-        TigerBeatsStudioWidgetProvider.updateAllWidgets(this, "TigerBeats Studio", "Ready", "Stopped", false)
+        TigerBeatsStudioWidgetProvider.updateAllWidgets(this, "TigerBeats Studio", "Ready", "Stopped", false, null)
         stopSelf()
     }
 
@@ -665,6 +874,10 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
         const val ACTION_PROFILE = "com.example.ACTION_PROFILE"
         const val ACTION_RATE = "com.example.ACTION_RATE"
         const val ACTION_EARGUARD = "com.example.ACTION_EARGUARD"
+        const val ACTION_DOLBY_TUNING = "com.example.ACTION_DOLBY_TUNING"
+        const val ACTION_SKIP_SILENCE = "com.example.ACTION_SKIP_SILENCE"
+        const val ACTION_LOUDNESS_BOOST = "com.example.ACTION_LOUDNESS_BOOST"
+        const val ACTION_SLEEP_TIMER = "com.example.ACTION_SLEEP_TIMER"
         const val ACTION_STATE = "com.example.PLAYBACK_STATE"
         private const val LISTENING_PREFS = "armaco_listening"
 
@@ -690,7 +903,11 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
             artist: String?,
             queue: String?,
             speed: Float,
-            userAgent: String? = null
+            userAgent: String? = null,
+            artworkUrl: String? = null,
+            fallbackUrl: String? = null,
+            fallbackUserAgent: String? = null,
+            videoId: String? = null
         ): Int {
             val requestId = nextRequestId.incrementAndGet()
             val intent = Intent(context, ArmacoPlaybackService::class.java)
@@ -703,6 +920,10 @@ class ArmacoPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener
                 .putExtra("speed", speed)
                 .putExtra("request_id", requestId)
                 .putExtra("user_agent", userAgent)
+                .putExtra("artwork_url", artworkUrl)
+                .putExtra("fallback_url", fallbackUrl)
+                .putExtra("fallback_user_agent", fallbackUserAgent)
+                .putExtra("video_id", videoId)
             ContextCompat.startForegroundService(context, intent)
             return requestId
         }

@@ -136,10 +136,149 @@
     }, true);
   }
 
+  // 5. Seal yt-dlp + FFmpeg + PO Token + ReVanced + Media3 ExoPlayer Pro Panel inside Converter
+  function mountSealAndReVancedCard() {
+    const bridge = window.AndroidBridge;
+    const host = document.getElementById('v9NativeConverter');
+    if (!bridge || !host || document.getElementById('v10SealProCard')) return;
+
+    const card = document.createElement('div');
+    card.id = 'v10SealProCard';
+    card.style.cssText = [
+      'margin-top:10px', 'padding:12px', 'border-radius:12px',
+      'background:rgba(8,14,24,0.88)', 'border:1px solid rgba(102,229,223,0.34)',
+      'display:flex', 'flex-direction:column', 'gap:8px'
+    ].join(';');
+
+    const title = document.createElement('div');
+    title.style.cssText = 'font:700 11px/1.3 "JetBrains Mono",monospace;color:#66E5DF;letter-spacing:0.06em;';
+    title.textContent = '⚡ SEAL yt-dlp + FFmpeg + PO TOKEN · REVANCED MEDIA3 ENGINE';
+    card.appendChild(title);
+
+    const statusLine = document.createElement('div');
+    statusLine.id = 'v10SealStatusLine';
+    statusLine.style.cssText = 'font:11px/1.4 "JetBrains Mono",monospace;color:#cbd5e1;';
+    card.appendChild(statusLine);
+
+    const row1 = document.createElement('div');
+    row1.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;';
+    card.appendChild(row1);
+
+    const row2 = document.createElement('div');
+    row2.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;';
+    card.appendChild(row2);
+
+    const makeBtn = (label, onClick) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.style.cssText = [
+        'padding:6px 10px', 'border-radius:10px', 'font:700 11px/1.2 "JetBrains Mono",monospace',
+        'background:rgba(20,36,56,0.92)', 'color:#d4fffa',
+        'border:1px solid rgba(102,229,223,0.38)', 'cursor:pointer', 'min-height:34px'
+      ].join(';');
+      b.addEventListener('click', onClick);
+      return b;
+    };
+
+    const styleToggle = (btn, active) => {
+      btn.style.background = active ? 'rgba(102,229,223,0.92)' : 'rgba(20,36,56,0.92)';
+      btn.style.color = active ? '#07090E' : '#cbd5e1';
+    };
+
+    const readSettings = () => {
+      try {
+        return JSON.parse((bridge.getReVancedSettingsJson && bridge.getReVancedSettingsJson()) || '{}');
+      } catch (_) {
+        return {};
+      }
+    };
+
+    const refreshStatus = () => {
+      try {
+        const pot = JSON.parse((bridge.getPoTokenStatus && bridge.getPoTokenStatus()) || '{}');
+        const seal = JSON.parse((bridge.getSealEngineStatus && bridge.getSealEngineStatus()) || '{}');
+        const rv = readSettings();
+        const potTxt = pot.fresh ? `ACTIVE (${pot.source})` : (pot.hasVisitorData ? 'VisitorData Ready' : 'Auto-Mint');
+        statusLine.textContent =
+          `Backup: ${seal.ytDlpReady ? 'yt-dlp READY' : 'yt-dlp Standby'} · ` +
+          `${seal.ffmpegReady ? 'FFmpeg READY' : 'FFmpeg Bundled'} · PO Token: ${potTxt}`;
+        styleToggle(btnPreferSeal, !!rv.preferYtDlpEngine);
+        styleToggle(btnSponsor, rv.sponsorBlockEnabled !== false);
+        styleToggle(btnSilence, !!rv.skipSilenceEnabled);
+        btnBoost.textContent = `🔊 Boost +${rv.loudnessBoostDb || 0}dB`;
+      } catch (_) {}
+    };
+
+    const btnMint = makeBtn('🔑 Mint PO Token', () => {
+      if (bridge.mintPoTokenAsync) {
+        statusLine.textContent = 'Minting fresh BotGuard PO Token on-device…';
+        bridge.mintPoTokenAsync();
+      }
+    });
+
+    const btnPreferSeal = makeBtn('🦭 Seal yt-dlp Primary', () => {
+      const rv = readSettings();
+      if (bridge.setReVancedOption) {
+        bridge.setReVancedOption('preferYtDlpEngine', String(!rv.preferYtDlpEngine));
+        refreshStatus();
+      }
+    });
+
+    const btnSponsor = makeBtn('⏭ SponsorBlock', () => {
+      const rv = readSettings();
+      if (bridge.setReVancedOption) {
+        bridge.setReVancedOption('sponsorBlockEnabled', String(!(rv.sponsorBlockEnabled !== false)));
+        refreshStatus();
+      }
+    });
+
+    const btnSilence = makeBtn('🔇 Skip Silence', () => {
+      const rv = readSettings();
+      if (bridge.setReVancedOption) {
+        bridge.setReVancedOption('skipSilenceEnabled', String(!rv.skipSilenceEnabled));
+        refreshStatus();
+      }
+    });
+
+    let sleepIdx = 0;
+    const sleepSteps = [0, 15, 30, 45, 60];
+    const btnSleep = makeBtn('🌙 Sleep: Off', () => {
+      sleepIdx = (sleepIdx + 1) % sleepSteps.length;
+      const mins = sleepSteps[sleepIdx];
+      if (bridge.setSleepTimerMinutes) bridge.setSleepTimerMinutes(mins);
+      btnSleep.textContent = mins > 0 ? `🌙 Sleep: ${mins}m` : '🌙 Sleep: Off';
+      styleToggle(btnSleep, mins > 0);
+    });
+
+    const btnBoost = makeBtn('🔊 Boost +0dB', () => {
+      const rv = readSettings();
+      const nextDb = ((rv.loudnessBoostDb || 0) + 3) % 12;
+      const clamped = nextDb > 9 ? 0 : nextDb;
+      if (bridge.setReVancedOption) {
+        bridge.setReVancedOption('loudnessBoostDb', String(clamped));
+        refreshStatus();
+      }
+    });
+
+    row1.appendChild(btnMint);
+    row1.appendChild(btnPreferSeal);
+    row1.appendChild(btnSponsor);
+    row2.appendChild(btnSilence);
+    row2.appendChild(btnSleep);
+    row2.appendChild(btnBoost);
+
+    host.appendChild(card);
+    window.onPoTokenUpdated = () => refreshStatus();
+    refreshStatus();
+    setInterval(refreshStatus, 6000);
+  }
+
   const boot = () => {
     initSakuroStatsHud();
     wireMiniPlayerProgressRail();
     wireShortcuts();
+    mountSealAndReVancedCard();
   };
 
   if (document.readyState === 'loading') {

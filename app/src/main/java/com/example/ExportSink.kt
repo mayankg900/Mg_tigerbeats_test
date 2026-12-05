@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Base64
 import java.io.File
@@ -13,11 +14,12 @@ import java.io.IOException
 import java.io.OutputStream
 import java.util.UUID
 
-/** Owns just one incomplete chunked export. Never overwrites an existing public file. */
+/** Owns one chunked export at a time. Honors custom SAF folder if selected, else Downloads/TigerBeatsStudio. */
 class ExportSink(private val context: Context) {
     private var out: OutputStream? = null
     private var file: File? = null
     private var uri: Uri? = null
+    private var isCustomSafDoc = false
     private var remaining: Long = 0L
     private var token: String? = null
 
@@ -31,7 +33,12 @@ class ExportSink(private val context: Context) {
             return ""
         }
         return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val customPair = DownloadFolderStore.createDocumentOutput(context, name, mime)
+            if (customPair != null) {
+                uri = customPair.first
+                out = customPair.second
+                isCustomSafDoc = true
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                     put(MediaStore.MediaColumns.MIME_TYPE, mime)
@@ -41,6 +48,7 @@ class ExportSink(private val context: Context) {
                 val inserted = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                     ?: throw IOException("Insert failed")
                 uri = inserted
+                isCustomSafDoc = false
                 out = context.contentResolver.openOutputStream(inserted)
             } else {
                 @Suppress("DEPRECATION")
@@ -52,6 +60,7 @@ class ExportSink(private val context: Context) {
                 val dest = File(dir, name)
                 if (!dest.createNewFile()) throw IOException("File exists")
                 file = dest
+                isCustomSafDoc = false
                 out = FileOutputStream(dest)
             }
             if (out == null) throw IOException("No output stream")
@@ -84,16 +93,20 @@ class ExportSink(private val context: Context) {
         if (token == null || token != id) return false
         return try {
             if (!commit || remaining != 0L) throw IOException("Incomplete")
+            out?.flush()
             out?.close()
             out = null
-            uri?.let { target ->
-                val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-                if (context.contentResolver.update(target, ready, null, null) != 1) {
-                    throw IOException("Commit failed")
+            if (!isCustomSafDoc) {
+                uri?.let { target ->
+                    val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                    if (context.contentResolver.update(target, ready, null, null) != 1) {
+                        throw IOException("Commit failed")
+                    }
                 }
             }
             uri = null
             file = null
+            isCustomSafDoc = false
             token = null
             true
         } catch (_: Exception) {
@@ -105,10 +118,19 @@ class ExportSink(private val context: Context) {
     @Synchronized
     fun discard() {
         try { out?.close() } catch (_: IOException) {}
-        try { uri?.let { context.contentResolver.delete(it, null, null) } } catch (_: RuntimeException) {}
+        uri?.let { target ->
+            try {
+                if (isCustomSafDoc) {
+                    DocumentsContract.deleteDocument(context.contentResolver, target)
+                } else {
+                    context.contentResolver.delete(target, null, null)
+                }
+            } catch (_: Exception) {}
+        }
         file?.delete()
         uri = null
         file = null
+        isCustomSafDoc = false
         token = null
         out = null
     }
