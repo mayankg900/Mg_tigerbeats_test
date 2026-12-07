@@ -183,3 +183,9 @@ const FlacJsEncoder = {
     return new Blob(chunks, { type: 'audio/flac' });
   }
 };
+
+if (typeof window !== 'undefined') {
+  window.pcmWav = pcmWav;
+  window.FlacJsEncoder = FlacJsEncoder;
+}
+

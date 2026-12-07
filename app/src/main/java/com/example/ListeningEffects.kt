@@ -67,14 +67,14 @@ class ListeningEffects {
         ),
         SLOWED(
             id = "slowed_reverb",
-            rate = 0.83f,
+            rate = 0.84f,
             tapePitch = true,
-            headroom = 0.80f,
+            headroom = 0.78f,
             room = PresetReverb.PRESET_LARGEHALL,
-            send = 0.28f,
-            millibels = intArrayOf(240, -110, 65, 95, -90),
-            bassBoostStrength = 720,
-            virtualizerStrength = 760
+            send = 0.30f,
+            millibels = intArrayOf(260, -90, 80, 110, -80),
+            bassBoostStrength = 760,
+            virtualizerStrength = 820
         ),
         LOFI(
             id = "lofi_chill",
@@ -91,12 +91,23 @@ class ListeningEffects {
             id = "bass_boost",
             rate = 1f,
             tapePitch = false,
-            headroom = 0.70f,
+            headroom = 0.68f,
             room = PresetReverb.PRESET_SMALLROOM,
             send = 0.06f,
-            millibels = intArrayOf(420, 120, -40, 80, 140),
-            bassBoostStrength = 950,
-            virtualizerStrength = 580
+            millibels = intArrayOf(460, 140, -30, 95, 160),
+            bassBoostStrength = 980,
+            virtualizerStrength = 620
+        ),
+        VOCAL_STUDIO(
+            id = "vocal_studio",
+            rate = 1f,
+            tapePitch = false,
+            headroom = 0.86f,
+            room = PresetReverb.PRESET_PLATE,
+            send = 0.10f,
+            millibels = intArrayOf(-80, 90, 140, 240, 120),
+            bassBoostStrength = 180,
+            virtualizerStrength = 420
         ),
         NIGHTCORE(
             id = "nightcore",
@@ -162,6 +173,7 @@ class ListeningEffects {
             private val CENTERS = floatArrayOf(65f, 240f, 1000f, 3200f, 9000f)
             fun fromId(id: String?): Profile? = when (id) {
                 "eight_d" -> SPATIAL_8D
+                "vocal", "studio_vocal" -> VOCAL_STUDIO
                 else -> entries.firstOrNull { it.id == id }
             }
         }

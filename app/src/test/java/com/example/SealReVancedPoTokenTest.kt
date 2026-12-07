@@ -153,4 +153,121 @@ class SealReVancedPoTokenTest {
         assertNotNull(service)
         controller.destroy()
     }
+
+    @Test
+    fun `SealYtDlpEngine Auto Best quality=0 never emits height_le_0 and cascades cleanly`() {
+        val autoSpec = SealYtDlpEngine.buildCommandSpec(
+            url = "https://www.youtube.com/watch?v=K4DyBUG242c",
+            wantVideo = true,
+            quality = 0,
+            outputTemplate = "/tmp/%(title)s.%(ext)s",
+            tokenBundle = null,
+            ffmpegAvailable = true
+        )
+        assertFalse(autoSpec.formatSelector.contains("height<=0"))
+        assertTrue(autoSpec.formatSelector.contains("bv*+ba"))
+        assertTrue(autoSpec.formatSelector.endsWith("/best"))
+        assertTrue(autoSpec.options.any { it.first == "--no-check-formats" })
+
+        val cappedSpec = SealYtDlpEngine.buildCommandSpec(
+            url = "https://www.youtube.com/watch?v=K4DyBUG242c",
+            wantVideo = true,
+            quality = 720,
+            outputTemplate = "/tmp/%(title)s.%(ext)s",
+            tokenBundle = null,
+            ffmpegAvailable = true
+        )
+        assertTrue(cappedSpec.formatSelector.contains("height<=720"))
+        assertTrue(cappedSpec.formatSelector.contains("/bv*+ba/b/best"))
+
+        val bareSpec = SealYtDlpEngine.buildCommandSpec(
+            url = "https://www.youtube.com/watch?v=K4DyBUG242c",
+            wantVideo = true,
+            quality = 720,
+            outputTemplate = "/tmp/%(title)s.%(ext)s",
+            tokenBundle = null,
+            ffmpegAvailable = true,
+            omitFormatSelector = true,
+            omitExtractorArgs = true
+        )
+        assertEquals("auto", bareSpec.formatSelector)
+        assertNull(bareSpec.extractorArgs)
+        assertFalse(bareSpec.options.any { it.first == "-f" })
+
+        assertTrue(SealYtDlpEngine.isRetryableFormatOrClientError(IllegalStateException("ERROR: Requested format is not available")))
+        assertTrue(SealYtDlpEngine.isRetryableFormatOrClientError(IllegalStateException("HTTP Error 403: Forbidden")))
+        assertFalse(SealYtDlpEngine.isRetryableFormatOrClientError(InterruptedException("cancelled")))
+    }
+
+    @Test
+    fun `PoTokenManager prioritizes non-JS-challenge clients before web even with fresh PO Token`() {
+        val bundle = PoTokenManager.TokenBundle(
+            poToken = "MnQ_TEST_POT_TOKEN_1234567890",
+            visitorData = "CgtTESTVISITOR",
+            source = "test",
+            updatedAtMs = System.currentTimeMillis(),
+            isManual = false
+        )
+        val args = PoTokenManager.buildYtDlpExtractorArgs(bundle)
+        assertTrue(args.contains("player_client=android_vr,tv_embedded,web_safari"))
+        assertTrue(args.contains("po_token=web+MnQ_TEST_POT_TOKEN_1234567890,mweb+MnQ_TEST_POT_TOKEN_1234567890"))
+    }
+
+    @Test
+    fun `YouTubeGatewayClient handles adaptive-only HD videos and closest-height fallback without returning null`() {
+        val adaptiveOnlyJson = """
+            {
+              "playabilityStatus": { "status": "OK" },
+              "videoDetails": { "title": "Adaptive 1080p Track", "author": "Artist" },
+              "streamingData": {
+                "formats": [],
+                "adaptiveFormats": [
+                  { "mimeType": "video/mp4; codecs=\"avc1.640028\"", "height": 1080, "url": "https://rr1.googlevideo.com/videoplayback?itag=137&clen=20000000" },
+                  { "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 130000, "url": "https://rr1.googlevideo.com/videoplayback?itag=140&clen=3500000" }
+                ]
+              }
+            }
+        """.trimIndent()
+        val adaptiveResolved = YouTubeGatewayClient.parseInnerTubePlayerResponse(
+            body = adaptiveOnlyJson,
+            wantVideo = true,
+            maxHeight = 0,
+            gatewayLabel = "InnerTube VR",
+            userAgent = YouTubeGatewayClient.UA_CHROME_MOBILE
+        )
+        assertNotNull(adaptiveResolved)
+        assertTrue(adaptiveResolved!!.streamUrl.contains("itag=137"))
+        assertNotNull(adaptiveResolved.pairedAudioUrl)
+        assertTrue(adaptiveResolved.pairedAudioUrl!!.contains("itag=140"))
+
+        val higherOnlyMuxedJson = """
+            {
+              "playabilityStatus": { "status": "OK" },
+              "videoDetails": { "title": "720p Only Video", "author": "Artist" },
+              "streamingData": {
+                "formats": [
+                  { "mimeType": "video/mp4", "height": 720, "url": "https://rr2.googlevideo.com/videoplayback?itag=22&clen=9000000" }
+                ]
+              }
+            }
+        """.trimIndent()
+        val closestResolved = YouTubeGatewayClient.parseInnerTubePlayerResponse(
+            body = higherOnlyMuxedJson,
+            wantVideo = true,
+            maxHeight = 360,
+            gatewayLabel = "InnerTube iOS",
+            userAgent = YouTubeGatewayClient.UA_CHROME_MOBILE
+        )
+        assertNotNull(closestResolved)
+        assertTrue(closestResolved!!.streamUrl.contains("itag=22"))
+
+        val hlsLines = listOf(
+            "#EXTM3U",
+            "#EXT-X-STREAM-INF:BANDWIDTH=1200000,RESOLUTION=1280x720",
+            "https://example.com/720.m3u8",
+            "#EXT-X-STREAM-INF:BANDWIDTH=5500000,RESOLUTION=2560x1440",
+            "https://example.com/1440.m3u8"
+        )
+        assertEquals("https://example.com/1440.m3u8", ConversionService.selectBestHlsVariant(hlsLines, 0))
+    }
 }

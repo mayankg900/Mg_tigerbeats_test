@@ -110,22 +110,27 @@
       };
       hub.hidden = false;
       if (localTools) {
-        get('ytWebTools').append(localTools);
-        localTools.querySelector('[data-yt-tools-heading]').textContent = 'Tools for the currently loaded audio file';
+        const toolsHost = get('ytWebTools');
+        if (toolsHost) toolsHost.append(localTools);
+        const toolsHeading = localTools.querySelector('[data-yt-tools-heading]');
+        if (toolsHeading) toolsHeading.textContent = 'Tools for the currently loaded audio file';
         localTools.querySelectorAll('[data-yt-tools-legacy]').forEach(el => { el.hidden = true; });
-        get('v8LocalMp3Title').textContent = 'Normalize and export MP3';
-        get('btnV8Mp3ToMp3').textContent = 'Export MP3';
-        get('v8VisualizerTitle').textContent = 'Visualizer clip · 720p or 1080p';
-        get('btnV8Mp3ToMp4').textContent = 'Render clip';
-        get('v8Mp4Res').setAttribute('aria-label', 'Visualizer resolution');
-        get('v8Mp3Bitrate').setAttribute('aria-label', 'MP3 bitrate');
+        const setTxt = (id, txt) => { const el = get(id); if (el) el.textContent = txt; };
+        setTxt('v8LocalMp3Title', 'Normalize and export MP3');
+        setTxt('btnV8Mp3ToMp3', 'Export MP3');
+        setTxt('v8VisualizerTitle', 'Visualizer clip · 720p or 1080p');
+        setTxt('btnV8Mp3ToMp4', 'Render clip');
+        get('v8Mp4Res')?.setAttribute('aria-label', 'Visualizer resolution');
+        get('v8Mp3Bitrate')?.setAttribute('aria-label', 'MP3 bitrate');
         const localStatus = get('v7YtStatusBanner');
-        localStatus.textContent = 'Open an audio file or use the current Studio track.';
-        localStatus.setAttribute('role', 'status');
-        get('ytWebTools').append(localStatus);
-        get('v8GeminiInsightText').textContent = 'Applies a listening profile to the current track without analyzing or exporting it.';
+        if (localStatus) {
+          localStatus.textContent = 'Open an audio file or use the current Studio track.';
+          localStatus.setAttribute('role', 'status');
+          if (toolsHost) toolsHost.append(localStatus);
+        }
+        setTxt('v8GeminiInsightText', 'Applies a listening profile to the current track without analyzing or exporting it.');
       }
-      get('ytWebOpenFile').addEventListener('click', openAudioFile);
+      get('ytWebOpenFile')?.addEventListener('click', openAudioFile);
       ui.input.addEventListener('input', () => {
         updateAction();
         resetResult();

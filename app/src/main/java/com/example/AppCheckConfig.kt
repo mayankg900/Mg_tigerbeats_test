@@ -35,6 +35,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     Context.MODE_PRIVATE
                 )
                 // Synchronous commit() avoids a race before DebugAppCheckProviderFactory reads the secret.
+                @Suppress("ApplySharedPref")
                 prefs.edit()
                     .putString(DEBUG_SECRET_KEY, debugToken)
                     .commit()

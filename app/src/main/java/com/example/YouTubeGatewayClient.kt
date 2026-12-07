@@ -23,7 +23,9 @@ data class ResolvedStream(
     val gatewayName: String,
     val userAgent: String = YouTubeGatewayClient.UA_CHROME_MOBILE,
     val contentLength: Long = -1L,
-    val hlsManifestUrl: String? = null
+    val hlsManifestUrl: String? = null,
+    val pairedAudioUrl: String? = null,
+    val pairedAudioContentLength: Long = -1L
 )
 
 /**
@@ -76,6 +78,21 @@ object YouTubeGatewayClient {
     private val ytIdRegex = Regex("(?:v=|youtu\\.be/|shorts/)([A-Za-z0-9_-]{11})")
     private val racePool = Executors.newCachedThreadPool()
 
+    private data class CachedEntry<T>(val value: T, val expiresAtMs: Long)
+    private val searchCacheLock = Any()
+    private val searchCache = LinkedHashMap<String, CachedEntry<String>>(32, 0.75f, true)
+    private val streamCacheLock = Any()
+    private val streamPairCache = LinkedHashMap<String, CachedEntry<List<ResolvedStream>>>(24, 0.75f, true)
+    private const val SEARCH_CACHE_TTL_MS = 5 * 60_000L
+    private const val STREAM_CACHE_TTL_MS = 8 * 60_000L
+
+    fun invalidateStreamCache(videoId: String?) {
+        if (videoId.isNullOrBlank()) return
+        synchronized(streamCacheLock) {
+            streamPairCache.remove(videoId)
+        }
+    }
+
     val defaultClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(9, TimeUnit.SECONDS)
@@ -125,23 +142,43 @@ object YouTubeGatewayClient {
         val cleaned = query.trim()
         if (cleaned.isEmpty() || cleaned.length > 200) return "{\"items\":[]}"
 
-        // 1. Direct InnerTube WEB Search (fastest, full titles + uploader + duration)
+        val cacheKey = cleaned.lowercase()
+        val now = System.currentTimeMillis()
+        synchronized(searchCacheLock) {
+            val cached = searchCache[cacheKey]
+            if (cached != null && cached.expiresAtMs > now) {
+                return cached.value
+            }
+        }
+
+        fun cacheAndReturn(json: String): String {
+            synchronized(searchCacheLock) {
+                searchCache[cacheKey] = CachedEntry(json, System.currentTimeMillis() + SEARCH_CACHE_TTL_MS)
+                while (searchCache.size > 24) {
+                    val oldest = searchCache.keys.firstOrNull() ?: break
+                    searchCache.remove(oldest)
+                }
+            }
+            return json
+        }
+
+        // 1. Direct InnerTube WEB Search (fastest, full titles + uploader + duration + views)
         val innerTubeItems = searchViaInnerTube(cleaned)
         if (innerTubeItems.length() > 0) {
-            return JSONObject().put("items", innerTubeItems).put("gateway", "YouTube Direct").toString()
+            return cacheAndReturn(JSONObject().put("items", innerTubeItems).put("gateway", "YouTube Direct").toString())
         }
 
         // 2. Direct YouTube Web ytInitialData HTML fallback
         val encoded = URLEncoder.encode(cleaned, "UTF-8")
         val htmlItems = searchViaYouTubeHtml(encoded)
         if (htmlItems.length() > 0) {
-            return JSONObject().put("items", htmlItems).put("gateway", "YouTube Web").toString()
+            return cacheAndReturn(JSONObject().put("items", htmlItems).put("gateway", "YouTube Web").toString())
         }
 
         // 3. Fast parallel race across top Piped & Invidious nodes (max 5s total)
         val mirrorResult = raceSearchMirrors(encoded)
         if (mirrorResult != null) {
-            return mirrorResult.toString()
+            return cacheAndReturn(mirrorResult.toString())
         }
 
         return JSONObject().put("items", JSONArray()).put("gateway", "none").toString()
@@ -206,6 +243,9 @@ object YouTubeGatewayClient {
                         val durText = vr.optJSONObject("lengthText")?.optString("simpleText").orEmpty()
                             .ifBlank { extractRunsText(vr.optJSONObject("lengthText")) }
                         val durSec = parseDurationText(durText)
+                        val viewsText = extractRunsText(vr.optJSONObject("shortViewCountText"))
+                            .ifBlank { extractRunsText(vr.optJSONObject("viewCountText")) }
+                        val publishedText = extractRunsText(vr.optJSONObject("publishedTimeText"))
                         val isLive = durSec == 0L && (vr.optJSONArray("badges")?.toString()?.contains("LIVE", ignoreCase = true) == true)
                         if (!isLive) {
                             out.put(
@@ -215,6 +255,8 @@ object YouTubeGatewayClient {
                                     .put("title", title)
                                     .put("uploaderName", author)
                                     .put("duration", durSec)
+                                    .put("viewsText", viewsText)
+                                    .put("publishedText", publishedText)
                                     .put("thumbnail", "https://i.ytimg.com/vi/$vid/hqdefault.jpg")
                             )
                         }
@@ -383,9 +425,11 @@ object YouTubeGatewayClient {
         fun addUnique(item: ResolvedStream?) {
             if (item == null) return
             val clean = item.copy(
-                streamUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(item.streamUrl)
+                streamUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(item.streamUrl),
+                pairedAudioUrl = item.pairedAudioUrl?.let { CorsRangeWebViewInterceptor.normalizeStreamUrl(it) }
             )
-            if (seenUrls.add(clean.streamUrl)) {
+            val dedupeKey = "${clean.streamUrl}|${clean.pairedAudioUrl.orEmpty()}"
+            if (seenUrls.add(dedupeKey)) {
                 out.add(clean)
             }
         }
@@ -404,20 +448,27 @@ object YouTubeGatewayClient {
         for (profile in profiles) {
             val found = resolveViaInnerTubeClient(client, videoId, profile, wantVideo, maxHeight)
             if (found != null) {
-                // When user asks for 720p/1080p MP4 and iOS returned an HLS manifest alongside a 360p format,
-                // add HLS manifest too so ConversionService can deliver true HD!
-                if (wantVideo && maxHeight >= 720 && !found.hlsManifestUrl.isNullOrBlank() &&
+                val hlsCandidate = if (wantVideo && !found.hlsManifestUrl.isNullOrBlank() &&
                     found.streamUrl != found.hlsManifestUrl
                 ) {
-                    addUnique(
-                        found.copy(
-                            streamUrl = found.hlsManifestUrl,
-                            mimeType = "application/vnd.apple.mpegurl",
-                            gatewayName = "${found.gatewayName} HD HLS"
-                        )
+                    found.copy(
+                        streamUrl = found.hlsManifestUrl,
+                        mimeType = "application/vnd.apple.mpegurl",
+                        gatewayName = "${found.gatewayName} HLS",
+                        pairedAudioUrl = null,
+                        pairedAudioContentLength = -1L
                     )
+                } else {
+                    null
                 }
-                addUnique(found)
+                // For Auto/Best (<=0) or HD (>=720), prefer adaptive HD or HLS before 360p muxed
+                if (wantVideo && (maxHeight <= 0 || maxHeight >= 720) && found.pairedAudioUrl == null && hlsCandidate != null) {
+                    addUnique(hlsCandidate)
+                    addUnique(found)
+                } else {
+                    addUnique(found)
+                    addUnique(hlsCandidate)
+                }
             }
         }
 
@@ -431,64 +482,91 @@ object YouTubeGatewayClient {
 
     /**
      * Pipeline B (Ad-Free Live Streaming):
-     * Lazy fail-fast resolution that returns the FIRST verified playable audio stream immediately (~1-2s),
-     * instead of waiting 30+ seconds collecting all 13 gateways.
+     * Fast cached & parallel InnerTube resolution that returns a verified playable audio stream immediately (~0.8-1.5s).
      */
-    fun resolveAudioStream(videoId: String, proxyUrl: String? = null): ResolvedStream? {
-        val client = if (proxyUrl.isNullOrBlank()) fastProbeClient else buildClient(proxyUrl)
-        val profiles = listOf(
-            InnerTubeClientProfile.IOS,
-            InnerTubeClientProfile.ANDROID_VR,
-            InnerTubeClientProfile.ANDROID_MUSIC,
-            InnerTubeClientProfile.TV_EMBEDDED
-        )
-        var unverifiedFallback: ResolvedStream? = null
-        for (profile in profiles) {
-            val found = resolveViaInnerTubeClient(client, videoId, profile, wantVideo = false, maxHeight = 0)
-            if (found != null) {
-                if (unverifiedFallback == null) unverifiedFallback = found
-                if (probeStreamReachable(found, client)) return found
-            }
-        }
-        val mirrorStream = raceResolveFromMirrors(client, videoId, wantVideo = false, maxHeight = 0)
-        if (mirrorStream != null) {
-            if (probeStreamReachable(mirrorStream, client)) return mirrorStream
-            if (unverifiedFallback == null) unverifiedFallback = mirrorStream
-        }
-        val ctx = appContext
-        if (ctx != null) {
-            SealYtDlpEngine.resolveAudioStreamFallback(ctx, videoId, proxyUrl)?.let { return it }
-        }
-        return unverifiedFallback
+    fun resolveAudioStream(videoId: String, proxyUrl: String? = null, bypassCache: Boolean = false): ResolvedStream? {
+        return resolveAudioStreamPair(videoId, proxyUrl, bypassCache).firstOrNull()
     }
 
-    /** Resolves up to 2 audio streams quickly so playback service has a live failover URL ready. */
-    fun resolveAudioStreamPair(videoId: String, proxyUrl: String? = null): List<ResolvedStream> {
+    /**
+     * Resolves up to 2 verified audio streams quickly (racing IOS + ANDROID_VR in parallel first)
+     * so playback starts instantaneously with a live failover URL ready.
+     */
+    fun resolveAudioStreamPair(videoId: String, proxyUrl: String? = null, bypassCache: Boolean = false): List<ResolvedStream> {
+        val now = System.currentTimeMillis()
+        if (!bypassCache && proxyUrl.isNullOrBlank()) {
+            synchronized(streamCacheLock) {
+                val cached = streamPairCache[videoId]
+                if (cached != null && cached.expiresAtMs > now && cached.value.isNotEmpty()) {
+                    return cached.value
+                }
+            }
+        }
+
         val client = if (proxyUrl.isNullOrBlank()) fastProbeClient else buildClient(proxyUrl)
         val results = ArrayList<ResolvedStream>(2)
         val seen = HashSet<String>()
-        val profiles = listOf(
-            InnerTubeClientProfile.IOS,
-            InnerTubeClientProfile.ANDROID_VR,
-            InnerTubeClientProfile.ANDROID_MUSIC,
-            InnerTubeClientProfile.TV_EMBEDDED
-        )
-        for (profile in profiles) {
-            val found = resolveViaInnerTubeClient(client, videoId, profile, wantVideo = false, maxHeight = 0) ?: continue
-            val normalized = found.copy(streamUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(found.streamUrl))
-            if (!seen.add(normalized.streamUrl)) continue
-            if (probeStreamReachable(normalized, client)) {
-                results.add(normalized)
-                if (results.size >= 2) return results
+        var unverifiedFallback: ResolvedStream? = null
+
+        fun collectParallelWave(wave: List<InnerTubeClientProfile>) {
+            val futures = wave.map { profile ->
+                racePool.submit(Callable {
+                    val found = resolveViaInnerTubeClient(client, videoId, profile, wantVideo = false, maxHeight = 0)
+                        ?: return@Callable null
+                    val normalized = found.copy(streamUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(found.streamUrl))
+                    val verified = probeStreamReachable(normalized, client)
+                    Pair(normalized, verified)
+                })
+            }
+            for (future in futures) {
+                val pair = try {
+                    future.get(5, TimeUnit.SECONDS)
+                } catch (_: Exception) {
+                    null
+                } ?: continue
+                val (stream, verified) = pair
+                if (unverifiedFallback == null) unverifiedFallback = stream
+                if (verified && seen.add(stream.streamUrl)) {
+                    results.add(stream)
+                    if (results.size >= 2) break
+                }
             }
         }
+
+        // Wave 1: Fastest primary InnerTube clients in parallel (IOS + ANDROID_VR)
+        collectParallelWave(listOf(InnerTubeClientProfile.IOS, InnerTubeClientProfile.ANDROID_VR))
+
+        // Wave 2: Only if Wave 1 found 0 verified streams, race ANDROID_MUSIC + TV_EMBEDDED in parallel
         if (results.isEmpty()) {
-            raceResolveFromMirrors(client, videoId, wantVideo = false, maxHeight = 0)?.let { results.add(it) }
+            collectParallelWave(listOf(InnerTubeClientProfile.ANDROID_MUSIC, InnerTubeClientProfile.TV_EMBEDDED))
+        }
+
+        if (results.isEmpty()) {
+            raceResolveFromMirrors(client, videoId, wantVideo = false, maxHeight = 0)?.let { mirror ->
+                if (probeStreamReachable(mirror, client)) {
+                    results.add(mirror)
+                } else if (unverifiedFallback == null) {
+                    unverifiedFallback = mirror
+                }
+            }
         }
         if (results.isEmpty()) {
             val ctx = appContext
             if (ctx != null) {
                 SealYtDlpEngine.resolveAudioStreamFallback(ctx, videoId, proxyUrl)?.let { results.add(it) }
+            }
+        }
+        if (results.isEmpty() && unverifiedFallback != null) {
+            results.add(unverifiedFallback!!)
+        }
+
+        if (results.isNotEmpty() && proxyUrl.isNullOrBlank()) {
+            synchronized(streamCacheLock) {
+                streamPairCache[videoId] = CachedEntry(results.toList(), System.currentTimeMillis() + STREAM_CACHE_TTL_MS)
+                while (streamPairCache.size > 20) {
+                    val oldest = streamPairCache.keys.firstOrNull() ?: break
+                    streamPairCache.remove(oldest)
+                }
             }
         }
         return results
@@ -789,39 +867,121 @@ object YouTubeGatewayClient {
                     hlsManifestUrl = hlsUrl
                 )
             } else {
+                val cap = if (maxHeight > 0) maxHeight else Int.MAX_VALUE
                 val formats = streamingData.optJSONArray("formats")
-                var bestUrl: String? = null
-                var bestLen = -1L
-                var bestScore = -1
-                val cap = if (maxHeight > 0) maxHeight else 1080
+                var bestMuxUrl: String? = null
+                var bestMuxHeight = 0
+                var bestMuxLen = -1L
+                var bestMuxScore = Long.MIN_VALUE
                 if (formats != null) {
                     for (i in 0 until formats.length()) {
                         val fmt = formats.optJSONObject(i) ?: continue
                         val url = fmt.optString("url")
                         if (!url.startsWith("https://")) continue
-                        val height = fmt.optInt("height", 360)
-                        if (height > cap) continue
+                        val height = fmt.optInt("height", 360).coerceAtLeast(144)
                         val mime = fmt.optString("mimeType").lowercase()
-                        val score = height * 10 + if (mime.contains("mp4")) 10_000 else 0
-                        if (score > bestScore) {
-                            bestScore = score
-                            bestUrl = url
-                            bestLen = fmt.optString("contentLength").toLongOrNull()
+                        val mp4Bonus = if (mime.contains("mp4")) 20_000L else 0L
+                        val score = if (height <= cap) {
+                            1_000_000L + height * 100L + mp4Bonus
+                        } else {
+                            500_000L - (height - cap) * 100L + mp4Bonus
+                        }
+                        if (score > bestMuxScore) {
+                            bestMuxScore = score
+                            bestMuxUrl = url
+                            bestMuxHeight = height
+                            bestMuxLen = fmt.optString("contentLength").toLongOrNull()
                                 ?: CorsRangeWebViewInterceptor.extractClen(url)
                         }
                     }
                 }
-                val finalUrl = bestUrl ?: hlsUrl ?: return null
-                ResolvedStream(
-                    streamUrl = finalUrl,
-                    title = title,
-                    author = author,
-                    mimeType = if (bestUrl != null) "video/mp4" else "application/vnd.apple.mpegurl",
-                    gatewayName = gatewayLabel,
-                    userAgent = userAgent,
-                    contentLength = bestLen,
-                    hlsManifestUrl = hlsUrl
-                )
+
+                // Also inspect adaptiveFormats (video-only + audio-only) so HD MP4 works even when YouTube omits muxed formats
+                val adaptive = streamingData.optJSONArray("adaptiveFormats")
+                var bestAdaptiveVidUrl: String? = null
+                var bestAdaptiveVidHeight = 0
+                var bestAdaptiveVidLen = -1L
+                var bestAdaptiveVidScore = Long.MIN_VALUE
+                var bestAdaptiveAudUrl: String? = null
+                var bestAdaptiveAudLen = -1L
+                var bestAdaptiveAudScore = -1
+                if (adaptive != null) {
+                    for (i in 0 until adaptive.length()) {
+                        val fmt = adaptive.optJSONObject(i) ?: continue
+                        val url = fmt.optString("url")
+                        if (!url.startsWith("https://")) continue
+                        val mime = fmt.optString("mimeType").lowercase()
+                        if (mime.startsWith("video/")) {
+                            val height = fmt.optInt("height", 0)
+                            if (height <= 0) continue
+                            val mp4Bonus = if (mime.contains("mp4")) 25_000L else 0L
+                            val score = if (height <= cap) {
+                                1_000_000L + height * 100L + mp4Bonus
+                            } else {
+                                500_000L - (height - cap) * 100L + mp4Bonus
+                            }
+                            if (score > bestAdaptiveVidScore) {
+                                bestAdaptiveVidScore = score
+                                bestAdaptiveVidUrl = url
+                                bestAdaptiveVidHeight = height
+                                bestAdaptiveVidLen = fmt.optString("contentLength").toLongOrNull()
+                                    ?: CorsRangeWebViewInterceptor.extractClen(url)
+                            }
+                        } else if (mime.startsWith("audio/")) {
+                            val bitrate = fmt.optInt("bitrate", 0)
+                            val bonus = if (mime.contains("mp4") || mime.contains("m4a")) 500_000 else 0
+                            val score = bitrate + bonus
+                            if (score > bestAdaptiveAudScore) {
+                                bestAdaptiveAudScore = score
+                                bestAdaptiveAudUrl = url
+                                bestAdaptiveAudLen = fmt.optString("contentLength").toLongOrNull()
+                                    ?: CorsRangeWebViewInterceptor.extractClen(url)
+                            }
+                        }
+                    }
+                }
+
+                val hasAdaptivePair = bestAdaptiveVidUrl != null && bestAdaptiveAudUrl != null
+                val preferAdaptive = hasAdaptivePair && (
+                    bestMuxUrl == null ||
+                        ((maxHeight <= 0 || maxHeight >= 720) && bestAdaptiveVidHeight > bestMuxHeight)
+                    )
+
+                when {
+                    preferAdaptive -> ResolvedStream(
+                        streamUrl = bestAdaptiveVidUrl!!,
+                        title = title,
+                        author = author,
+                        mimeType = "video/mp4",
+                        gatewayName = "$gatewayLabel Adaptive HD",
+                        userAgent = userAgent,
+                        contentLength = bestAdaptiveVidLen,
+                        hlsManifestUrl = hlsUrl,
+                        pairedAudioUrl = bestAdaptiveAudUrl,
+                        pairedAudioContentLength = bestAdaptiveAudLen
+                    )
+                    bestMuxUrl != null -> ResolvedStream(
+                        streamUrl = bestMuxUrl,
+                        title = title,
+                        author = author,
+                        mimeType = "video/mp4",
+                        gatewayName = gatewayLabel,
+                        userAgent = userAgent,
+                        contentLength = bestMuxLen,
+                        hlsManifestUrl = hlsUrl
+                    )
+                    hlsUrl != null -> ResolvedStream(
+                        streamUrl = hlsUrl,
+                        title = title,
+                        author = author,
+                        mimeType = "application/vnd.apple.mpegurl",
+                        gatewayName = "$gatewayLabel HLS",
+                        userAgent = userAgent,
+                        contentLength = -1L,
+                        hlsManifestUrl = hlsUrl
+                    )
+                    else -> null
+                }
             }
         } catch (_: Exception) {
             null
@@ -846,56 +1006,123 @@ object YouTubeGatewayClient {
                 val title = json.optString("title").ifBlank { "YouTube Track" }
                 val author = json.optString("uploader").ifBlank { "YouTube" }
                 val hlsUrl = json.optString("hls").takeIf { it.startsWith("https://") }
-                if (!wantVideo) {
-                    val streams = json.optJSONArray("audioStreams") ?: return null
-                    var bestUrl: String? = null
-                    var bestMime = "audio/mp4"
-                    var bestLen = -1L
-                    var bestScore = -1
-                    for (i in 0 until streams.length()) {
-                        val s = streams.optJSONObject(i) ?: continue
+                val audioStreams = json.optJSONArray("audioStreams")
+                var bestAudioUrl: String? = null
+                var bestAudioMime = "audio/mp4"
+                var bestAudioLen = -1L
+                var bestAudioScore = -1
+                if (audioStreams != null) {
+                    for (i in 0 until audioStreams.length()) {
+                        val s = audioStreams.optJSONObject(i) ?: continue
                         val url = s.optString("url")
                         if (!url.startsWith("https://")) continue
                         val mime = s.optString("mimeType").lowercase()
                         val bitrate = s.optInt("bitrate", 0)
                         val bonus = if (mime.contains("mp4") || mime.contains("m4a") || mime.contains("aac")) 500_000 else 0
                         val score = bitrate + bonus
-                        if (score > bestScore) {
-                            bestScore = score
-                            bestUrl = url
-                            bestMime = mime.substringBefore(';').ifBlank { "audio/mp4" }
-                            bestLen = s.optLong("contentLength", -1L).takeIf { it > 0 }
+                        if (score > bestAudioScore) {
+                            bestAudioScore = score
+                            bestAudioUrl = url
+                            bestAudioMime = mime.substringBefore(';').ifBlank { "audio/mp4" }
+                            bestAudioLen = s.optLong("contentLength", -1L).takeIf { it > 0 }
                                 ?: CorsRangeWebViewInterceptor.extractClen(url)
                         }
                     }
-                    bestUrl?.let {
-                        ResolvedStream(it, title, author, bestMime, "Piped Ad-Free", UA_CHROME_MOBILE, bestLen, hlsUrl)
-                    }
+                }
+                if (!wantVideo) {
+                    val finalUrl = bestAudioUrl ?: hlsUrl ?: return null
+                    ResolvedStream(
+                        streamUrl = finalUrl,
+                        title = title,
+                        author = author,
+                        mimeType = if (bestAudioUrl != null) bestAudioMime else "application/vnd.apple.mpegurl",
+                        gatewayName = "Piped Ad-Free",
+                        userAgent = UA_CHROME_MOBILE,
+                        contentLength = bestAudioLen,
+                        hlsManifestUrl = hlsUrl
+                    )
                 } else {
-                    val streams = json.optJSONArray("videoStreams") ?: return null
-                    var bestUrl: String? = null
-                    var bestLen = -1L
-                    var bestScore = -1
-                    val cap = if (maxHeight > 0) maxHeight else 1080
-                    for (i in 0 until streams.length()) {
-                        val s = streams.optJSONObject(i) ?: continue
-                        if (s.optBoolean("videoOnly", true)) continue
-                        val url = s.optString("url")
-                        if (!url.startsWith("https://")) continue
-                        val height = s.optInt("height", 360)
-                        if (height > cap) continue
-                        val mime = s.optString("mimeType").lowercase()
-                        val mp4Bonus = if (mime.contains("mp4")) 10_000 else 0
-                        val score = height * 10 + mp4Bonus
-                        if (score > bestScore) {
-                            bestScore = score
-                            bestUrl = url
-                            bestLen = s.optLong("contentLength", -1L).takeIf { it > 0 }
+                    val streams = json.optJSONArray("videoStreams")
+                    val cap = if (maxHeight > 0) maxHeight else Int.MAX_VALUE
+                    var bestMuxUrl: String? = null
+                    var bestMuxHeight = 0
+                    var bestMuxLen = -1L
+                    var bestMuxScore = Long.MIN_VALUE
+                    var bestVidOnlyUrl: String? = null
+                    var bestVidOnlyHeight = 0
+                    var bestVidOnlyLen = -1L
+                    var bestVidOnlyScore = Long.MIN_VALUE
+                    if (streams != null) {
+                        for (i in 0 until streams.length()) {
+                            val s = streams.optJSONObject(i) ?: continue
+                            val url = s.optString("url")
+                            if (!url.startsWith("https://")) continue
+                            val height = s.optInt("height", 360).coerceAtLeast(144)
+                            val mime = s.optString("mimeType").lowercase()
+                            val mp4Bonus = if (mime.contains("mp4")) 20_000L else 0L
+                            val score = if (height <= cap) {
+                                1_000_000L + height * 100L + mp4Bonus
+                            } else {
+                                500_000L - (height - cap) * 100L + mp4Bonus
+                            }
+                            val len = s.optLong("contentLength", -1L).takeIf { it > 0 }
                                 ?: CorsRangeWebViewInterceptor.extractClen(url)
+                            if (s.optBoolean("videoOnly", true)) {
+                                if (score > bestVidOnlyScore) {
+                                    bestVidOnlyScore = score
+                                    bestVidOnlyUrl = url
+                                    bestVidOnlyHeight = height
+                                    bestVidOnlyLen = len
+                                }
+                            } else {
+                                if (score > bestMuxScore) {
+                                    bestMuxScore = score
+                                    bestMuxUrl = url
+                                    bestMuxHeight = height
+                                    bestMuxLen = len
+                                }
+                            }
                         }
                     }
-                    bestUrl?.let {
-                        ResolvedStream(it, title, author, "video/mp4", "Piped Ad-Free", UA_CHROME_MOBILE, bestLen, hlsUrl)
+                    val hasAdaptive = bestVidOnlyUrl != null && bestAudioUrl != null
+                    val preferAdaptive = hasAdaptive && (
+                        bestMuxUrl == null ||
+                            ((maxHeight <= 0 || maxHeight >= 720) && bestVidOnlyHeight > bestMuxHeight)
+                        )
+                    when {
+                        preferAdaptive -> ResolvedStream(
+                            streamUrl = bestVidOnlyUrl!!,
+                            title = title,
+                            author = author,
+                            mimeType = "video/mp4",
+                            gatewayName = "Piped Adaptive HD",
+                            userAgent = UA_CHROME_MOBILE,
+                            contentLength = bestVidOnlyLen,
+                            hlsManifestUrl = hlsUrl,
+                            pairedAudioUrl = bestAudioUrl,
+                            pairedAudioContentLength = bestAudioLen
+                        )
+                        bestMuxUrl != null -> ResolvedStream(
+                            streamUrl = bestMuxUrl,
+                            title = title,
+                            author = author,
+                            mimeType = "video/mp4",
+                            gatewayName = "Piped Ad-Free",
+                            userAgent = UA_CHROME_MOBILE,
+                            contentLength = bestMuxLen,
+                            hlsManifestUrl = hlsUrl
+                        )
+                        hlsUrl != null -> ResolvedStream(
+                            streamUrl = hlsUrl,
+                            title = title,
+                            author = author,
+                            mimeType = "application/vnd.apple.mpegurl",
+                            gatewayName = "Piped HLS",
+                            userAgent = UA_CHROME_MOBILE,
+                            contentLength = -1L,
+                            hlsManifestUrl = hlsUrl
+                        )
+                        else -> null
                     }
                 }
             }
@@ -922,12 +1149,12 @@ object YouTubeGatewayClient {
                 val title = json.optString("title").ifBlank { "YouTube Track" }
                 val author = json.optString("author").ifBlank { "YouTube" }
                 val hlsUrl = json.optString("hlsUrl").takeIf { it.startsWith("https://") }
-                if (!wantVideo) {
-                    val adaptive = json.optJSONArray("adaptiveFormats") ?: return null
-                    var bestUrl: String? = null
-                    var bestMime = "audio/mp4"
-                    var bestLen = -1L
-                    var bestScore = -1
+                val adaptive = json.optJSONArray("adaptiveFormats")
+                var bestAudioUrl: String? = null
+                var bestAudioMime = "audio/mp4"
+                var bestAudioLen = -1L
+                var bestAudioScore = -1
+                if (adaptive != null) {
                     for (i in 0 until adaptive.length()) {
                         val fmt = adaptive.optJSONObject(i) ?: continue
                         val type = fmt.optString("type").lowercase()
@@ -938,40 +1165,124 @@ object YouTubeGatewayClient {
                         val bitrate = fmt.optString("bitrate").toIntOrNull() ?: 0
                         val bonus = if (type.contains("mp4") || type.contains("m4a")) 500_000 else 0
                         val score = bitrate + bonus
-                        if (score > bestScore) {
-                            bestScore = score
-                            bestUrl = url
-                            bestMime = type.substringBefore(';').ifBlank { "audio/mp4" }
-                            bestLen = fmt.optString("clen").toLongOrNull()
+                        if (score > bestAudioScore) {
+                            bestAudioScore = score
+                            bestAudioUrl = url
+                            bestAudioMime = type.substringBefore(';').ifBlank { "audio/mp4" }
+                            bestAudioLen = fmt.optString("clen").toLongOrNull()
                                 ?: CorsRangeWebViewInterceptor.extractClen(url)
                         }
                     }
-                    bestUrl?.let {
-                        ResolvedStream(it, title, author, bestMime, "Invidious Ad-Free", UA_CHROME_MOBILE, bestLen, hlsUrl)
-                    }
+                }
+                if (!wantVideo) {
+                    val finalUrl = bestAudioUrl ?: hlsUrl ?: return null
+                    ResolvedStream(
+                        streamUrl = finalUrl,
+                        title = title,
+                        author = author,
+                        mimeType = if (bestAudioUrl != null) bestAudioMime else "application/vnd.apple.mpegurl",
+                        gatewayName = "Invidious Ad-Free",
+                        userAgent = UA_CHROME_MOBILE,
+                        contentLength = bestAudioLen,
+                        hlsManifestUrl = hlsUrl
+                    )
                 } else {
-                    val formats = json.optJSONArray("formatStreams") ?: return null
-                    var bestUrl: String? = null
-                    var bestLen = -1L
-                    var bestScore = -1
-                    val cap = if (maxHeight > 0) maxHeight else 1080
-                    for (i in 0 until formats.length()) {
-                        val fmt = formats.optJSONObject(i) ?: continue
-                        val rawUrl = fmt.optString("url")
-                        val url = if (rawUrl.startsWith("/")) "$gateway$rawUrl" else rawUrl
-                        if (!url.startsWith("https://")) continue
-                        val res = fmt.optString("resolution").replace("p", "").toIntOrNull() ?: 360
-                        if (res > cap) continue
-                        val type = fmt.optString("type").lowercase()
-                        val score = res * 10 + if (type.contains("mp4")) 10_000 else 0
-                        if (score > bestScore) {
-                            bestScore = score
-                            bestUrl = url
-                            bestLen = CorsRangeWebViewInterceptor.extractClen(url)
+                    val cap = if (maxHeight > 0) maxHeight else Int.MAX_VALUE
+                    val formats = json.optJSONArray("formatStreams")
+                    var bestMuxUrl: String? = null
+                    var bestMuxHeight = 0
+                    var bestMuxLen = -1L
+                    var bestMuxScore = Long.MIN_VALUE
+                    if (formats != null) {
+                        for (i in 0 until formats.length()) {
+                            val fmt = formats.optJSONObject(i) ?: continue
+                            val rawUrl = fmt.optString("url")
+                            val url = if (rawUrl.startsWith("/")) "$gateway$rawUrl" else rawUrl
+                            if (!url.startsWith("https://")) continue
+                            val res = fmt.optString("resolution").replace("p", "").toIntOrNull() ?: 360
+                            val type = fmt.optString("type").lowercase()
+                            val mp4Bonus = if (type.contains("mp4")) 20_000L else 0L
+                            val score = if (res <= cap) {
+                                1_000_000L + res * 100L + mp4Bonus
+                            } else {
+                                500_000L - (res - cap) * 100L + mp4Bonus
+                            }
+                            if (score > bestMuxScore) {
+                                bestMuxScore = score
+                                bestMuxUrl = url
+                                bestMuxHeight = res
+                                bestMuxLen = CorsRangeWebViewInterceptor.extractClen(url)
+                            }
                         }
                     }
-                    bestUrl?.let {
-                        ResolvedStream(it, title, author, "video/mp4", "Invidious Ad-Free", UA_CHROME_MOBILE, bestLen, hlsUrl)
+                    var bestAdaptiveVidUrl: String? = null
+                    var bestAdaptiveVidHeight = 0
+                    var bestAdaptiveVidLen = -1L
+                    var bestAdaptiveVidScore = Long.MIN_VALUE
+                    if (adaptive != null) {
+                        for (i in 0 until adaptive.length()) {
+                            val fmt = adaptive.optJSONObject(i) ?: continue
+                            val type = fmt.optString("type").lowercase()
+                            if (!type.startsWith("video/")) continue
+                            val rawUrl = fmt.optString("url")
+                            val url = if (rawUrl.startsWith("/")) "$gateway$rawUrl" else rawUrl
+                            if (!url.startsWith("https://")) continue
+                            val res = fmt.optString("resolution").replace("p", "").toIntOrNull() ?: 0
+                            if (res <= 0) continue
+                            val mp4Bonus = if (type.contains("mp4")) 25_000L else 0L
+                            val score = if (res <= cap) {
+                                1_000_000L + res * 100L + mp4Bonus
+                            } else {
+                                500_000L - (res - cap) * 100L + mp4Bonus
+                            }
+                            if (score > bestAdaptiveVidScore) {
+                                bestAdaptiveVidScore = score
+                                bestAdaptiveVidUrl = url
+                                bestAdaptiveVidHeight = res
+                                bestAdaptiveVidLen = fmt.optString("clen").toLongOrNull()
+                                    ?: CorsRangeWebViewInterceptor.extractClen(url)
+                            }
+                        }
+                    }
+                    val hasAdaptive = bestAdaptiveVidUrl != null && bestAudioUrl != null
+                    val preferAdaptive = hasAdaptive && (
+                        bestMuxUrl == null ||
+                            ((maxHeight <= 0 || maxHeight >= 720) && bestAdaptiveVidHeight > bestMuxHeight)
+                        )
+                    when {
+                        preferAdaptive -> ResolvedStream(
+                            streamUrl = bestAdaptiveVidUrl!!,
+                            title = title,
+                            author = author,
+                            mimeType = "video/mp4",
+                            gatewayName = "Invidious Adaptive HD",
+                            userAgent = UA_CHROME_MOBILE,
+                            contentLength = bestAdaptiveVidLen,
+                            hlsManifestUrl = hlsUrl,
+                            pairedAudioUrl = bestAudioUrl,
+                            pairedAudioContentLength = bestAudioLen
+                        )
+                        bestMuxUrl != null -> ResolvedStream(
+                            streamUrl = bestMuxUrl,
+                            title = title,
+                            author = author,
+                            mimeType = "video/mp4",
+                            gatewayName = "Invidious Ad-Free",
+                            userAgent = UA_CHROME_MOBILE,
+                            contentLength = bestMuxLen,
+                            hlsManifestUrl = hlsUrl
+                        )
+                        hlsUrl != null -> ResolvedStream(
+                            streamUrl = hlsUrl,
+                            title = title,
+                            author = author,
+                            mimeType = "application/vnd.apple.mpegurl",
+                            gatewayName = "Invidious HLS",
+                            userAgent = UA_CHROME_MOBILE,
+                            contentLength = -1L,
+                            hlsManifestUrl = hlsUrl
+                        )
+                        else -> null
                     }
                 }
             }

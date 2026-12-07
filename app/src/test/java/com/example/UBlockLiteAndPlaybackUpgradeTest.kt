@@ -1,0 +1,79 @@
+package com.example
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class UBlockLiteAndPlaybackUpgradeTest {
+
+    @Test
+    fun uBlockLiteBlocksYouTubeAdsAndAllowsRealStreams() {
+        val cfg = UBlockLiteEngine.Config(enabled = true, mode = UBlockLiteEngine.FilterMode.OPTIMAL)
+
+        assertTrue(UBlockLiteEngine.evaluateRequest("https://googleads.g.doubleclick.net/pagead/id", "https://m.youtube.com/", cfg).blocked)
+        assertTrue(UBlockLiteEngine.evaluateRequest("https://www.youtube.com/youtubei/v1/player/ad_break", "https://m.youtube.com/", cfg).blocked)
+        assertTrue(UBlockLiteEngine.evaluateRequest("https://rr1---sn.googlevideo.com/videoplayback?expire=1&oad=1", "https://m.youtube.com/", cfg).blocked)
+        assertTrue(UBlockLiteEngine.evaluateRequest("https://cdn.taboola.com/libtrc/feed.js", "https://example.com/", cfg).blocked)
+        assertTrue(UBlockLiteEngine.evaluateRequest("https://www.google-analytics.com/g/collect", "https://example.com/", cfg).blocked)
+        assertTrue(UBlockLiteEngine.evaluateRequest("https://cdn.cookielaw.org/scripttemplates/otSDKStub.js", "https://example.com/", cfg).blocked)
+
+        // Real video & audio playback must never be blocked
+        assertFalse(UBlockLiteEngine.evaluateRequest("https://rr1---sn.googlevideo.com/videoplayback?expire=999&itag=251&mime=audio/webm", "https://m.youtube.com/", cfg).blocked)
+        assertFalse(UBlockLiteEngine.evaluateRequest("https://i.ytimg.com/vi/K4DyBUG242c/hqdefault.jpg", "https://m.youtube.com/", cfg).blocked)
+    }
+
+    @Test
+    fun uBlockLiteRespectsPausedHostAndDisabledState() {
+        val pausedCfg = UBlockLiteEngine.Config(
+            enabled = true,
+            mode = UBlockLiteEngine.FilterMode.COMPLETE,
+            pausedHosts = setOf("youtube.com")
+        )
+        assertFalse(UBlockLiteEngine.evaluateRequest("https://googleads.g.doubleclick.net/pagead/id", "https://m.youtube.com/watch?v=K4DyBUG242c", pausedCfg).blocked)
+        assertTrue(UBlockLiteEngine.evaluateRequest("https://googleads.g.doubleclick.net/pagead/id", "https://news.example.org/", pausedCfg).blocked)
+
+        val disabledCfg = UBlockLiteEngine.Config(enabled = false)
+        assertFalse(UBlockLiteEngine.evaluateRequest("https://googleads.g.doubleclick.net/pagead/id", "https://m.youtube.com/", disabledCfg).blocked)
+        assertEquals(0, disabledCfg.activeRuleCount())
+    }
+
+    @Test
+    fun vocalStudioProfileProvidesCrispVocalPresence() {
+        val vocal = ListeningEffects.Profile.fromId("vocal_studio")
+        assertEquals(ListeningEffects.Profile.VOCAL_STUDIO, vocal)
+        assertEquals(ListeningEffects.Profile.VOCAL_STUDIO, ListeningEffects.Profile.fromId("vocal"))
+        assertTrue(vocal!!.gainAt(3200f, earGuardEnabled = false) > 0)
+        assertTrue(vocal.gainAt(65f, earGuardEnabled = false) < 0)
+    }
+
+    @Test
+    fun innerTubeSearchParserExtractsViewsAndPublishedAge() {
+        val sampleJson = """
+            {
+              "contents": {
+                "videoRenderer": {
+                  "videoId": "K4DyBUG242c",
+                  "title": { "runs": [ { "text": "Cartoon - On & On" } ] },
+                  "ownerText": { "runs": [ { "text": "NoCopyrightSounds" } ] },
+                  "lengthText": { "simpleText": "3:28" },
+                  "shortViewCountText": { "simpleText": "540M views" },
+                  "publishedTimeText": { "simpleText": "9 years ago" }
+                }
+              }
+            }
+        """.trimIndent()
+        val arr = YouTubeGatewayClient.parseInnerTubeSearchResults(sampleJson)
+        assertEquals(1, arr.length())
+        val first = arr.getJSONObject(0)
+        assertEquals("K4DyBUG242c", first.getString("videoId"))
+        assertEquals("540M views", first.getString("viewsText"))
+        assertEquals("9 years ago", first.getString("publishedText"))
+        assertEquals(208L, first.getLong("duration"))
+    }
+}

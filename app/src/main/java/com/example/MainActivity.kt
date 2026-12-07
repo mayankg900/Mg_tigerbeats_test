@@ -58,6 +58,8 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsClient
@@ -93,11 +95,33 @@ class MainActivity : AppCompatActivity() {
     private var rootContainer: FrameLayout? = null
     private var splashOverlay: LinearLayout? = null
     private var webView: WebView? = null
+    private var rendererCrashCount: Int = 0
+    @Volatile private var rendererRecoveredLowMem: Boolean = false
     private var pendingMic: PermissionRequest? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     @Volatile private var selectedConversionUri: String? = null
     private var playbackPageReady = false
     private val bgExecutor = Executors.newCachedThreadPool()
+
+    private enum class PendingGoogleAction { NONE, SIGN_IN, DRIVE_BACKUP, DRIVE_RESTORE }
+    @Volatile private var pendingGoogleAction: PendingGoogleAction = PendingGoogleAction.NONE
+    @Volatile private var pendingDriveBackupPayload: String? = null
+
+    private val googleAuthLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val action = pendingGoogleAction
+        val payload = pendingDriveBackupPayload
+        pendingGoogleAction = PendingGoogleAction.NONE
+        pendingDriveBackupPayload = null
+        val parsed = GoogleDriveBackupManager.parseAuthorizationResult(this, result.data)
+        parsed.onSuccess { accessToken ->
+            executeAuthorizedGoogleAction(accessToken, action, payload)
+        }.onFailure { err ->
+            val msg = err.message ?: "Google sign-in was cancelled."
+            notifyGoogleError(msg, action)
+        }
+    }
 
     private val playbackReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -126,14 +150,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         configureAppCheck(this, intent)
         YouTubeGatewayClient.bindContext(this)
-        bgExecutor.submit {
-            SealYtDlpEngine.ensureInitialized(applicationContext)
-            if (!PoTokenManager.getCached(applicationContext).hasVisitorData) {
-                PoTokenManager.fetchFreshVisitorData(YouTubeGatewayClient.defaultClient)?.let { vis ->
-                    PoTokenManager.save(applicationContext, null, vis, "startup_visitor")
-                }
-            }
-        }
+        val savedTheme = getSharedPreferences(THEME_PREFS, MODE_PRIVATE).getString("studio_theme", "obsidian-fury-armaco") ?: "obsidian-fury-armaco"
+        val themeSpec = LiquidThemePalette.forTheme(savedTheme)
         sink = ExportSink(this)
 
         studioPolicy = try {
@@ -146,7 +164,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val container = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#07090E"))
+            setBackgroundColor(themeSpec.windowBgColor)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -158,14 +176,20 @@ class MainActivity : AppCompatActivity() {
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
 
-        val wv = createAndAttachStudioWebView(container, useSoftwareLayer = false)
-        val splash = buildLaunchSplashOverlay()
+        bgExecutor.submit {
+            try { UBlockLiteEngine.ensureLoaded(applicationContext) } catch (_: Throwable) {}
+        }
+        val wv = createAndAttachStudioWebView(container, themeSpec.windowBgColor)
+        val splash = buildLaunchSplashOverlay(themeSpec)
         container.addView(splash)
         setContentView(container)
         splashOverlay = splash
 
-        // Failsafe: never allow the launch splash to block interaction if a GPU/renderer hiccup delays onPageFinished
-        container.postDelayed({ dismissSplashOverlay() }, 3500L)
+        // Failsafe: never allow the launch splash to block interaction if a renderer hiccup delays first paint
+        container.postDelayed({ dismissSplashOverlay() }, 950L)
+
+        // Defer heavy yt-dlp/FFmpeg & visitorData warmup until after first frame so WebView cold-starts at full speed
+        container.postDelayed({ scheduleDeferredWarmup() }, 1600L)
 
         ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -202,19 +226,34 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
-        applySystemBarContrast(
-            getSharedPreferences(THEME_PREFS, MODE_PRIVATE).getString("studio_theme", "dark") ?: "dark"
-        )
+        applySystemBarContrast(savedTheme)
         wv.loadUrl(STUDIO_PAGE)
     }
 
+    @Volatile
+    private var deferredWarmupScheduled = false
+
+    private fun scheduleDeferredWarmup() {
+        if (deferredWarmupScheduled || isFinishing || isDestroyed) return
+        deferredWarmupScheduled = true
+        bgExecutor.submit {
+            try {
+                SealYtDlpEngine.ensureInitialized(applicationContext)
+                if (!PoTokenManager.getCached(applicationContext).hasVisitorData) {
+                    PoTokenManager.fetchFreshVisitorData(YouTubeGatewayClient.defaultClient)?.let { vis ->
+                        PoTokenManager.save(applicationContext, null, vis, "startup_visitor")
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
-    private fun createAndAttachStudioWebView(container: FrameLayout, useSoftwareLayer: Boolean): WebView {
+    private fun createAndAttachStudioWebView(container: FrameLayout, bgColor: Int = Color.parseColor("#07090E")): WebView {
         val wv = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#07090E"))
-            if (useSoftwareLayer) {
-                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-            }
+            setBackgroundColor(bgColor)
+            overScrollMode = View.OVER_SCROLL_NEVER
+            WebViewRenderGuard.configureSafeLayer(this)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
             }
@@ -226,6 +265,10 @@ class MainActivity : AppCompatActivity() {
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
+            cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+            setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
             mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
             @Suppress("DEPRECATION")
@@ -271,6 +314,7 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 if (url != null && trustedPage(url)) {
                     playbackPageReady = true
+                    rendererCrashCount = 0
                     dismissSplashOverlay()
                     syncPlaybackPage()
                     handleIncomingAudioIntent(intent)
@@ -280,15 +324,21 @@ class MainActivity : AppCompatActivity() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 if (view != webView) return true
                 playbackPageReady = false
+                rendererRecoveredLowMem = true
                 val parent = rootContainer ?: return true
                 try {
                     parent.removeView(view)
                     view.destroy()
                 } catch (_: Exception) {}
                 webView = null
-                if (!isFinishing && !isDestroyed) {
-                    val recovered = createAndAttachStudioWebView(parent, useSoftwareLayer = true)
-                    recovered.loadUrl(STUDIO_PAGE)
+                if (!isFinishing && !isDestroyed && rendererCrashCount < 3) {
+                    rendererCrashCount++
+                    parent.postDelayed({
+                        if (!isFinishing && !isDestroyed && webView == null) {
+                            val recovered = createAndAttachStudioWebView(parent)
+                            recovered.loadUrl(STUDIO_PAGE)
+                        }
+                    }, 350L)
                 }
                 return true
             }
@@ -375,37 +425,57 @@ class MainActivity : AppCompatActivity() {
             cornerRadius = radiusPx.toFloat()
         }
 
-    private fun buildLaunchSplashOverlay(): LinearLayout {
+    private fun buildLaunchSplashOverlay(spec: LiquidThemePalette.Spec): LinearLayout {
+        val isObsidianFury = spec.id == "obsidian-fury-armaco"
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#07090E"))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                if (isObsidianFury) {
+                    intArrayOf(Color.parseColor("#08090C"), Color.parseColor("#101115"), Color.parseColor("#08090C"))
+                } else {
+                    intArrayOf(spec.surfaceStartColor, spec.windowBgColor, spec.surfaceEndColor)
+                }
+            )
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
+            if (isObsidianFury) {
+                val roseView = ImageView(this@MainActivity).apply {
+                    setImageResource(R.drawable.img_crimson_rose_1796645921683)
+                    contentDescription = "Obsidian Fury Crimson Rose emblem"
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    alpha = 0.90f
+                    layoutParams = LinearLayout.LayoutParams(dp(116), dp(116)).apply {
+                        bottomMargin = dp(8)
+                    }
+                }
+                addView(roseView)
+            }
             val logo = ImageView(this@MainActivity).apply {
                 setImageResource(R.drawable.ic_tigerbeats_mg_logo)
                 contentDescription = getString(R.string.app_name)
-                layoutParams = LinearLayout.LayoutParams(dp(92), dp(92))
+                layoutParams = LinearLayout.LayoutParams(dp(if (isObsidianFury) 64 else 84), dp(if (isObsidianFury) 64 else 84))
             }
             val title = TextView(this@MainActivity).apply {
                 text = getString(R.string.app_name)
-                setTextColor(Color.parseColor("#EFFCF5"))
-                textSize = 20f
+                setTextColor(spec.titleColor)
+                textSize = 19f
                 gravity = Gravity.CENTER
-                setPadding(0, dp(16), 0, dp(4))
+                setPadding(0, dp(12), 0, dp(4))
             }
             val subtitle = TextView(this@MainActivity).apply {
-                text = "ARMaco MG Edition · Loading 64-bit Audio Engine"
-                setTextColor(Color.parseColor("#66E5DF"))
-                textSize = 12f
+                text = if (isObsidianFury) "ARMACO MG EDITION · OBSIDIAN FURY" else "ARMaco MG Edition · Fast Launch"
+                setTextColor(spec.accentColor)
+                textSize = 11.5f
                 gravity = Gravity.CENTER
-                setPadding(0, 0, 0, dp(18))
+                setPadding(0, 0, 0, dp(14))
             }
             val spinner = ProgressBar(this@MainActivity).apply {
                 isIndeterminate = true
-                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
             }
             addView(logo)
             addView(title)
@@ -417,9 +487,11 @@ class MainActivity : AppCompatActivity() {
     private fun dismissSplashOverlay() {
         val overlay = splashOverlay ?: return
         if (overlay.visibility != View.VISIBLE) return
+        overlay.isClickable = false
+        overlay.isFocusable = false
         overlay.animate()
             .alpha(0f)
-            .setDuration(220L)
+            .setDuration(90L)
             .withEndAction {
                 overlay.visibility = View.GONE
                 (overlay.parent as? ViewGroup)?.removeView(overlay)
@@ -436,19 +508,27 @@ class MainActivity : AppCompatActivity() {
         onPositive: () -> Unit,
         onNegative: () -> Unit
     ) {
+        val spec = LiquidThemePalette.forContext(this)
+        val strokeCol = LiquidThemePalette.withAlpha(spec.accentColor, 115)
+        val secFill = if (spec.isLightSystemBars) Color.parseColor("#FCE7F3") else Color.parseColor("#20232B")
+        val secStroke = LiquidThemePalette.withAlpha(spec.accentColor, 76)
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(16))
-            background = makeRoundedBg("#0B0F17", "#4D66E5DF", dp(18))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(spec.surfaceStartColor)
+                setStroke(dp(1), strokeCol)
+            }
         }
         card.addView(TextView(this).apply {
             text = title
-            setTextColor(Color.parseColor("#D4FFFA"))
+            setTextColor(spec.titleColor)
             textSize = 16f
         })
         card.addView(TextView(this).apply {
             text = message
-            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextColor(spec.subtitleColor)
             textSize = 13.5f
             setPadding(0, dp(10), 0, dp(16))
         })
@@ -466,8 +546,12 @@ class MainActivity : AppCompatActivity() {
             btnRow.addView(Button(this).apply {
                 text = negativeLabel
                 isAllCaps = false
-                setTextColor(Color.parseColor("#CBD5E1"))
-                background = makeRoundedBg("#142438", "#3366E5DF", dp(12))
+                setTextColor(spec.titleColor)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(secFill)
+                    setStroke(dp(1), secStroke)
+                }
                 minHeight = dp(48)
                 setPadding(dp(16), 0, dp(16), 0)
                 layoutParams = LinearLayout.LayoutParams(
@@ -483,8 +567,12 @@ class MainActivity : AppCompatActivity() {
         btnRow.addView(Button(this).apply {
             text = positiveLabel
             isAllCaps = false
-            setTextColor(Color.parseColor("#07090E"))
-            background = makeRoundedBg("#66E5DF", "#D4FFFA", dp(12))
+            setTextColor(spec.playIconTintColor)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(spec.accentColor)
+                setStroke(dp(1), spec.secondaryAccentColor)
+            }
             minHeight = dp(48)
             setPadding(dp(18), 0, dp(18), 0)
             layoutParams = LinearLayout.LayoutParams(
@@ -554,8 +642,9 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             REQUEST_AUDIO_PERM -> {
+                val readPerm = requiredAudioReadPermission()
                 val audioGranted = permissions.indices.any { i ->
-                    permissions[i] == Manifest.permission.READ_MEDIA_AUDIO &&
+                    permissions[i] == readPerm &&
                         grantResults.getOrNull(i) == PackageManager.PERMISSION_GRANTED
                 }
                 if (audioGranted && playbackPageReady) {
@@ -563,9 +652,97 @@ class MainActivity : AppCompatActivity() {
                         "if(typeof scanDeviceStorageSongs==='function'){scanDeviceStorageSongs(true);}",
                         null
                     )
+                } else if (permissions.isNotEmpty() && !audioGranted && !shouldShowRequestPermissionRationale(readPerm)) {
+                    showStoragePermissionSettingsDialog()
+                }
+            }
+            REQUEST_EXPORT_PERM -> {
+                val writeGranted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+                    permissions.indices.any { i ->
+                        permissions[i] == Manifest.permission.WRITE_EXTERNAL_STORAGE &&
+                            grantResults.getOrNull(i) == PackageManager.PERMISSION_GRANTED
+                    }
+                if (writeGranted) {
+                    Toast.makeText(this, "Storage permission granted. Retry export.", Toast.LENGTH_SHORT).show()
+                } else if (permissions.isNotEmpty() && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                    !shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                ) {
+                    showStoragePermissionSettingsDialog()
                 }
             }
         }
+    }
+
+    private fun requiredAudioReadPermission(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+
+    private fun hasAudioReadPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, requiredAudioReadPermission()) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasLegacyWritePermission(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestStoragePermissionsForScan() {
+        val readPerm = requiredAudioReadPermission()
+        val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(readPerm, Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            arrayOf(readPerm)
+        }
+        requestStoragePermissionsInternal(perms, REQUEST_AUDIO_PERM, PREF_ASKED_READ_PERM)
+    }
+
+    private fun requestLegacyWritePermissionForExport() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return
+        requestStoragePermissionsInternal(
+            arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+            REQUEST_EXPORT_PERM,
+            PREF_ASKED_WRITE_PERM
+        )
+    }
+
+    private fun requestStoragePermissionsInternal(
+        permissions: Array<String>,
+        requestCode: Int,
+        askedPrefKey: String
+    ) {
+        val missing = permissions.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) return
+        val prefs = getSharedPreferences(THEME_PREFS, MODE_PRIVATE)
+        val askedBefore = prefs.getBoolean(askedPrefKey, false)
+        val permanentlyDenied = askedBefore && missing.any { perm ->
+            perm != Manifest.permission.POST_NOTIFICATIONS && !shouldShowRequestPermissionRationale(perm)
+        }
+        if (permanentlyDenied) {
+            showStoragePermissionSettingsDialog()
+            return
+        }
+        prefs.edit().putBoolean(askedPrefKey, true).apply()
+        requestPermissions(missing.toTypedArray(), requestCode)
+    }
+
+    private fun showStoragePermissionSettingsDialog() {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle("Storage permission required")
+            .setMessage("Allow audio/storage access in App Settings to scan songs or export to Downloads.")
+            .setPositiveButton("Open Settings") { _, _ ->
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                            .setData(Uri.fromParts("package", packageName, null))
+                    )
+                } catch (_: Exception) {}
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     override fun onUserLeaveHint() {
@@ -787,6 +964,103 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun startUnifiedGoogleAction(action: PendingGoogleAction, payloadJson: String?) {
+        pendingGoogleAction = action
+        pendingDriveBackupPayload = payloadJson
+        GoogleDriveBackupManager.requestAuthorization(
+            activity = this,
+            onAuthorized = { accessToken ->
+                pendingGoogleAction = PendingGoogleAction.NONE
+                pendingDriveBackupPayload = null
+                executeAuthorizedGoogleAction(accessToken, action, payloadJson)
+            },
+            onNeedsResolution = { pendingIntent ->
+                try {
+                    googleAuthLauncher.launch(
+                        IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+                    )
+                } catch (e: Exception) {
+                    pendingGoogleAction = PendingGoogleAction.NONE
+                    pendingDriveBackupPayload = null
+                    notifyGoogleError("Could not open Google account prompt: ${e.message.orEmpty()}", action)
+                }
+            },
+            onError = { errMsg ->
+                pendingGoogleAction = PendingGoogleAction.NONE
+                pendingDriveBackupPayload = null
+                notifyGoogleError(errMsg, action)
+            }
+        )
+    }
+
+    private fun executeAuthorizedGoogleAction(
+        accessToken: String,
+        action: PendingGoogleAction,
+        payloadJson: String?
+    ) {
+        bgExecutor.submit {
+            try {
+                val cached = GoogleDriveBackupManager.getCachedAccount(this)
+                val snapshot = if (!cached.signedIn || cached.email.isBlank()) {
+                    GoogleDriveBackupManager.fetchUserInfoAndSyncStatus(this, accessToken)
+                } else {
+                    cached
+                }
+                val userJson = snapshot.toJson()
+                webView?.post {
+                    webView?.evaluateJavascript(
+                        "if(window.onFirebaseGoogleUser){window.onFirebaseGoogleUser($userJson);}",
+                        null
+                    )
+                }
+
+                when (action) {
+                    PendingGoogleAction.DRIVE_BACKUP -> {
+                        val res = GoogleDriveBackupManager.uploadSingleBackup(
+                            this,
+                            accessToken,
+                            payloadJson.orEmpty()
+                        )
+                        val refreshedUser = GoogleDriveBackupManager.getCachedAccount(this).toJson()
+                        webView?.post {
+                            webView?.evaluateJavascript(
+                                "if(window.onFirebaseGoogleUser){window.onFirebaseGoogleUser($refreshedUser,false);}" +
+                                    "if(window.onGoogleDriveBackupResult){window.onGoogleDriveBackupResult(${res.ok},${JSONObject.quote(res.message)},${JSONObject.quote(res.modifiedTime)},${res.sizeBytes});}",
+                                null
+                            )
+                        }
+                    }
+                    PendingGoogleAction.DRIVE_RESTORE -> {
+                        val res = GoogleDriveBackupManager.restoreSingleBackup(this, accessToken)
+                        webView?.post {
+                            webView?.evaluateJavascript(
+                                "if(window.onGoogleDriveRestoreResult){window.onGoogleDriveRestoreResult(${res.ok},${JSONObject.quote(res.payloadJson)},${JSONObject.quote(res.message)},${JSONObject.quote(res.modifiedTime)});}",
+                                null
+                            )
+                        }
+                    }
+                    else -> Unit
+                }
+            } catch (e: Exception) {
+                notifyGoogleError(e.message ?: "Google Drive sync failed.", action)
+            }
+        }
+    }
+
+    private fun notifyGoogleError(message: String, action: PendingGoogleAction) {
+        webView?.post {
+            val js = when (action) {
+                PendingGoogleAction.DRIVE_BACKUP ->
+                    "if(window.onGoogleDriveBackupResult){window.onGoogleDriveBackupResult(false,${JSONObject.quote(message)},'',0);}"
+                PendingGoogleAction.DRIVE_RESTORE ->
+                    "if(window.onGoogleDriveRestoreResult){window.onGoogleDriveRestoreResult(false,'',${JSONObject.quote(message)},'');}"
+                else ->
+                    "if(window.onFirebaseGoogleError){window.onFirebaseGoogleError(${JSONObject.quote(message)});}"
+            }
+            webView?.evaluateJavascript(js, null)
+        }
+    }
+
     private fun openCustomTabUrl(url: String) {
         try {
             val colors = CustomTabColorSchemeParams.Builder()
@@ -798,7 +1072,7 @@ class MainActivity : AppCompatActivity() {
                 .setShowTitle(true)
                 .setShareState(CustomTabsIntent.SHARE_STATE_ON)
                 .build()
-            val preferred = listOf("com.yandex.browser", "com.android.chrome", "com.brave.browser")
+            val preferred = listOf("com.android.chrome", "com.brave.browser", "org.mozilla.firefox")
             val pkg = CustomTabsClient.getPackageName(this, preferred, true)
             if (pkg != null) {
                 customTabs.intent.setPackage(pkg)
@@ -818,8 +1092,16 @@ class MainActivity : AppCompatActivity() {
         fun isAndroidApp(): Boolean = true
 
         @JavascriptInterface
+        fun onStudioFirstPaint() {
+            runOnUiThread {
+                dismissSplashOverlay()
+                scheduleDeferredWarmup()
+            }
+        }
+
+        @JavascriptInterface
         fun getSavedStudioTheme(): String =
-            getSharedPreferences(THEME_PREFS, MODE_PRIVATE).getString("studio_theme", "dark") ?: "dark"
+            getSharedPreferences(THEME_PREFS, MODE_PRIVATE).getString("studio_theme", "obsidian-fury-armaco") ?: "obsidian-fury-armaco"
 
         @JavascriptInterface
         fun setSavedStudioTheme(theme: String?) {
@@ -855,21 +1137,30 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isFinishing || !trustedPage(webView?.url)) return@runOnUiThread
                 val watchUrl = "https://www.youtube.com/watch?v=$id"
+                val spec = LiquidThemePalette.forContext(this@MainActivity)
+                val secFill = if (spec.isLightSystemBars) Color.parseColor("#FCE7F3") else Color.parseColor("#20232B")
+                val accentStroke = LiquidThemePalette.withAlpha(spec.accentColor, 115)
                 val card = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(14), dp(14), dp(14), dp(14))
-                    background = makeRoundedBg("#0B0F17", "#4D66E5DF", dp(18))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(18).toFloat()
+                        setColor(spec.surfaceStartColor)
+                        setStroke(dp(1), accentStroke)
+                    }
                 }
                 val titleRow = TextView(this@MainActivity).apply {
                     text = "Ad-Free Video Preview"
-                    setTextColor(Color.parseColor("#D4FFFA"))
+                    setTextColor(spec.titleColor)
                     textSize = 14.5f
                     setPadding(dp(4), 0, dp(4), dp(10))
                 }
+                var previewDialog: AlertDialog? = null
                 val preview = WebView(this@MainActivity).apply {
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     setBackgroundColor(Color.BLACK)
+                    WebViewRenderGuard.configureSafeLayer(this)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.mediaPlaybackRequiresUserGesture = false
@@ -886,12 +1177,22 @@ class MainActivity : AppCompatActivity() {
                             }
                             return super.shouldInterceptRequest(v, req)
                         }
+
+                        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                            try {
+                                (view.parent as? ViewGroup)?.removeView(view)
+                                view.destroy()
+                            } catch (_: Exception) {}
+                            previewDialog?.dismiss()
+                            return true
+                        }
                     }
                 }
 
                 val dialog = AlertDialog.Builder(this@MainActivity)
                     .setView(card)
                     .create()
+                previewDialog = dialog
                 dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
                 dialog.setOnDismissListener {
                     preview.stopLoading()
@@ -903,30 +1204,34 @@ class MainActivity : AppCompatActivity() {
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(0, dp(12), 0, 0)
                 }
-                fun pill(label: String, textHex: String, fillHex: String, strokeHex: String, onClick: () -> Unit): Button =
+                fun pill(label: String, textColor: Int, fillColor: Int, strokeColor: Int, onClick: () -> Unit): Button =
                     Button(this@MainActivity).apply {
                         text = label
                         isAllCaps = false
                         textSize = 11.5f
-                        setTextColor(Color.parseColor(textHex))
-                        background = makeRoundedBg(fillHex, strokeHex, dp(12))
+                        setTextColor(textColor)
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(12).toFloat()
+                            setColor(fillColor)
+                            setStroke(dp(1), strokeColor)
+                        }
                         setPadding(dp(10), 0, dp(10), 0)
                         layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) }
                         setOnClickListener { onClick() }
                     }
 
-                actionRow.addView(pill("▶ Audio", "#07090E", "#66E5DF", "#D4FFFA") {
+                actionRow.addView(pill("▶ Audio", spec.playIconTintColor, spec.accentColor, spec.secondaryAccentColor) {
                     dialog.dismiss()
                     streamYouTubeAudioAsync(id, "YouTube Stream", "YouTube", "")
                     Toast.makeText(this@MainActivity, "Starting ad-free background audio…", Toast.LENGTH_SHORT).show()
                 })
-                actionRow.addView(pill("⬇ MP3", "#EFFCF5", "#142438", "#4D66E5DF") {
+                actionRow.addView(pill("⬇ MP3", spec.titleColor, secFill, accentStroke) {
                     dialog.dismiss()
                     if (startNativeConversion(watchUrl, "yt-mp3", 320, 720, "")) {
                         Toast.makeText(this@MainActivity, "Downloading audio to ${DownloadFolderStore.getLabel(this@MainActivity)}", Toast.LENGTH_SHORT).show()
                     }
                 })
-                actionRow.addView(pill("Tab ↗", "#EFFCF5", "#142438", "#4D66E5DF") {
+                actionRow.addView(pill("Tab ↗", spec.titleColor, secFill, accentStroke) {
                     dialog.dismiss()
                     openCustomTabUrl(watchUrl)
                 })
@@ -935,8 +1240,12 @@ class MainActivity : AppCompatActivity() {
                     contentDescription = "Close preview"
                     isAllCaps = false
                     textSize = 13f
-                    setTextColor(Color.parseColor("#CBD5E1"))
-                    background = makeRoundedBg("#1E293B", "#3394A3B8", dp(12))
+                    setTextColor(spec.subtitleColor)
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(12).toFloat()
+                        setColor(secFill)
+                        setStroke(dp(1), LiquidThemePalette.withAlpha(spec.subtitleColor, 64))
+                    }
                     layoutParams = LinearLayout.LayoutParams(dp(44), dp(42))
                     setOnClickListener { dialog.dismiss() }
                 })
@@ -968,6 +1277,10 @@ class MainActivity : AppCompatActivity() {
             proxyUrl: String?
         ): Boolean {
             if (input.isNullOrBlank()) return false
+            if (!hasLegacyWritePermission()) {
+                runOnUiThread { requestLegacyWritePermissionForExport() }
+                return false
+            }
             if (ConversionService.isConversionRunning() || (outName != null && outName.length > 200)) return false
             val svc = Intent(this@MainActivity, ConversionService::class.java)
                 .setAction(ConversionService.ACTION_START)
@@ -1156,9 +1469,14 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isLowRamAudioDevice(): Boolean {
+            if (rendererRecoveredLowMem) return true
             val manager = getSystemService(ActivityManager::class.java)
             return manager != null && manager.isLowRamDevice
         }
+
+        @JavascriptInterface
+        fun isSoftwareRenderMode(): Boolean =
+            rendererRecoveredLowMem || WebViewRenderGuard.shouldUseLightweightCompositing(this@MainActivity)
 
         @JavascriptInterface
         fun openPlaybackFilePicker() {
@@ -1194,7 +1512,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun beginExport(name: String?, mime: String?, bytes: Long): String = sink.begin(name, mime, bytes)
+        fun beginExport(name: String?, mime: String?, bytes: Long): String {
+            if (!hasLegacyWritePermission()) {
+                runOnUiThread { requestLegacyWritePermissionForExport() }
+                return ""
+            }
+            return sink.begin(name, mime, bytes)
+        }
 
         @JavascriptInterface
         fun appendExport(id: String?, data: String?): Boolean = sink.append(id, data)
@@ -1319,24 +1643,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun hasDeviceAudioPermission(): Boolean {
-            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
-            } else {
-                true
-            }
-        }
+        fun hasDeviceAudioPermission(): Boolean = hasAudioReadPermission()
 
         @JavascriptInterface
         fun requestDeviceAudioPermission() {
-            runOnUiThread {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    requestPermissions(
-                        arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.POST_NOTIFICATIONS),
-                        REQUEST_AUDIO_PERM
-                    )
-                }
-            }
+            runOnUiThread { requestStoragePermissionsForScan() }
         }
 
         @JavascriptInterface
@@ -1426,23 +1737,42 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getFirebaseGoogleUser(): String = "{\"signedIn\":false}"
+        fun getFirebaseGoogleUser(): String =
+            GoogleDriveBackupManager.getCachedAccount(this@MainActivity).toJson()
 
         @JavascriptInterface
         fun signInWithGoogle() {
             runOnUiThread {
-                openCustomTabUrl("https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fm.youtube.com%2F")
+                startUnifiedGoogleAction(PendingGoogleAction.SIGN_IN, null)
             }
         }
 
         @JavascriptInterface
         fun signOutGoogle() {
+            GoogleDriveBackupManager.signOut(this@MainActivity)
             webView?.post {
                 webView?.evaluateJavascript(
                     "if(window.onFirebaseGoogleUser){window.onFirebaseGoogleUser({signedIn:false});}",
                     null
                 )
             }
+        }
+
+        @JavascriptInterface
+        fun backupToGoogleDrive(payloadJson: String?): Boolean {
+            if (payloadJson.isNullOrBlank()) return false
+            runOnUiThread {
+                startUnifiedGoogleAction(PendingGoogleAction.DRIVE_BACKUP, payloadJson)
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun restoreFromGoogleDrive(): Boolean {
+            runOnUiThread {
+                startUnifiedGoogleAction(PendingGoogleAction.DRIVE_RESTORE, null)
+            }
+            return true
         }
 
         @JavascriptInterface
@@ -1627,6 +1957,54 @@ class MainActivity : AppCompatActivity() {
                     .putExtra("db", db.coerceIn(0, 9))
             )
 
+        @JavascriptInterface
+        fun seekDeviceSongBy(deltaMs: Int): Boolean =
+            sendPlaybackCommand(
+                Intent(ArmacoPlaybackService.ACTION_SEEK_BY)
+                    .putExtra("delta_ms", deltaMs.coerceIn(-60_000, 60_000))
+            )
+
+        @JavascriptInterface
+        fun setDeviceRepeatMode(mode: String?): Boolean =
+            sendPlaybackCommand(
+                Intent(ArmacoPlaybackService.ACTION_REPEAT_MODE)
+                    .putExtra("mode", mode?.trim()?.lowercase().orEmpty())
+            )
+
+        @JavascriptInterface
+        fun openYouTubeVideoInApp(videoId: String?) {
+            val cleanId = MediaLink.extractVideoId(videoId)
+            runOnUiThread {
+                val intent = Intent(this@MainActivity, YouTubeActivity::class.java)
+                if (cleanId != null) {
+                    intent.putExtra(YouTubeActivity.EXTRA_INITIAL_URL, "https://m.youtube.com/watch?v=$cleanId")
+                }
+                startActivity(intent)
+            }
+        }
+
+        @JavascriptInterface
+        fun getUBlockLiteStatusJson(): String =
+            UBlockLiteEngine.statusJson(this@MainActivity, "youtube.com")
+
+        @JavascriptInterface
+        fun setUBlockLiteOption(key: String?, value: String?): String {
+            val k = key?.trim().orEmpty()
+            val boolVal = value.equals("true", ignoreCase = true) || value == "1"
+            UBlockLiteEngine.updateConfig(this@MainActivity) { cur ->
+                when (k) {
+                    "enabled" -> cur.copy(enabled = boolVal)
+                    "mode" -> cur.copy(mode = UBlockLiteEngine.FilterMode.fromId(value), enabled = true)
+                    "ublockYouTube" -> cur.copy(ublockYouTube = boolVal)
+                    "easyList" -> cur.copy(easyList = boolVal)
+                    "easyPrivacy" -> cur.copy(easyPrivacy = boolVal)
+                    "annoyances" -> cur.copy(annoyances = boolVal)
+                    else -> cur
+                }
+            }
+            return UBlockLiteEngine.statusJson(this@MainActivity, "youtube.com")
+        }
+
         /** Activates Background Play floating mini-player (PiP) on user tap. */
         @JavascriptInterface
         fun triggerBackgroundMiniPlayer(): Boolean {
@@ -1681,6 +2059,9 @@ class MainActivity : AppCompatActivity() {
         private const val REQUEST_CHOOSE_FOLDER = 105
         private const val REQUEST_PICK_CONVERSION_MEDIA = 4101
         private const val REQUEST_AUDIO_PERM = 4102
+        private const val REQUEST_EXPORT_PERM = 4103
+        private const val PREF_ASKED_READ_PERM = "asked_storage_read_perm"
+        private const val PREF_ASKED_WRITE_PERM = "asked_storage_write_perm"
         private const val THEME_PREFS = "tigerbeats_theme_prefs"
         private const val STUDIO_PAGE = "https://appassets.androidplatform.net/assets/index.html"
 

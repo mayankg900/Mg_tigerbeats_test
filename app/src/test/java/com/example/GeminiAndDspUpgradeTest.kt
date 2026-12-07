@@ -69,7 +69,7 @@ class GeminiAndDspUpgradeTest {
     @Test
     fun `ListeningEffects profiles deliver Dolby Atmos, boAt Bass, Viral Slowed+Reverb, and 8D Spatial hardware DSP`() {
         val slowed = ListeningEffects.Profile.SLOWED
-        assertEquals(0.83f, slowed.rate, 0.001f)
+        assertEquals(0.84f, slowed.rate, 0.001f)
         assertTrue(slowed.tapePitch)
         assertEquals(PresetReverb.PRESET_LARGEHALL, slowed.room)
         assertTrue(slowed.bassBoostStrength >= 700)
@@ -121,8 +121,12 @@ class GeminiAndDspUpgradeTest {
         assertTrue(CorsRangeWebViewInterceptor.isBlockedAdUrl("https://m.youtube.com/api/stats/qoe?event=streamingstats"))
         assertTrue(CorsRangeWebViewInterceptor.isBlockedAdUrl("https://play.google.com/log?format=json"))
         assertTrue(CorsRangeWebViewInterceptor.isBlockedAdUrl("https://m.youtube.com/api/stats/ads?v=123"))
+        assertTrue(CorsRangeWebViewInterceptor.isBlockedAdUrl("https://m.youtube.com/youtubei/v1/player/ad_break?prettyPrint=false"))
+        assertTrue(CorsRangeWebViewInterceptor.isBlockedAdUrl("https://m.youtube.com/pcs/activeview?xai=abc"))
+        assertTrue(CorsRangeWebViewInterceptor.isBlockedAdUrl("https://rr1---sn-4g5e6nsr.googlevideo.com/videoplayback?itag=140&oad=1&ctier=L"))
 
         assertFalse(CorsRangeWebViewInterceptor.isBlockedAdUrl("https://m.youtube.com/youtubei/v1/player?prettyPrint=false"))
         assertFalse(CorsRangeWebViewInterceptor.isBlockedAdUrl("https://rr1---sn-4g5e6nsr.googlevideo.com/videoplayback?itag=140"))
+        assertFalse(CorsRangeWebViewInterceptor.isBlockedAdUrl("https://jnn-pa.googleapis.com/\$rpc/google.internal.waa.v1.Waa/Create"))
     }
 }

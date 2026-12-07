@@ -6,6 +6,9 @@
     if (window.AndroidBridge && window.AndroidBridge.isLowRamAudioDevice && window.AndroidBridge.isLowRamAudioDevice()) {
       document.documentElement.classList.add('low-ram-guard');
     }
+    if (window.AndroidBridge && window.AndroidBridge.isSoftwareRenderMode && window.AndroidBridge.isSoftwareRenderMode()) {
+      document.documentElement.classList.add('gpu-blur-safe');
+    }
   } catch (_) {}
 
   // Restore Hyper Liquid FX ("Crazy Mode") preference (enabled by default unless low-RAM guard is active)
@@ -95,9 +98,10 @@
   // 3. Live AlgerMusicPlayer-style 2px progress rail synced to seek slider
   function wireMiniPlayerProgressRail() {
     const syncRail = () => {
+      if (document.hidden) return;
       const mini = document.getElementById('v7MiniPlayer');
       const slider = document.getElementById('v7SeekSlider');
-      if (!mini || !slider) return;
+      if (!mini || !slider || mini.classList.contains('hidden')) return;
       const max = Number(slider.max) || 1000;
       const val = Number(slider.value) || 0;
       const pct = Math.max(0, Math.min(100, (val / max) * 100));
@@ -108,7 +112,7 @@
       slider.addEventListener('input', syncRail);
       slider.addEventListener('change', syncRail);
     }
-    setInterval(syncRail, 500);
+    setInterval(syncRail, 650);
   }
 
   // 4. Just Player-style long-press (650ms) on Settings gear opens Stats HUD cleanly without firing click
@@ -150,18 +154,13 @@
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = label;
-    b.style.cssText = [
-      'padding:7px 11px', 'border-radius:10px', 'font:700 11px/1.2 "JetBrains Mono",monospace',
-      'background:rgba(20,36,56,0.92)', 'color:#d4fffa',
-      'border:1px solid rgba(102,229,223,0.38)', 'cursor:pointer', 'min-height:36px'
-    ].join(';');
+    b.className = 'v10-studio-btn';
     b.addEventListener('click', onClick);
     return b;
   }
 
   function styleStudioToggle(btn, active) {
-    btn.style.background = active ? 'rgba(102,229,223,0.94)' : 'rgba(20,36,56,0.92)';
-    btn.style.color = active ? '#07090E' : '#cbd5e1';
+    btn.classList.toggle('is-active', Boolean(active));
   }
 
   // 5. Permanent Seal Lightning Engine (with switchable options) + ReVanced + Background Mini-Player + Hyper FX
@@ -172,20 +171,16 @@
 
     const card = document.createElement('div');
     card.id = 'v10SealProCard';
-    card.style.cssText = [
-      'margin-top:10px', 'padding:12px', 'border-radius:14px',
-      'background:rgba(8,14,24,0.88)', 'border:1px solid rgba(102,229,223,0.38)',
-      'display:flex', 'flex-direction:column', 'gap:8px'
-    ].join(';');
+    card.className = 'v10-seal-card';
 
     const title = document.createElement('div');
-    title.style.cssText = 'font:700 11px/1.3 "JetBrains Mono",monospace;color:#66E5DF;letter-spacing:0.06em;';
+    title.className = 'v10-seal-title';
     title.textContent = '⚡ SEAL LIGHTNING (PERMANENT) · FFmpeg + PO TOKEN · DOLBY/REVANCED';
     card.appendChild(title);
 
     const statusLine = document.createElement('div');
     statusLine.id = 'v10SealStatusLine';
-    statusLine.style.cssText = 'font:11px/1.4 "JetBrains Mono",monospace;color:#cbd5e1;';
+    statusLine.className = 'v10-seal-status';
     card.appendChild(statusLine);
 
     const row1 = document.createElement('div');
@@ -211,7 +206,10 @@
       }
     };
 
-    const refreshStatus = () => {
+    const refreshStatus = (force) => {
+      if (!force && document.hidden) return;
+      const ytSec = document.getElementById('v7ScreenYoutube');
+      if (!force && ytSec && ytSec.classList.contains('hidden')) return;
       try {
         const pot = JSON.parse((bridge.getPoTokenStatus && bridge.getPoTokenStatus()) || '{}');
         const seal = JSON.parse((bridge.getSealEngineStatus && bridge.getSealEngineStatus()) || '{}');
@@ -321,9 +319,9 @@
     row2.appendChild(btnWidget);
 
     host.appendChild(card);
-    window.onPoTokenUpdated = () => refreshStatus();
-    refreshStatus();
-    setInterval(refreshStatus, 6000);
+    window.onPoTokenUpdated = () => refreshStatus(true);
+    refreshStatus(true);
+    setInterval(() => refreshStatus(false), 6000);
   }
 
   // 6. Gemini AI Music Generation Trial Studio (Firebase AI Logic -> Multi-Track Web Audio Synth + Deck WAV Loader)
@@ -518,14 +516,11 @@
     const headerRow = document.createElement('div');
     headerRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;';
     const heading = document.createElement('div');
-    heading.style.cssText = 'font:800 12px/1.3 "JetBrains Mono",monospace;color:#E9D5FF;letter-spacing:0.06em;';
+    heading.className = 'v10-gemini-heading';
     heading.textContent = '✨ GEMINI AI MUSIC STUDIO (FREE TRIAL)';
     const trialBadge = document.createElement('span');
     trialBadge.id = 'v10GeminiTrialBadge';
-    trialBadge.style.cssText = [
-      'font:700 10.5px/1 "JetBrains Mono",monospace', 'padding:4px 9px', 'border-radius:999px',
-      'background:rgba(168,85,247,0.22)', 'border:1px solid rgba(192,132,252,0.52)', 'color:#F3E8FF'
-    ].join(';');
+    trialBadge.className = 'v10-gemini-badge';
     trialBadge.textContent = '5 / 5 Free Trials';
     headerRow.appendChild(heading);
     headerRow.appendChild(trialBadge);
@@ -560,19 +555,14 @@
     promptInput.id = 'v10GeminiPromptInput';
     promptInput.placeholder = 'Describe your hit track (mood, bass, reverb, instruments)…';
     promptInput.value = presets[0].prompt;
-    promptInput.style.cssText = [
-      'width:100%', 'padding:10px 12px', 'border-radius:11px', 'font:12px/1.35 system-ui,sans-serif',
-      'background:rgba(7,11,20,0.88)', 'color:#EFFCF5', 'border:1px solid rgba(102,229,223,0.34)', 'outline:none'
-    ].join(';');
+    promptInput.className = 'v10-gemini-input';
     card.appendChild(promptInput);
 
     const actionRow = document.createElement('div');
     actionRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;';
 
     const btnGenerate = makeStudioBtn('✨ Generate Track with Gemini', () => triggerGeneration());
-    btnGenerate.style.background = 'linear-gradient(135deg,#66E5DF,#A855F7)';
-    btnGenerate.style.color = '#07090E';
-    btnGenerate.style.border = 'none';
+    btnGenerate.classList.add('v10-gemini-cta');
 
     const btnBgPlay = makeStudioBtn('🎧 Background Mini', () => {
       if (bridge && bridge.triggerBackgroundMiniPlayer) {
@@ -600,23 +590,20 @@
 
     const statusText = document.createElement('div');
     statusText.id = 'v10GeminiStatusText';
-    statusText.style.cssText = 'font:11.5px/1.4 "JetBrains Mono",monospace;color:#cbd5e1;';
+    statusText.className = 'v10-gemini-status';
     statusText.textContent = 'Compose a real multi-track instrumental with Gemini AI, play live, or load onto the Turntable Deck.';
     card.appendChild(statusText);
 
     // Live Sequencer Preview & Controls (shown once Gemini returns a real composition)
     const deckBox = document.createElement('div');
-    deckBox.style.cssText = [
-      'display:none', 'flex-direction:column', 'gap:8px', 'padding:10px', 'border-radius:12px',
-      'background:rgba(6,10,18,0.82)', 'border:1px solid rgba(102,229,223,0.30)'
-    ].join(';');
+    deckBox.className = 'v10-gemini-deck';
 
     const trackMeta = document.createElement('div');
-    trackMeta.style.cssText = 'font:700 12px/1.35 "JetBrains Mono",monospace;color:#66E5DF;';
+    trackMeta.className = 'v10-gemini-meta';
     deckBox.appendChild(trackMeta);
 
     const prodNote = document.createElement('div');
-    prodNote.style.cssText = 'font:11px/1.4 system-ui,sans-serif;color:#94a3b8;';
+    prodNote.className = 'v10-gemini-note';
     deckBox.appendChild(prodNote);
 
     const stepsBar = document.createElement('div');
@@ -787,7 +774,8 @@
       stopSynth();
       btnGenerate.disabled = true;
       btnGenerate.textContent = '✨ Composing with Gemini…';
-      statusText.style.color = '#66E5DF';
+      const activePal = typeof window.getArmacoThemePalette === 'function' ? window.getArmacoThemePalette() : null;
+      statusText.style.color = activePal ? activePal.secondary : '#FF536D';
       statusText.textContent = 'Gemini is composing chords, melody, 808 bass & drums…';
 
       const cbId = 'gem_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
@@ -833,12 +821,481 @@
     playerHost.appendChild(card);
   }
 
+  // ---------------------------------------------------------------------------
+  // 7. PLAYER LISTENING ENHANCEMENTS (-10s/+10s, Skip Silence, Boost, Live Synced Lyrics)
+  // ---------------------------------------------------------------------------
+  function parseTimeToSec(str) {
+    const parts = String(str || '').trim().split(':').map(Number);
+    if (parts.some((n) => !Number.isFinite(n))) return 0;
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    return 0;
+  }
+
+  function parseLrcText(lrc) {
+    const lines = [];
+    const rx = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)/;
+    String(lrc || '').split(/\r?\n/).forEach((raw) => {
+      const m = raw.match(rx);
+      if (!m) return;
+      const min = Number(m[1]) || 0;
+      const sec = Number(m[2]) || 0;
+      const frac = m[3] ? Number(m[3].padEnd(3, '0')) / 1000 : 0;
+      const text = (m[4] || '').trim();
+      if (text) lines.push({ time: min * 60 + sec + frac, text });
+    });
+    return lines.sort((a, b) => a.time - b.time);
+  }
+
+  function mountPlayerListeningEnhancements() {
+    if (document.getElementById('v12ListeningStrip')) return;
+    const utilDock = document.getElementById('v11UtilityDock');
+    if (!utilDock || !utilDock.parentNode) return;
+
+    let skipSilenceOn = false;
+    let loudnessDb = 0;
+    let lyricsOpen = false;
+    let loadedLyricsTrack = '';
+    let syncedLines = [];
+    let activeLineIndex = -1;
+    let lyricsTicker = null;
+
+    // Sync initial native values if AndroidBridge is present
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.getReVancedSettingsJson === 'function') {
+        const rv = JSON.parse(window.AndroidBridge.getReVancedSettingsJson() || '{}');
+        skipSilenceOn = !!rv.skipSilenceEnabled;
+        loudnessDb = Number(rv.loudnessBoostDb) || 0;
+      }
+    } catch (_) {}
+
+    const strip = document.createElement('div');
+    strip.id = 'v12ListeningStrip';
+    strip.className = 'v12-listening-strip relative z-10 w-full max-w-xl flex flex-wrap items-center justify-center gap-1.5';
+
+    const makePill = (id, html, title) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.id = id;
+      b.className = 'daw-btn v11-util-pill v12-listen-pill py-1.5 px-2.5 text-[10.5px] rounded-full font-semibold';
+      b.innerHTML = html;
+      b.title = title;
+      return b;
+    };
+
+    const btnRew10 = makePill('btnV12Rew10', '⏪ -10s', 'Rewind 10 seconds');
+    const btnFwd10 = makePill('btnV12Fwd10', '+10s ⏩', 'Forward 10 seconds');
+    const btnSkipSil = makePill('btnV12SkipSilence', '⚡ Silence: ' + (skipSilenceOn ? 'ON' : 'Off'), 'Skip silent gaps automatically');
+    const btnBoost = makePill('btnV12LoudnessBoost', '🔊 Boost: ' + (loudnessDb > 0 ? `+${loudnessDb}dB` : '0dB'), 'Hardware Loudness Enhancer (+0/+3/+6/+9 dB)');
+    const btnLyrics = makePill('btnV12LyricsToggle', '🎙 Lyrics', 'Show Live Synced Lyrics');
+
+    btnSkipSil.classList.toggle('is-active-pill', skipSilenceOn);
+    btnBoost.classList.toggle('is-active-pill', loudnessDb > 0);
+
+    function seekRelativeSec(deltaSec) {
+      const s = window.S;
+      if (s && s.nativeDevicePlayback && window.AndroidBridge && typeof window.AndroidBridge.seekDeviceSongBy === 'function') {
+        window.AndroidBridge.seekDeviceSongBy(Math.round(deltaSec * 1000));
+        if (typeof window.toast === 'function') window.toast(deltaSec < 0 ? '⏪ Rewound 10s' : '⏩ Forwarded 10s');
+        return;
+      }
+      if (typeof window.seek === 'function') {
+        const curEl = document.getElementById('v7TimeCur');
+        const durEl = document.getElementById('v7TimeDur');
+        const cur = parseTimeToSec(curEl ? curEl.textContent : '0:00');
+        const dur = parseTimeToSec(durEl ? durEl.textContent : '0:00');
+        const target = Math.max(0, Math.min(dur > 0 ? dur : cur + Math.abs(deltaSec), cur + deltaSec));
+        window.seek(target);
+        if (typeof window.toast === 'function') window.toast(deltaSec < 0 ? '⏪ Rewound 10s' : '⏩ Forwarded 10s');
+      }
+    }
+
+    btnRew10.addEventListener('click', () => seekRelativeSec(-10));
+    btnFwd10.addEventListener('click', () => seekRelativeSec(10));
+
+    btnSkipSil.addEventListener('click', () => {
+      skipSilenceOn = !skipSilenceOn;
+      btnSkipSil.textContent = '⚡ Silence: ' + (skipSilenceOn ? 'ON' : 'Off');
+      btnSkipSil.classList.toggle('is-active-pill', skipSilenceOn);
+      if (window.AndroidBridge && typeof window.AndroidBridge.setSkipSilence === 'function') {
+        try { window.AndroidBridge.setSkipSilence(skipSilenceOn); } catch (_) {}
+      }
+      if (typeof window.toast === 'function') window.toast(skipSilenceOn ? '⚡ Skip Silence ON' : 'Skip Silence OFF');
+    });
+
+    btnBoost.addEventListener('click', () => {
+      const steps = [0, 3, 6, 9];
+      loudnessDb = steps[(steps.indexOf(loudnessDb) + 1) % steps.length];
+      btnBoost.textContent = '🔊 Boost: ' + (loudnessDb > 0 ? `+${loudnessDb}dB` : '0dB');
+      btnBoost.classList.toggle('is-active-pill', loudnessDb > 0);
+      if (window.AndroidBridge && typeof window.AndroidBridge.setLoudnessBoostDb === 'function') {
+        try { window.AndroidBridge.setLoudnessBoostDb(loudnessDb); } catch (_) {}
+      }
+      if (typeof window.toast === 'function') {
+        window.toast(loudnessDb > 0 ? `🔊 Hardware Loudness Boost +${loudnessDb} dB` : '🔊 Loudness Boost: Flat (0 dB)');
+      }
+    });
+
+    strip.append(btnRew10, btnFwd10, btnSkipSil, btnBoost, btnLyrics);
+
+    // Synced Live Lyrics Drawer (Theme-Matched Frosted Card)
+    const lyricsDrawer = document.createElement('div');
+    lyricsDrawer.id = 'v12LyricsDrawer';
+    lyricsDrawer.className = 'v12-lyrics-drawer hidden relative z-10 w-full max-w-xl rounded-2xl p-3.5';
+    lyricsDrawer.innerHTML = `
+      <div class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-700/40">
+        <div class="min-w-0">
+          <div class="text-[11px] font-extrabold tracking-wider uppercase v12-lyrics-heading">🎙 Live Synced Lyrics</div>
+          <div id="v12LyricsTrackMeta" class="text-[10px] mono opacity-75 truncate">Tap any synced line to jump there</div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" id="btnV12LyricsRefresh" class="daw-btn v11-util-pill py-1 px-2 text-[10px] rounded-full">↻ Refresh</button>
+          <button type="button" id="btnV12LyricsClose" class="daw-btn v11-util-pill py-1 px-2 text-[10px] rounded-full">✕</button>
+        </div>
+      </div>
+      <div id="v12LyricsBody" class="v12-lyrics-body max-h-56 overflow-y-auto pr-1 text-center space-y-1.5"></div>
+    `;
+
+    utilDock.parentNode.insertBefore(strip, utilDock.nextSibling);
+    strip.parentNode.insertBefore(lyricsDrawer, strip.nextSibling);
+
+    const lyricsBody = lyricsDrawer.querySelector('#v12LyricsBody');
+    const lyricsMeta = lyricsDrawer.querySelector('#v12LyricsTrackMeta');
+
+    function cleanTrackQuery(rawTitle) {
+      return String(rawTitle || '')
+        .replace(/\(official.*?\)|\[official.*?\]|\(lyrics.*?\)|\[lyrics.*?\]|\(audio.*?\)|\(music video.*?\)|\|.*$/gi, '')
+        .replace(/Armaco MG Audio\s*[—-]\s*No Track Loaded/i, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    async function fetchLiveLyrics(forceReload) {
+      const titleEl = document.getElementById('v7PlayerTitle');
+      const rawTitle = (titleEl ? titleEl.textContent : '').trim();
+      const cleaned = cleanTrackQuery(rawTitle);
+      if (!cleaned) {
+        lyricsMeta.textContent = 'Play any song to load live synced lyrics';
+        lyricsBody.innerHTML = '<p class="text-xs opacity-70 py-6">Load a song or stream from YouTube Hub first.</p>';
+        return;
+      }
+      if (!forceReload && cleaned === loadedLyricsTrack && lyricsBody.children.length > 0) return;
+      loadedLyricsTrack = cleaned;
+      syncedLines = [];
+      activeLineIndex = -1;
+      lyricsMeta.textContent = 'Searching lyrics for "' + cleaned + '"…';
+      lyricsBody.innerHTML = '<p class="text-xs mono opacity-75 py-5">⏳ Fetching synced lyrics from LRCLIB…</p>';
+
+      const apiUrl = 'https://lrclib.net/api/search?q=' + encodeURIComponent(cleaned);
+      const isAndroid = !!(window.AndroidBridge && typeof window.AndroidBridge.isAndroidApp === 'function');
+      const fetchUrl = isAndroid ? ('/__cors_proxy__?url=' + encodeURIComponent(apiUrl)) : apiUrl;
+
+      try {
+        const res = await fetch(fetchUrl, { signal: AbortSignal.timeout(7000) });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const list = await res.json();
+        if (!Array.isArray(list) || list.length === 0) {
+          lyricsMeta.textContent = cleaned;
+          lyricsBody.innerHTML = '<p class="text-xs opacity-70 py-5">No synced lyrics found for this track yet.</p>';
+          return;
+        }
+        const best = list.find((x) => x && x.syncedLyrics) || list.find((x) => x && x.plainLyrics) || list[0];
+        lyricsMeta.textContent = `${best.trackName || cleaned}${best.artistName ? ' · ' + best.artistName : ''}${best.syncedLyrics ? ' · Synced (tap line to seek)' : ' · Plain Lyrics'}`;
+        lyricsBody.innerHTML = '';
+
+        if (best.syncedLyrics) {
+          syncedLines = parseLrcText(best.syncedLyrics);
+          syncedLines.forEach((line, idx) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'v12-lyric-line block w-full text-center px-2.5 py-1.5 rounded-xl text-xs transition-all';
+            btn.dataset.lyricIdx = String(idx);
+            btn.textContent = line.text;
+            btn.addEventListener('click', () => {
+              if (typeof window.seek === 'function') window.seek(line.time);
+              else if (window.AndroidBridge && typeof window.AndroidBridge.seekDeviceSong === 'function') {
+                window.AndroidBridge.seekDeviceSong(Math.round(line.time * 1000));
+              }
+            });
+            lyricsBody.appendChild(btn);
+          });
+        } else if (best.plainLyrics) {
+          String(best.plainLyrics).split(/\r?\n/).forEach((txt) => {
+            const p = document.createElement('p');
+            p.className = 'text-xs opacity-85 py-0.5';
+            p.textContent = txt.trim() || '♪';
+            lyricsBody.appendChild(p);
+          });
+        } else {
+          lyricsBody.innerHTML = '<p class="text-xs opacity-70 py-5">Instrumental track or lyrics unavailable.</p>';
+        }
+      } catch (_) {
+        lyricsMeta.textContent = cleaned;
+        lyricsBody.innerHTML = '<p class="text-xs opacity-70 py-5">Could not reach LRCLIB right now. Tap Refresh to retry.</p>';
+      }
+    }
+
+    function syncActiveLyricLine() {
+      if (!lyricsOpen || !syncedLines.length) return;
+      const curEl = document.getElementById('v7TimeCur');
+      const curSec = parseTimeToSec(curEl ? curEl.textContent : '0:00');
+      let found = -1;
+      for (let i = 0; i < syncedLines.length; i++) {
+        if (curSec + 0.25 >= syncedLines[i].time) found = i;
+        else break;
+      }
+      if (found === activeLineIndex) return;
+      activeLineIndex = found;
+      const nodes = lyricsBody.querySelectorAll('.v12-lyric-line');
+      nodes.forEach((el, idx) => {
+        const isCur = idx === found;
+        el.classList.toggle('is-current-lyric', isCur);
+        if (isCur) {
+          try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+        }
+      });
+    }
+
+    function setLyricsVisible(open) {
+      lyricsOpen = open;
+      btnLyrics.classList.toggle('is-active-pill', open);
+      lyricsDrawer.classList.toggle('hidden', !open);
+      if (open) {
+        fetchLiveLyrics(false);
+        if (!lyricsTicker) lyricsTicker = setInterval(() => {
+          const t = cleanTrackQuery(document.getElementById('v7PlayerTitle')?.textContent || '');
+          if (t && t !== loadedLyricsTrack) fetchLiveLyrics(false);
+          syncActiveLyricLine();
+        }, 450);
+      } else if (lyricsTicker) {
+        clearInterval(lyricsTicker);
+        lyricsTicker = null;
+      }
+    }
+
+    btnLyrics.addEventListener('click', () => setLyricsVisible(!lyricsOpen));
+    lyricsDrawer.querySelector('#btnV12LyricsClose')?.addEventListener('click', () => setLyricsVisible(false));
+    lyricsDrawer.querySelector('#btnV12LyricsRefresh')?.addEventListener('click', () => fetchLiveLyrics(true));
+  }
+
+  // ---------------------------------------------------------------------------
+  // 8. YOUTUBE HUB ENHANCEMENTS (Inbuilt uBlock Origin Lite Shield + Discovery Chips + Recent Searches)
+  // ---------------------------------------------------------------------------
+  function mountYouTubeHubEnhancements() {
+    if (document.getElementById('v12YtHubExtras')) return;
+    const statusBanner = document.getElementById('v7YtStatusBanner');
+    if (!statusBanner || !statusBanner.parentNode) return;
+
+    const RECENT_KEY = 'armaco_v12_yt_recent_searches';
+    const MOOD_CHIPS = [
+      { label: '🔥 Trending', query: 'Trending Music Hits 2025' },
+      { label: '🌙 Slowed + Reverb', query: 'Slowed and Reverb Best Songs' },
+      { label: '🎧 Lo-Fi Beats', query: 'Lofi Hip Hop Chill Beats' },
+      { label: '🔊 Phonk Bass', query: 'Brazilian Phonk Bass Boosted' },
+      { label: '🎵 Hindi Hits', query: 'Latest Bollywood Romantic Hits' },
+      { label: '🌌 Synthwave', query: 'Night Drive Synthwave Retrowave' },
+      { label: '🎸 Acoustic', query: 'Acoustic Chill Unplugged Songs' },
+      { label: '⚡ Gaming EDM', query: 'NCS Electronic Bass Gaming Music' }
+    ];
+
+    const wrap = document.createElement('div');
+    wrap.id = 'v12YtHubExtras';
+    wrap.className = 'v12-yt-hub-extras flex flex-col gap-2.5';
+
+    // A) Inbuilt uBlock Origin Lite Shield Control Strip (Zero Yandex Required)
+    const ubolBar = document.createElement('div');
+    ubolBar.id = 'v12UbolBar';
+    ubolBar.className = 'v12-ubol-bar rounded-xl px-3 py-2.5 flex flex-wrap items-center justify-between gap-2';
+    ubolBar.innerHTML = `
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="v12-ubol-shield-dot" aria-hidden="true">🛡</span>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-[11px] font-extrabold tracking-wide v12-ubol-title">uBlock Origin Lite · Inbuilt</span>
+            <span id="v12UbolBadge" class="v12-ubol-badge mono text-[9.5px] font-bold px-2 py-0.5 rounded-full">OPTIMAL</span>
+          </div>
+          <div id="v12UbolStats" class="text-[10px] mono opacity-75 truncate">Built-in ad &amp; tracker shield · No Yandex browser needed</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <button type="button" data-ubol-mode="basic" class="v12-ubol-mode-btn text-[10px] font-bold px-2 py-1 rounded-lg">Basic</button>
+        <button type="button" data-ubol-mode="optimal" class="v12-ubol-mode-btn text-[10px] font-bold px-2 py-1 rounded-lg">Optimal</button>
+        <button type="button" data-ubol-mode="complete" class="v12-ubol-mode-btn text-[10px] font-bold px-2 py-1 rounded-lg">Complete</button>
+        <button type="button" id="btnV12OpenYtApp" class="daw-btn daw-btn-blue py-1 px-2.5 text-[10.5px] font-bold rounded-lg">▶ Ad-Free YT</button>
+      </div>
+    `;
+
+    // B) Instant Discovery Mood/Genre Chips Row
+    const moodRow = document.createElement('div');
+    moodRow.id = 'v12YtMoodRow';
+    moodRow.className = 'v12-yt-chip-scroll flex items-center gap-1.5 overflow-x-auto pb-1';
+    MOOD_CHIPS.forEach((chip) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'v12-mood-chip shrink-0 px-3 py-1.5 rounded-full text-[11px] font-semibold transition-all';
+      btn.textContent = chip.label;
+      btn.dataset.moodQuery = chip.query;
+      btn.addEventListener('click', () => {
+        moodRow.querySelectorAll('.v12-mood-chip').forEach((c) => c.classList.remove('is-active-chip'));
+        btn.classList.add('is-active-chip');
+        triggerHubSearch(chip.query);
+      });
+      moodRow.appendChild(btn);
+    });
+
+    // C) Recent Searches Chips Row (persisted in localStorage)
+    const recentRow = document.createElement('div');
+    recentRow.id = 'v12YtRecentRow';
+    recentRow.className = 'hidden flex items-center gap-1.5 flex-wrap';
+
+    wrap.append(ubolBar, moodRow, recentRow);
+    statusBanner.parentNode.insertBefore(wrap, statusBanner);
+
+    function refreshUbolUi(statusObj) {
+      let st = statusObj;
+      if (!st && window.AndroidBridge && typeof window.AndroidBridge.getUBlockLiteStatusJson === 'function') {
+        try { st = JSON.parse(window.AndroidBridge.getUBlockLiteStatusJson() || '{}'); } catch (_) {}
+      }
+      if (!st || typeof st !== 'object') return;
+      const mode = String(st.mode || 'optimal').toLowerCase();
+      const enabled = st.enabled !== false;
+      const badge = ubolBar.querySelector('#v12UbolBadge');
+      const stats = ubolBar.querySelector('#v12UbolStats');
+      if (badge) badge.textContent = enabled ? String(st.modeLabel || mode).toUpperCase() : 'PAUSED';
+      if (stats) {
+        const sess = Number(st.sessionBlocked) || 0;
+        const life = Number(st.lifetimeBlocked) || 0;
+        const rules = Number(st.activeRuleCount) || 0;
+        stats.textContent = `${rules} rules active · ${sess} blocked now · ${life} total · No external browser needed`;
+      }
+      ubolBar.querySelectorAll('[data-ubol-mode]').forEach((b) => {
+        b.classList.toggle('is-active-mode', enabled && b.dataset.ubolMode === mode);
+      });
+    }
+
+    ubolBar.querySelectorAll('[data-ubol-mode]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const mode = b.dataset.ubolMode;
+        if (window.AndroidBridge && typeof window.AndroidBridge.setUBlockLiteOption === 'function') {
+          try {
+            const next = JSON.parse(window.AndroidBridge.setUBlockLiteOption('mode', mode) || '{}');
+            refreshUbolUi(next);
+            if (typeof window.toast === 'function') window.toast(`🛡 uBlock Origin Lite: ${next.modeLabel || mode} Mode`);
+            return;
+          } catch (_) {}
+        }
+        refreshUbolUi({ enabled: true, mode, modeLabel: mode });
+      });
+    });
+
+    ubolBar.querySelector('#btnV12OpenYtApp')?.addEventListener('click', () => {
+      if (window.AndroidBridge && typeof window.AndroidBridge.openYouTubeVideoInApp === 'function') {
+        window.AndroidBridge.openYouTubeVideoInApp('');
+      } else if (window.AndroidBridge && typeof window.AndroidBridge.openYouTubeBrowser === 'function') {
+        window.AndroidBridge.openYouTubeBrowser();
+      }
+    });
+
+    function loadRecentSearches() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+        return Array.isArray(raw) ? raw.filter((x) => typeof x === 'string' && x.trim()).slice(0, 6) : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function renderRecentSearches() {
+      const items = loadRecentSearches();
+      recentRow.innerHTML = '';
+      if (!items.length) {
+        recentRow.classList.add('hidden');
+        return;
+      }
+      recentRow.classList.remove('hidden');
+      const lbl = document.createElement('span');
+      lbl.className = 'text-[10px] mono opacity-65 mr-0.5';
+      lbl.textContent = 'Recent:';
+      recentRow.appendChild(lbl);
+      items.forEach((q) => {
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = 'v12-recent-chip px-2.5 py-0.5 rounded-full text-[10px] mono';
+        pill.textContent = '◷ ' + q;
+        pill.addEventListener('click', () => triggerHubSearch(q));
+        recentRow.appendChild(pill);
+      });
+      const clr = document.createElement('button');
+      clr.type = 'button';
+      clr.className = 'v12-recent-chip px-2 py-0.5 rounded-full text-[10px] opacity-70';
+      clr.textContent = '✕ Clear';
+      clr.addEventListener('click', () => {
+        try { localStorage.removeItem(RECENT_KEY); } catch (_) {}
+        renderRecentSearches();
+      });
+      recentRow.appendChild(clr);
+    }
+
+    function triggerHubSearch(query) {
+      const input = document.getElementById('v7YtInput');
+      if (input) input.value = query;
+      if (typeof window.runV7YoutubeSearchOrExtract === 'function') {
+        window.runV7YoutubeSearchOrExtract();
+      }
+    }
+
+    window.__v12RecordYtSearch = (query) => {
+      const clean = String(query || '').trim();
+      if (!clean || clean.length < 2) return;
+      const list = loadRecentSearches().filter((x) => x.toLowerCase() !== clean.toLowerCase());
+      list.unshift(clean);
+      try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 6))); } catch (_) {}
+      renderRecentSearches();
+    };
+
+    window.__v12ShowYtSkeletons = () => {
+      const grid = document.getElementById('v7YtResultsGrid');
+      if (!grid) return;
+      grid.innerHTML = '';
+      for (let i = 0; i < 4; i++) {
+        const sk = document.createElement('div');
+        sk.className = 'v12-yt-skeleton rounded-xl p-3 flex items-center gap-3';
+        sk.innerHTML = '<div class="v12-skel-thumb w-28 h-16 rounded-xl shrink-0"></div><div class="flex-1 space-y-2"><div class="v12-skel-line h-3 w-4/5 rounded"></div><div class="v12-skel-line h-2.5 w-3/5 rounded"></div></div>';
+        grid.appendChild(sk);
+      }
+    };
+
+    // Auto-hydrate live YouTube Discovery results once when user first visits YouTube Hub
+    let autoHydrated = false;
+    const ytTabBtn = document.querySelector('[data-v7-tab="youtube"]');
+    if (ytTabBtn) {
+      ytTabBtn.addEventListener('click', () => {
+        refreshUbolUi();
+        if (autoHydrated) return;
+        autoHydrated = true;
+        const input = document.getElementById('v7YtInput');
+        if (input && !input.value.trim()) {
+          const recents = loadRecentSearches();
+          const initialQ = recents[0] || 'Trending Music Hits 2025';
+          const firstChip = moodRow.querySelector('.v12-mood-chip');
+          if (!recents[0] && firstChip) firstChip.classList.add('is-active-chip');
+          setTimeout(() => triggerHubSearch(initialQ), 180);
+        }
+      });
+    }
+
+    refreshUbolUi();
+    renderRecentSearches();
+  }
+
   const boot = () => {
     initSakuroStatsHud();
     wireMiniPlayerProgressRail();
     wireShortcuts();
     mountSealAndReVancedCard();
     mountGeminiMusicStudioCard();
+    mountPlayerListeningEnhancements();
+    mountYouTubeHubEnhancements();
   };
 
   if (document.readyState === 'loading') {

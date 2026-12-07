@@ -1,20 +1,40 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Keep runtime annotations, generic signatures, and inner-class metadata required by WebView/JNI/reflection
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
+# Preserve line numbers for symbolicated release crash reports while scrubbing source filenames
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
+# WebView @JavascriptInterface bridges (R8 full mode):
+# Keep every class declaring any @JavascriptInterface method (named, private inner, or anonymous)
+# along with all annotated bridge methods and their exact JS-facing signatures.
+-keepclasseswithmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Explicit anchors for the 3 verified bridge hosts (76 + 4 + 1 = 81 methods):
+#   1. com.example.MainActivity$AndroidDawBridge (76 methods, "AndroidBridge")
+#   2. com.example.YouTubeActivity$ReadOnlySnifferBridge (4 methods, "TbStreamSniffer")
+#   3. com.example.PoTokenManager anonymous bridge (1 method, "TbPotMint")
+-keep class com.example.MainActivity$AndroidDawBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class com.example.YouTubeActivity$ReadOnlySnifferBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class com.example.PoTokenManager$* {
+    @android.webkit.JavascriptInterface <methods>;
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Bundled yt-dlp & FFmpeg Android wrappers (Jackson JSON mappers + native binary extraction)
+-keep class com.yausername.youtubedl_android.mapper.** { *; }
+-keep class com.yausername.youtubedl_android.** {
+    public <methods>;
+}
+-keep class com.yausername.ffmpeg.** {
+    public <methods>;
+}
+

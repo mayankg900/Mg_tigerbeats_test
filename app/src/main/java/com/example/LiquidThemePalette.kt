@@ -50,16 +50,17 @@ object LiquidThemePalette {
 
     fun currentThemeId(context: Context): String {
         val raw = context.getSharedPreferences(THEME_PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_STUDIO_THEME, "dark")
+            .getString(KEY_STUDIO_THEME, "obsidian-fury-armaco")
         return normalizeThemeId(raw)
     }
 
     fun normalizeThemeId(raw: String?): String = when (raw?.trim()?.lowercase()) {
+        "dark" -> "dark"
         "light" -> "light"
         "gold", "diwali" -> "gold"
         "violet" -> "violet"
         "obsidian-fury-armaco", "fury" -> "obsidian-fury-armaco"
-        else -> "dark"
+        else -> "obsidian-fury-armaco"
     }
 
     fun forContext(context: Context): Spec = forTheme(currentThemeId(context))
@@ -67,16 +68,16 @@ object LiquidThemePalette {
     fun forTheme(themeId: String?): Spec = when (normalizeThemeId(themeId)) {
         "light" -> Spec(
             id = "light",
-            displayLabel = "Liquid Pearl",
+            displayLabel = "Creamy Pink",
             windowBgColor = Color.parseColor("#FAF0EE"),
-            surfaceStartColor = Color.parseColor("#FFF8F6"),
-            surfaceEndColor = Color.parseColor("#E9F2F5"),
-            accentColor = Color.parseColor("#0D9488"),
-            secondaryAccentColor = Color.parseColor("#38BDF8"),
-            titleColor = Color.parseColor("#0F172A"),
-            subtitleColor = Color.parseColor("#475569"),
-            badgeTextColor = Color.parseColor("#0F766E"),
-            iconTintColor = Color.parseColor("#1E293B"),
+            surfaceStartColor = Color.parseColor("#FFF6F8"),
+            surfaceEndColor = Color.parseColor("#F7DFE9"),
+            accentColor = Color.parseColor("#E11D74"),
+            secondaryAccentColor = Color.parseColor("#FB7185"),
+            titleColor = Color.parseColor("#3B0A22"),
+            subtitleColor = Color.parseColor("#831843"),
+            badgeTextColor = Color.parseColor("#9D174D"),
+            iconTintColor = Color.parseColor("#500724"),
             playIconTintColor = Color.parseColor("#FFFFFF"),
             isLightSystemBars = true,
             widgetBgRes = R.drawable.widget_bg_light,
@@ -86,7 +87,7 @@ object LiquidThemePalette {
         )
         "gold" -> Spec(
             id = "gold",
-            displayLabel = "Liquid Gold",
+            displayLabel = "Royal Gold",
             windowBgColor = Color.parseColor("#0D0804"),
             surfaceStartColor = Color.parseColor("#241709"),
             surfaceEndColor = Color.parseColor("#0D0804"),
@@ -105,12 +106,12 @@ object LiquidThemePalette {
         )
         "violet" -> Spec(
             id = "violet",
-            displayLabel = "Liquid Amethyst",
+            displayLabel = "Cyber Violet",
             windowBgColor = Color.parseColor("#070412"),
             surfaceStartColor = Color.parseColor("#1B1036"),
             surfaceEndColor = Color.parseColor("#090517"),
-            accentColor = Color.parseColor("#B784FF"),
-            secondaryAccentColor = Color.parseColor("#60A5FA"),
+            accentColor = Color.parseColor("#C084FC"),
+            secondaryAccentColor = Color.parseColor("#A3E635"),
             titleColor = Color.parseColor("#F5F3FF"),
             subtitleColor = Color.parseColor("#C4B5FD"),
             badgeTextColor = Color.parseColor("#DDD6FE"),
@@ -125,15 +126,15 @@ object LiquidThemePalette {
         "obsidian-fury-armaco" -> Spec(
             id = "obsidian-fury-armaco",
             displayLabel = "Obsidian Fury",
-            windowBgColor = Color.parseColor("#050508"),
-            surfaceStartColor = Color.parseColor("#210A12"),
-            surfaceEndColor = Color.parseColor("#07060A"),
-            accentColor = Color.parseColor("#FF3B6B"),
-            secondaryAccentColor = Color.parseColor("#FF8A3D"),
-            titleColor = Color.parseColor("#FFF1F4"),
-            subtitleColor = Color.parseColor("#E3A3B3"),
-            badgeTextColor = Color.parseColor("#FDA4AF"),
-            iconTintColor = Color.parseColor("#FFE4E6"),
+            windowBgColor = Color.parseColor("#08090C"),
+            surfaceStartColor = Color.parseColor("#17191F"),
+            surfaceEndColor = Color.parseColor("#101115"),
+            accentColor = Color.parseColor("#E51D36"),
+            secondaryAccentColor = Color.parseColor("#FF536D"),
+            titleColor = Color.parseColor("#F5F5F7"),
+            subtitleColor = Color.parseColor("#9B9FA9"),
+            badgeTextColor = Color.parseColor("#FF536D"),
+            iconTintColor = Color.parseColor("#F5F5F7"),
             playIconTintColor = Color.parseColor("#FFFFFF"),
             isLightSystemBars = false,
             widgetBgRes = R.drawable.widget_bg_fury,
@@ -143,12 +144,12 @@ object LiquidThemePalette {
         )
         else -> Spec(
             id = "dark",
-            displayLabel = "ARMaco Cyber",
-            windowBgColor = Color.parseColor("#07090E"),
-            surfaceStartColor = Color.parseColor("#102233"),
-            surfaceEndColor = Color.parseColor("#080D16"),
-            accentColor = Color.parseColor("#66E5DF"),
-            secondaryAccentColor = Color.parseColor("#38BDF8"),
+            displayLabel = "Obsidian 3D",
+            windowBgColor = Color.parseColor("#040711"),
+            surfaceStartColor = Color.parseColor("#102238"),
+            surfaceEndColor = Color.parseColor("#060A17"),
+            accentColor = Color.parseColor("#00F2FE"),
+            secondaryAccentColor = Color.parseColor("#10B981"),
             titleColor = Color.parseColor("#F8FAFC"),
             subtitleColor = Color.parseColor("#A5C4D4"),
             badgeTextColor = Color.parseColor("#99F6E4"),

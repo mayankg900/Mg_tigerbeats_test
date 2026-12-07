@@ -184,6 +184,15 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_open_converter, converterPi)
 
+            val youtubeAppIntent = Intent(context, YouTubeActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val youtubeAppPi = PendingIntent.getActivity(
+                context, 206, youtubeAppIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.widget_open_youtube, youtubeAppPi)
+
             views.setOnClickPendingIntent(
                 R.id.widget_previous,
                 servicePi(context, ArmacoPlaybackService.ACTION_PREV, 203)

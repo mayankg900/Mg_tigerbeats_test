@@ -19,37 +19,6 @@ import java.util.Locale
  */
 object CorsRangeWebViewInterceptor {
 
-    private val adBlockRules = listOf(
-        "doubleclick.net",
-        "googleads.g.doubleclick.net",
-        "pubads.g.doubleclick.net",
-        "static.doubleclick.net",
-        "googlesyndication.com",
-        "googleadservices.com",
-        "adservice.google.com",
-        "pagead2.googlesyndication.com",
-        "fundingchoicesmessages.google.com",
-        "s0.2mdn.net",
-        "ads.youtube.com",
-        "youtube.com/pagead/",
-        "youtube.com/api/stats/ads",
-        "youtube.com/api/stats/atr",
-        "youtube.com/ptracking",
-        "youtube.com/get_midroll_info",
-        "youtube.com/youtubei/v1/log_event",
-        "youtube.com/api/stats/qoe",
-        "youtube.com/api/stats/playback",
-        "youtube.com/api/stats/watchtime",
-        "youtube.com/generate_204",
-        "play.google.com/log",
-        "google-analytics.com",
-        "googletagmanager.com",
-        "adnxs.com",
-        "taboola.com",
-        "outbrain.com",
-        "popads.net"
-    )
-
     private val videoExtRegex = Regex(".*\\.(mp4|webm|mkv)(\\?.*)?$")
     private val audioExtRegex = Regex(".*\\.(mp3|m4a|aac|flac|opus|ogg)(\\?.*)?$")
 
@@ -72,10 +41,8 @@ object CorsRangeWebViewInterceptor {
         "noembed.com"
     )
 
-    fun isBlockedAdUrl(rawUrl: String?): Boolean {
-        if (rawUrl.isNullOrEmpty()) return false
-        val lower = rawUrl.lowercase(Locale.ROOT)
-        return adBlockRules.any { lower.contains(it) }
+    fun isBlockedAdUrl(rawUrl: String?, pageUrlOrHost: String? = null): Boolean {
+        return UBlockLiteEngine.evaluateRequest(rawUrl, pageUrlOrHost).blocked
     }
 
     fun emptyBlockedResponse(): WebResourceResponse = WebResourceResponse(

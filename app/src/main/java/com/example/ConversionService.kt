@@ -1,5 +1,6 @@
 package com.example
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -16,6 +19,8 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -74,12 +79,27 @@ class ConversionService : Service() {
             wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TigerBeats:Conversion")
             wakeLock?.acquire(TimeUnit.HOURS.toMillis(2))
         }
-        startForeground(NOTIFICATION_ID, notification("Preparing download…", 0))
+        val fgsType = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM ->
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            else -> 0
+        }
+        ServiceCompat.startForeground(
+            this,
+            NOTIFICATION_ID,
+            notification("Preparing download…", 0),
+            fgsType
+        )
 
         val input = intent.getStringExtra("input")
         val source = intent.getStringExtra("source")
         val mode = intent.getStringExtra("mode")
-        val quality = intent.getIntExtra("quality", 720)
+        val rawQuality = intent.getIntExtra("quality", 0)
+        val rawBitrate = intent.getIntExtra("bitrate", -1)
+        val isMp3 = (mode ?: "mp3").replace("yt-", "").equals("mp3", ignoreCase = true)
+        val quality = if (isMp3 && rawBitrate in 64..320) rawBitrate else rawQuality
         val outName = intent.getStringExtra("outName")
         val proxyUrl = intent.getStringExtra("proxyUrl")
 
@@ -331,6 +351,49 @@ class ConversionService : Service() {
                         return downloadHlsPlaylist(client, candidate.streamUrl, candidate.userAgent, candidate.title, quality, dir)
                     }
                     continue
+                }
+
+                if (wantVideo && !candidate.pairedAudioUrl.isNullOrBlank()) {
+                    val vidTmp = File(dir, "cand_${index}_vid.tmp")
+                    val audTmp = File(dir, "cand_${index}_aud.tmp")
+                    try {
+                        val vidWritten = downloadChunkedOrDirect(
+                            client = client,
+                            rawUrl = candidate.streamUrl,
+                            userAgent = candidate.userAgent,
+                            knownLength = candidate.contentLength,
+                            dest = vidTmp,
+                            label = "Video via ${candidate.gatewayName}"
+                        )
+                        val audWritten = downloadChunkedOrDirect(
+                            client = client,
+                            rawUrl = candidate.pairedAudioUrl,
+                            userAgent = candidate.userAgent,
+                            knownLength = candidate.pairedAudioContentLength,
+                            dest = audTmp,
+                            label = "Audio via ${candidate.gatewayName}"
+                        )
+                        if (vidWritten >= MIN_VALID_MEDIA_BYTES && audWritten >= MIN_VALID_MEDIA_BYTES) {
+                            val muxedFile = File(dir, "verified_hd.mp4")
+                            update("FFmpeg muxing HD video + audio…", 90, "running", null, null)
+                            val ok = SealYtDlpEngine.muxVideoAndAudioWithFfmpeg(
+                                context = this,
+                                videoFile = vidTmp,
+                                audioFile = audTmp,
+                                outputFile = muxedFile,
+                                title = candidate.title
+                            )
+                            if (ok) {
+                                vidTmp.delete()
+                                audTmp.delete()
+                                return DownloadedMedia(muxedFile, candidate.title, "video/mp4", "mp4")
+                            }
+                        }
+                        throw IllegalStateException("Adaptive HD mux unavailable; trying next candidate.")
+                    } finally {
+                        vidTmp.delete()
+                        audTmp.delete()
+                    }
                 }
 
                 val totalWritten = downloadChunkedOrDirect(
@@ -738,6 +801,11 @@ class ConversionService : Service() {
                 if (!committed) contentResolver.delete(uri, null, null)
             }
         }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            throw SecurityException("Storage permission is required to save to Downloads on Android 7–9.")
+        }
         @Suppress("DEPRECATION")
         val dir = File(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
@@ -929,6 +997,32 @@ class ConversionService : Service() {
         dir.delete()
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w("TigerBeats", "ConversionService FGS timeout (startId=$startId, fgsType=$fgsType)")
+        cancelCurrent()
+        running = false
+        active = false
+        releaseWakeLock()
+        update("Conversion stopped: system processing time limit reached.", 0, "error", null, null)
+        val openPi = PendingIntent.getActivity(
+            this,
+            TIMEOUT_NOTIFICATION_ID,
+            Intent(this, MainActivity::class.java).putExtra("open_converter_tab", true),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val timeoutNotif = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("Conversion paused by system limit")
+            .setContentText("Android processing time limit reached. Tap to reopen TigerBeats.")
+            .setSmallIcon(R.drawable.ic_stat_tigerbeats)
+            .setContentIntent(openPi)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .build()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        getSystemService(NotificationManager::class.java)?.notify(TIMEOUT_NOTIFICATION_ID, timeoutNotif)
+        stopSelf()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
@@ -948,6 +1042,7 @@ class ConversionService : Service() {
         const val PREFS_NAME = "conversion_service_prefs"
         private const val CHANNEL_ID = "conversion_channel"
         private const val NOTIFICATION_ID = 9403
+        private const val TIMEOUT_NOTIFICATION_ID = 9406
         private const val CHUNK_SIZE_BYTES = 524_288L // 512 KB bounded chunks
         internal const val MIN_VALID_MEDIA_BYTES = 16_384L // Reject tiny/corrupt byte-sized downloads
         @Volatile
@@ -962,11 +1057,11 @@ class ConversionService : Service() {
             return header.substring(slash + 1).trim().toLongOrNull() ?: -1L
         }
 
-        /** Picks the HLS variant matching targetHeight (480/720/1080) cleanly, falling back to highest bandwidth. */
+        /** Picks the HLS variant matching targetHeight (0 = Auto/Best Available, or 360/480/720/1080), falling back to highest bandwidth. */
         fun selectBestHlsVariant(lines: List<String>, targetHeight: Int): String? {
             var bestUrl: String? = null
             var bestScore = Long.MIN_VALUE
-            val cap = if (targetHeight > 0) targetHeight else 1080
+            val cap = if (targetHeight > 0) targetHeight else Int.MAX_VALUE
             for (i in lines.indices) {
                 val line = lines[i]
                 if (!line.startsWith("#EXT-X-STREAM-INF") || i + 1 >= lines.size) continue

@@ -1,23 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Outer luminous metallic silver halo -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="135"
-                android:startColor="#FAFFF9F8"
-                android:centerColor="#F5F3F7FA"
-                android:endColor="#F5E6F2F4" />
-            <corners android:radius="26dp" />
-            <stroke android:width="1.2dp" android:color="#550D9488" />
+                android:startColor="#88FFFFFF"
+                android:centerColor="#4DCBD5E1"
+                android:endColor="#66E2E8F0" />
+            <corners android:radius="28dp" />
+            <stroke android:width="1dp" android:color="#88FFFFFF" />
         </shape>
     </item>
-    <item android:top="1dp" android:left="1dp" android:right="1dp" android:bottom="60dp">
+    <!-- Brushed metallic silver chrome bezel -->
+    <item android:top="1.5dp" android:bottom="1.5dp" android:left="1.5dp" android:right="1.5dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:startColor="#FFFFFFFF"
+                android:centerColor="#FF94A3B8"
+                android:endColor="#FFE2E8F0" />
+            <corners android:radius="26.5dp" />
+        </shape>
+    </item>
+    <!-- Inner Creamy Pink Liquid 3D glass body -->
+    <item android:top="3.5dp" android:bottom="3.5dp" android:left="3.5dp" android:right="3.5dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:startColor="#FCFFF7F9"
+                android:centerColor="#F8FDE8F0"
+                android:endColor="#F8F8DCE8" />
+            <corners android:radius="24.5dp" />
+            <stroke android:width="0.8dp" android:color="#66FFFFFF" />
+        </shape>
+    </item>
+    <!-- Liquid glass top specular highlight -->
+    <item android:top="4dp" android:left="4dp" android:right="4dp" android:bottom="60dp">
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:startColor="#80FFFFFF"
+                android:startColor="#99FFFFFF"
                 android:endColor="#00FFFFFF" />
-            <corners android:topLeftRadius="25dp" android:topRightRadius="25dp" />
+            <corners android:topLeftRadius="24dp" android:topRightRadius="24dp" />
         </shape>
     </item>
 </layer-list>

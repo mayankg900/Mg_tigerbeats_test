@@ -1,13 +1,286 @@
-/* Drop-in V10.5 Hyper Liquid 3D Visual Polish for TigerBeats Studio — Armaco MG Edition */
+/* Drop-in V11 Hyper Liquid 3D Visual Polish for TigerBeats Studio — Respecting All 5 Original Themes */
+
+/* ============================================================================
+   1. 1-TAP LIQUID THEME DOCK (Player Stage Quick Switcher)
+   ============================================================================ */
+#v10ThemeDock {
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: var(--liquid-pill-bg, rgba(12, 22, 40, 0.78));
+  border: 1px solid rgba(var(--liquid-rim), 0.34);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.36), inset 0 1px 0 var(--liquid-specular, rgba(255, 255, 255, 0.22));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.v10-theme-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(241, 245, 249, 0.90);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), background 180ms ease, border-color 180ms ease, box-shadow 200ms ease, color 180ms ease;
+}
+
+.v10-theme-chip:active {
+  transform: scale(0.94);
+}
+
+.v10-theme-chip.active {
+  background: linear-gradient(135deg, rgba(var(--liquid-rim), 0.34), rgba(var(--liquid-rim-2, var(--liquid-rim)), 0.16));
+  border-color: rgba(var(--liquid-rim), 0.88);
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(var(--liquid-rim), 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+}
+
+.v10-theme-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.45);
+}
+
+/* Creamy Pink Light Theme Dock */
+html.light-theme #v10ThemeDock {
+  background: linear-gradient(145deg, rgba(255, 245, 248, 0.84), rgba(253, 226, 238, 0.78));
+  border-color: rgba(225, 29, 116, 0.34);
+  box-shadow: 0 8px 22px rgba(157, 23, 77, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+html.light-theme .v10-theme-chip {
+  color: #500724;
+  background: rgba(255, 255, 255, 0.56);
+  border-color: rgba(225, 29, 116, 0.20);
+}
+
+html.light-theme .v10-theme-chip.active {
+  background: linear-gradient(135deg, rgba(225, 29, 116, 0.22), rgba(251, 113, 133, 0.24));
+  border-color: rgba(225, 29, 116, 0.75);
+  color: #831843;
+  box-shadow: 0 4px 14px rgba(225, 29, 116, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+}
+
+/* ============================================================================
+   2. AUDIOPHILE TURNTABLE DECK, LIVE TELEMETRY PILL & THEME-TRUE 3D PLAY ORB
+   ============================================================================ */
+#v7Deck {
+  border-radius: 30px !important;
+  background:
+    radial-gradient(circle at 30% 20%, rgba(var(--liquid-rim), 0.14), transparent 56%),
+    radial-gradient(circle at 76% 80%, rgba(var(--liquid-rim-2, var(--liquid-rim)), 0.08), transparent 56%),
+    var(--liquid-deck-core, rgba(5, 10, 22, 0.94)) !important;
+  border: 1px solid rgba(var(--liquid-rim), 0.44) !important;
+  box-shadow:
+    0 16px 40px rgba(0, 0, 0, 0.62),
+    0 0 18px rgba(var(--liquid-rim), 0.14),
+    inset 0 1px 0 var(--liquid-specular, rgba(255, 255, 255, 0.22)),
+    inset 0 0 22px rgba(var(--liquid-rim), 0.08) !important;
+  transition: border-color 300ms ease, box-shadow 320ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#v7Deck.is-playing-deck {
+  border-color: rgba(var(--liquid-rim), 0.72) !important;
+  box-shadow:
+    0 18px 46px rgba(0, 0, 0, 0.68),
+    0 0 28px rgba(var(--liquid-rim), 0.26),
+    inset 0 1px 1px var(--liquid-specular, rgba(255, 255, 255, 0.28)),
+    inset 0 0 28px rgba(var(--liquid-rim), 0.14) !important;
+}
+
+.v10-deck-live-pill {
+  opacity: 0;
+  transform: translateY(-2px);
+  background: var(--liquid-pill-bg, rgba(10, 18, 34, 0.72));
+  border: 1px solid rgba(var(--liquid-rim), 0.36);
+  color: var(--liquid-light, #e0fffc);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.32);
+  transition: opacity 220ms ease, transform 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
+}
+
+.v10-deck-live-pill.is-live {
+  opacity: 0.92;
+  transform: translateY(0);
+  border-color: rgba(var(--liquid-rim), 0.66);
+  color: var(--liquid-light, #e0fffc);
+  box-shadow: 0 0 12px rgba(var(--liquid-rim), 0.28);
+}
+
+.v10-deck-live-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 999px;
+  background: #64748b;
+  transition: background 200ms ease, box-shadow 200ms ease;
+}
+
+.v10-deck-live-pill.is-live .v10-deck-live-dot {
+  background: rgb(var(--liquid-rim-2, 52, 211, 153));
+  box-shadow: 0 0 8px rgb(var(--liquid-rim-2, 52, 211, 153)), 0 0 14px rgba(var(--liquid-rim), 0.8);
+  animation: v10LiveDotPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes v10LiveDotPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.32); opacity: 0.68; }
+}
+
+/* Original #v7CenterMgSpin cyan/emerald/lime vinyl hub styling preserved */
+
+/* Vibrant Theme-Matched Liquid 3D Play / Pause Orb (Never Flat Dull Gray) */
+#btnV7PlayPause,
+#btnV7PlayPause.v11-play-orb-modern {
+  position: relative;
+  background:
+    radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.42), transparent 52%),
+    linear-gradient(145deg, var(--liquid-orb-1, #00f2fe), var(--liquid-orb-2, #10b981)) !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.55) !important;
+  color: var(--liquid-orb-text, #041016) !important;
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.52),
+    0 0 26px rgba(var(--liquid-rim), 0.46),
+    inset 0 2px 3px rgba(255, 255, 255, 0.60),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.28) !important;
+  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), box-shadow 260ms ease, border-color 220ms ease;
+}
+
+#btnV7PlayPause:active {
+  transform: scale(0.92);
+}
+
+@keyframes v10PlayOrbBreath {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.045); }
+}
+
+#btnV7PlayPause.is-playing-orb {
+  border-color: rgba(255, 255, 255, 0.85) !important;
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.56),
+    0 0 32px rgba(var(--liquid-rim), 0.62),
+    inset 0 2px 3px rgba(255, 255, 255, 0.70) !important;
+  will-change: transform;
+  animation: v10PlayOrbBreath 2.2s ease-in-out infinite;
+}
+
+/* Frameless Translucent Floating Waveform Scrubber inside Liquid Card */
+#v95PlayerWaveformWrap.v11-frameless-wave {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+#v7Profiles {
+  background: linear-gradient(160deg, var(--liquid-panel-1, rgba(14, 23, 44, 0.78)), var(--liquid-panel-2, rgba(8, 14, 28, 0.88))) !important;
+  border-color: rgba(var(--liquid-rim), 0.28) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38), inset 0 1px 0 var(--liquid-specular, rgba(255, 255, 255, 0.14));
+}
+
+#v7TimeCur,
+#v7PlayerSub {
+  color: var(--liquid-light, #67e8f9) !important;
+}
+
+/* ============================================================================
+   3. CREAMY PINK LIGHT THEME (Authentic Warm Rose-Silk + Floating Flowers)
+   ============================================================================ */
+html.light-theme #v7Deck {
+  background:
+    radial-gradient(circle at 28% 18%, rgba(255, 250, 248, 0.84), rgba(253, 224, 237, 0.78) 72%) !important;
+  border-color: rgba(225, 29, 116, 0.40) !important;
+  box-shadow:
+    0 18px 42px rgba(157, 23, 77, 0.16),
+    0 0 26px rgba(251, 113, 133, 0.22),
+    inset 0 2px 2px rgba(255, 255, 255, 0.96) !important;
+}
+
+html.light-theme #v7Deck.is-playing-deck {
+  border-color: rgba(225, 29, 116, 0.72) !important;
+  box-shadow:
+    0 20px 46px rgba(157, 23, 77, 0.22),
+    0 0 34px rgba(244, 114, 182, 0.32),
+    inset 0 2px 2px rgba(255, 255, 255, 0.98) !important;
+}
+
+html.light-theme .v10-deck-live-pill {
+  background: rgba(255, 244, 248, 0.88);
+  border-color: rgba(225, 29, 116, 0.38);
+  color: #701a40;
+  box-shadow: 0 4px 12px rgba(157, 23, 77, 0.12);
+}
+
+html.light-theme .v10-deck-live-pill.is-live {
+  color: #9d174d;
+  border-color: rgba(225, 29, 116, 0.72);
+}
+
+html.light-theme #v7PlayerTitle {
+  color: #3b0a22 !important;
+}
+
+html.light-theme #v7PlayerSub,
+html.light-theme #v7TimeCur {
+  color: #be185d !important;
+}
+
+html.light-theme #v7TimeDur {
+  color: #831843 !important;
+}
+
+html.light-theme #v95PlayerWaveformWrap.v11-frameless-wave {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+html.light-theme #v7Profiles {
+  background: linear-gradient(155deg, rgba(255, 245, 249, 0.78), rgba(252, 224, 237, 0.72)) !important;
+  border-color: rgba(225, 29, 116, 0.30) !important;
+  box-shadow: 0 10px 24px rgba(157, 23, 77, 0.10), inset 0 1.5px 0 rgba(255, 255, 255, 0.95) !important;
+}
+
+html.light-theme #btnV7PlayPause,
+html.light-theme #btnV7PlayPause.v11-play-orb-modern {
+  background:
+    radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.42), transparent 52%),
+    linear-gradient(145deg, #e11d74, #fb7185) !important;
+  border-color: rgba(255, 255, 255, 0.85) !important;
+  color: #ffffff !important;
+  box-shadow:
+    0 12px 28px rgba(225, 29, 116, 0.38),
+    0 0 22px rgba(251, 113, 133, 0.34),
+    inset 0 2px 3px rgba(255, 255, 255, 0.55) !important;
+}
+
+html.light-theme #v10SealProCard,
+html.light-theme #v10GeminiStudioCard {
+  background: linear-gradient(145deg, rgba(255, 246, 249, 0.86), rgba(252, 226, 238, 0.82)) !important;
+  border-color: rgba(225, 29, 116, 0.36) !important;
+  color: #3b0a22 !important;
+  box-shadow: 0 12px 28px rgba(157, 23, 77, 0.14), inset 0 1.5px 0 rgba(255, 255, 255, 0.96) !important;
+}
+
+/* ============================================================================
+   4. MINI PLAYER, BOTTOM NAV & STUDIO CARDS (All 5 Themes Preserved)
+   ============================================================================ */
 #v7MiniPlayer {
   position: relative;
   overflow: hidden;
-  border-top: 2px solid rgba(var(--liquid-rim), 0.80) !important;
-  box-shadow: 0 -8px 26px rgba(0, 0, 0, 0.45), 0 0 18px rgba(var(--liquid-rim), 0.22);
+  border-top: 2px solid rgba(var(--liquid-rim), 0.84) !important;
+  box-shadow: 0 -8px 26px rgba(0, 0, 0, 0.45), 0 0 18px rgba(var(--liquid-rim), 0.24);
   transition: transform 220ms cubic-bezier(0.05, 0.7, 0.1, 1.0);
 }
 
-/* Live AlgerMusicPlayer-style 2px glowing top progress rail driven by --v10-progress */
 #v7MiniPlayer::before {
   content: '';
   position: absolute;
@@ -15,7 +288,7 @@
   left: 0;
   height: 2.5px;
   width: var(--v10-progress, 0%);
-  background: linear-gradient(90deg, rgba(var(--liquid-rim), 0.95), var(--liquid-light, #d4fffa), #a855f7);
+  background: linear-gradient(90deg, rgba(var(--liquid-rim), 0.96), var(--liquid-light, #d4fffa), rgb(var(--liquid-rim-2, 16, 185, 129)));
   box-shadow: 0 0 10px rgba(var(--liquid-rim), 0.9);
   pointer-events: none;
   transition: width 260ms linear;
@@ -23,13 +296,13 @@
 }
 
 html.light-theme #v7MiniPlayer {
-  border-top-color: rgba(244, 63, 94, 0.55) !important;
-  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.10);
+  border-top-color: rgba(225, 29, 116, 0.60) !important;
+  box-shadow: 0 -4px 18px rgba(157, 23, 77, 0.14);
 }
 
 html.light-theme #v7MiniPlayer::before {
-  background: linear-gradient(90deg, #f43f5e, #fb7185);
-  box-shadow: 0 0 6px rgba(244, 63, 94, 0.45);
+  background: linear-gradient(90deg, #e11d74, #fb7185);
+  box-shadow: 0 0 6px rgba(225, 29, 116, 0.50);
 }
 
 #v7SeekSlider {
@@ -39,25 +312,26 @@ html.light-theme #v7MiniPlayer::before {
 }
 
 html.light-theme #v7SeekSlider {
-  accent-color: #f43f5e;
+  accent-color: #e11d74;
 }
 
 #v94MainBottomNav .v7-nav-tab[aria-selected="true"],
 #v94MainBottomNav .v7-nav-tab.active {
-  background: linear-gradient(135deg, rgba(var(--liquid-rim), 0.24), rgba(168, 85, 247, 0.14));
-  border-radius: 12px;
-  color: var(--liquid-light);
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.18), 0 0 14px rgba(var(--liquid-rim), 0.26);
+  background: linear-gradient(135deg, rgba(var(--liquid-rim), 0.30), rgba(var(--liquid-rim-2, var(--liquid-rim)), 0.16)) !important;
+  border: 1px solid rgba(var(--liquid-rim), 0.60) !important;
+  border-radius: 14px;
+  color: #ffffff !important;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.24), 0 0 16px rgba(var(--liquid-rim), 0.30) !important;
 }
 
 html.light-theme #v94MainBottomNav .v7-nav-tab[aria-selected="true"],
 html.light-theme #v94MainBottomNav .v7-nav-tab.active {
-  background: rgba(244, 63, 94, 0.14);
-  color: #be123c;
-  box-shadow: none;
+  background: linear-gradient(135deg, rgba(225, 29, 116, 0.20), rgba(251, 113, 133, 0.22)) !important;
+  border: 1px solid rgba(225, 29, 116, 0.58) !important;
+  color: #831843 !important;
+  box-shadow: 0 4px 12px rgba(225, 29, 116, 0.16) !important;
 }
 
-/* Liquid 3D Iridescent Glass Sheen on Studio Panels & Cards */
 #v7ScreenPlayer .studio-panel,
 #ytAndroidHub .studio-panel,
 #v10SealProCard,
@@ -67,55 +341,43 @@ html.light-theme #v94MainBottomNav .v7-nav-tab.active {
   transition: transform 150ms cubic-bezier(0.2, 0.0, 0.0, 1.0), border-color 160ms ease, box-shadow 200ms ease;
 }
 
-#v10SealProCard,
-#v10GeminiStudioCard {
-  background: linear-gradient(145deg, rgba(8, 15, 28, 0.90), rgba(16, 22, 44, 0.86)) !important;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-}
-
-#v10GeminiStudioCard {
-  border: 1px solid rgba(168, 85, 247, 0.52) !important;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.50), 0 0 24px rgba(168, 85, 247, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+html:not(.light-theme) #v10SealProCard,
+html:not(.light-theme) #v10GeminiStudioCard {
+  background: linear-gradient(145deg, var(--liquid-panel-1), var(--liquid-panel-2)) !important;
+  border: 1px solid rgba(var(--liquid-rim), 0.42) !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48), 0 0 20px rgba(var(--liquid-rim), 0.14), inset 0 1px 0 var(--liquid-specular);
 }
 
 #v7YtResultsGrid > *:active {
   transform: scale(0.985);
 }
 
-/* HYPER LIQUID 3D "CRAZY MODE" — Prismatic Aurora Deck + Reactive Hologram Glow */
+/* HYPER LIQUID 3D "CRAZY MODE" — GPU-Lightweight Theme-Respecting Prismatic Glow */
 @keyframes hyperLiquidAuroraShift {
-  0% { filter: hue-rotate(0deg) saturate(1.18); }
-  50% { filter: hue-rotate(28deg) saturate(1.38); }
-  100% { filter: hue-rotate(0deg) saturate(1.18); }
-}
-
-@keyframes hyperPrismBorderPulse {
-  0% { box-shadow: 0 0 18px rgba(0, 242, 254, 0.35), 0 0 38px rgba(168, 85, 247, 0.22); }
-  50% { box-shadow: 0 0 28px rgba(236, 72, 153, 0.44), 0 0 52px rgba(0, 242, 254, 0.34); }
-  100% { box-shadow: 0 0 18px rgba(0, 242, 254, 0.35), 0 0 38px rgba(168, 85, 247, 0.22); }
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.92; }
 }
 
 html.hyper-liquid-fx #v7VinylStage,
 html.hyper-liquid-fx #v7DiscCanvas {
-  animation: hyperPrismBorderPulse 3.6s ease-in-out infinite;
+  filter: drop-shadow(0 0 16px rgba(var(--liquid-rim), 0.34));
 }
 
 html.hyper-liquid-fx #v10GeminiStudioCard,
 html.hyper-liquid-fx #v10SealProCard {
-  border-color: rgba(0, 242, 254, 0.65) !important;
-  animation: hyperPrismBorderPulse 4.2s ease-in-out infinite;
+  border-color: rgba(var(--liquid-rim), 0.72) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52), 0 0 24px rgba(var(--liquid-rim), 0.28) !important;
 }
 
 html.hyper-liquid-fx #v7ScreenPlayer::after {
   content: '';
   position: fixed;
-  inset: -20%;
+  inset: 0;
   pointer-events: none;
   z-index: 0;
-  background: radial-gradient(circle at 22% 18%, rgba(0, 242, 254, 0.11), transparent 42%),
-              radial-gradient(circle at 82% 28%, rgba(168, 85, 247, 0.13), transparent 45%),
-              radial-gradient(circle at 50% 85%, rgba(236, 72, 153, 0.10), transparent 42%);
-  animation: hyperLiquidAuroraShift 7s ease-in-out infinite;
+  background: radial-gradient(circle at 22% 18%, rgba(var(--liquid-rim), 0.10), transparent 42%),
+              radial-gradient(circle at 82% 28%, rgba(var(--liquid-rim-2), 0.10), transparent 44%);
+  animation: hyperLiquidAuroraShift 8s ease-in-out infinite;
 }
 
 /* Gemini AI Sequencer Step Visualizer */
@@ -129,18 +391,18 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
   height: 16px;
   border-radius: 4px;
   background: rgba(148, 163, 184, 0.16);
-  border: 1px solid rgba(102, 229, 223, 0.18);
+  border: 1px solid rgba(var(--liquid-rim), 0.24);
   transition: transform 90ms ease, background 90ms ease, box-shadow 90ms ease;
 }
 .v10-gem-step.has-note {
-  background: rgba(168, 85, 247, 0.42);
-  border-color: rgba(192, 132, 252, 0.62);
+  background: rgba(var(--liquid-rim), 0.42);
+  border-color: rgba(var(--liquid-rim), 0.68);
 }
 .v10-gem-step.is-active {
-  background: #66E5DF !important;
+  background: rgb(var(--liquid-rim)) !important;
   border-color: #ffffff !important;
   transform: scaleY(1.25);
-  box-shadow: 0 0 10px rgba(102, 229, 223, 0.95);
+  box-shadow: 0 0 10px rgba(var(--liquid-rim), 0.95);
 }
 
 #armacoStatsHud {
@@ -150,8 +412,371 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
   white-space: pre;
 }
 
+/* ============================================================================
+   5. V11 MODERNITY LIQUID-GLASS PLAYER CARD, PRECISION HUD & YT AUTO-DETECT
+   (100% Synced to Active Original Theme — Never Flattened to Gray)
+   ============================================================================ */
+
+/* Clean Unobstructed Luminous Hairline Player Lining (Screenshot Reference Look) */
+#v7ScreenPlayer > .studio-panel {
+  border: 1px solid rgba(var(--liquid-rim), 0.46) !important;
+  border-radius: 22px !important;
+  box-shadow:
+    0 16px 42px rgba(0, 0, 0, 0.56),
+    0 0 22px rgba(var(--liquid-rim), 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(var(--liquid-rim), 0.18) !important;
+}
+
+#v7Profiles {
+  border: 1px solid rgba(var(--liquid-rim), 0.36) !important;
+  border-radius: 18px !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 8px 24px rgba(0, 0, 0, 0.34),
+    0 0 14px rgba(var(--liquid-rim), 0.08) !important;
+}
+
+/* Remove extra top notch & blueprint corner ticks for clean continuous lining */
+.v11-hud-top-rail,
+.v11-hud-tick {
+  display: none !important;
+}
+
+/* Seamless Hairline-Lined Player Controls Card */
+#v11ModernGlassCard {
+  background:
+    linear-gradient(160deg, rgba(16, 26, 48, 0.56), rgba(8, 14, 28, 0.72));
+  border: 1px solid rgba(var(--liquid-rim), 0.28);
+  border-radius: 22px;
+  box-shadow:
+    inset 0 1px 0 var(--liquid-specular, rgba(255, 255, 255, 0.18)),
+    0 12px 28px -16px rgba(0, 0, 0, 0.55),
+    0 0 16px rgba(var(--liquid-rim), 0.08);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  contain: layout style;
+  transition: border-color 220ms ease, box-shadow 240ms ease;
+}
+
+#v11ModernGlassCard.is-live {
+  border-color: rgba(var(--liquid-rim), 0.50);
+  box-shadow:
+    inset 0 1px 0 var(--liquid-specular, rgba(255, 255, 255, 0.24)),
+    0 14px 34px -16px rgba(0, 0, 0, 0.60),
+    0 0 24px rgba(var(--liquid-rim), 0.18);
+}
+
+/* Top-Right Live Signal Pill on Player Card */
+.v11-card-eq-badge {
+  background: var(--liquid-pill-bg, rgba(10, 22, 36, 0.66));
+  border: 1px solid rgba(var(--liquid-rim), 0.38);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: border-color 220ms ease, box-shadow 220ms ease;
+}
+
+.v11-card-eq-badge.is-live {
+  border-color: rgba(var(--liquid-rim-2, 52, 211, 153), 0.72);
+  box-shadow: 0 0 14px rgba(var(--liquid-rim-2, 52, 211, 153), 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.v11-eq-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 11px;
+}
+
+.v11-eq-bars i {
+  display: block;
+  width: 2.2px;
+  border-radius: 999px;
+  background: rgb(var(--liquid-rim));
+  height: 4px;
+  opacity: 0.60;
+}
+
+.v11-eq-bars i:nth-child(2) { height: 7px; }
+.v11-eq-bars i:nth-child(3) { height: 5px; }
+
+@keyframes v11EqBounce {
+  0%, 100% { transform: scaleY(0.45); }
+  50% { transform: scaleY(1.35); }
+}
+
+.v11-card-eq-badge.is-live .v11-eq-bars i {
+  opacity: 1;
+  background: linear-gradient(180deg, rgb(var(--liquid-rim)), rgb(var(--liquid-rim-2, 52, 211, 153)));
+  transform-origin: bottom;
+  animation: v11EqBounce 0.72s ease-in-out infinite;
+}
+
+.v11-card-eq-badge.is-live .v11-eq-bars i:nth-child(2) {
+  height: 9px;
+  animation-delay: 0.18s;
+  animation-duration: 0.58s;
+}
+
+.v11-card-eq-badge.is-live .v11-eq-bars i:nth-child(3) {
+  height: 7px;
+  animation-delay: 0.34s;
+  animation-duration: 0.82s;
+}
+
+.v11-eq-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #64748b;
+  transition: background 200ms ease, box-shadow 200ms ease;
+}
+
+.v11-card-eq-badge.is-live .v11-eq-dot {
+  background: rgb(var(--liquid-rim-2, 52, 211, 153));
+  box-shadow: 0 0 9px rgb(var(--liquid-rim-2, 52, 211, 153)), 0 0 16px rgba(var(--liquid-rim), 0.75);
+}
+
+/* Clean Minimal Translucent Ghost Transport Buttons */
+.v11-transport-ghost {
+  background: rgba(var(--liquid-rim), 0.08) !important;
+  border: 1px solid rgba(var(--liquid-rim), 0.24) !important;
+  color: var(--liquid-light, #f1f5f9) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+  transition: transform 140ms ease, background 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
+}
+
+.v11-transport-ghost:active {
+  transform: scale(0.92);
+}
+
+#btnV7Shuffle[aria-pressed="true"],
+#btnV7Shuffle.active {
+  background: rgba(var(--liquid-rim-2, 163, 230, 53), 0.22) !important;
+  border-color: rgba(var(--liquid-rim-2, 163, 230, 53), 0.72) !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 14px rgba(var(--liquid-rim-2, 163, 230, 53), 0.38) !important;
+}
+
+#btnV7Repeat[data-repeat-mode="all"],
+#btnV7Repeat[data-repeat-mode="one"] {
+  background: rgba(var(--liquid-rim), 0.24) !important;
+  border-color: rgba(var(--liquid-rim), 0.72) !important;
+  color: var(--liquid-light, #d4fffa) !important;
+  box-shadow: 0 0 14px rgba(var(--liquid-rim), 0.36) !important;
+}
+
+/* Neon Iridescent Heart Button */
+.v11-neon-heart-btn {
+  background: linear-gradient(135deg, rgba(var(--liquid-rim), 0.18), rgba(236, 72, 153, 0.22)) !important;
+  border: 1px solid rgba(244, 114, 182, 0.48) !important;
+  box-shadow:
+    0 0 14px rgba(var(--liquid-rim), 0.22),
+    0 0 16px rgba(236, 72, 153, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.20) !important;
+  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1), box-shadow 220ms ease, border-color 220ms ease;
+}
+
+.v11-neon-heart-btn[aria-pressed="true"],
+.v11-neon-heart-btn:active {
+  border-color: rgba(244, 114, 182, 0.88) !important;
+  box-shadow:
+    0 0 18px rgba(var(--liquid-rim), 0.44),
+    0 0 24px rgba(236, 72, 153, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34) !important;
+}
+
+/* Glowing Theme-Matched Spatial Audio Pill */
+.v11-spatial-pill {
+  background: linear-gradient(135deg, rgba(var(--liquid-rim), 0.22), rgba(var(--liquid-rim-2, var(--liquid-rim)), 0.18)) !important;
+  border: 1px solid rgba(var(--liquid-rim), 0.62) !important;
+  box-shadow: 0 0 18px rgba(var(--liquid-rim), 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
+}
+
+.v11-spatial-icon {
+  color: rgb(var(--liquid-rim));
+  filter: drop-shadow(0 0 6px rgba(var(--liquid-rim), 0.85));
+}
+
+/* Compact Frosted Utility Pills below Player Card */
+.v11-util-pill {
+  background: var(--liquid-pill-bg, rgba(18, 28, 44, 0.64)) !important;
+  border: 1px solid rgba(var(--liquid-rim), 0.28) !important;
+  color: var(--liquid-light, rgba(226, 232, 240, 0.92)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* Glassmorphic "YT Auto-Detect" Capsule */
+.v11-yt-autodetect-wrap {
+  position: relative;
+  width: 66px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.v11-yt-radar-ring {
+  position: absolute;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.v11-yt-radar-outer {
+  width: 56px;
+  height: 56px;
+  border: 1px solid rgba(var(--liquid-rim), 0.34);
+  background: radial-gradient(circle at 28% 50%, rgba(239, 68, 68, 0.24), transparent 58%),
+              radial-gradient(circle at 74% 50%, rgba(var(--liquid-rim), 0.28), transparent 58%);
+  box-shadow: 0 0 22px rgba(var(--liquid-rim), 0.20);
+}
+
+.v11-yt-radar-inner {
+  width: 42px;
+  height: 42px;
+  border: 1px dashed rgba(248, 113, 113, 0.38);
+  animation: v11RadarSpin 14s linear infinite;
+}
+
+@keyframes v11RadarSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.v11-yt-autodetect-capsule {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.18), var(--liquid-pill-bg, rgba(15, 23, 42, 0.68)));
+  border: 1px solid rgba(var(--liquid-rim), 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    0 8px 20px rgba(0, 0, 0, 0.55),
+    0 0 18px rgba(var(--liquid-rim), 0.28);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.v11-yt-play-tile {
+  width: 24px;
+  height: 18px;
+  border-radius: 6px;
+  background: linear-gradient(145deg, #fb7185, #dc2626 55%, #991b1b);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.v11-yt-dl-glyph {
+  color: rgb(var(--liquid-rim));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 0 7px rgba(var(--liquid-rim), 0.90));
+}
+
+.v11-yt-detect-pill {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.16), rgba(var(--liquid-rim), 0.24));
+  border: 1px solid rgba(var(--liquid-rim), 0.50);
+  color: var(--liquid-light, #a5f3fc);
+  box-shadow: 0 0 10px rgba(var(--liquid-rim), 0.24);
+}
+
+/* Creamy Pink Light Theme Cohesion for All V11 Surfaces (Preserving Soft Rose-Silk Glow!) */
+html.light-theme #v11ModernGlassCard {
+  background:
+    radial-gradient(ellipse at 50% 35%, rgba(244, 114, 182, 0.16), transparent 65%),
+    linear-gradient(155deg, rgba(255, 248, 250, 0.78), rgba(253, 230, 240, 0.76));
+  border: 1.5px solid rgba(225, 29, 116, 0.34);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
+    0 18px 38px -14px rgba(157, 23, 77, 0.20),
+    0 0 24px rgba(251, 113, 133, 0.16);
+}
+
+html.light-theme #v11ModernGlassCard.is-live {
+  border-color: rgba(225, 29, 116, 0.62);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
+    0 20px 42px -14px rgba(157, 23, 77, 0.26),
+    0 0 28px rgba(244, 114, 182, 0.28);
+}
+
+html.light-theme .v11-card-eq-badge {
+  background: rgba(255, 244, 248, 0.88);
+  border-color: rgba(225, 29, 116, 0.36);
+}
+
+html.light-theme .v11-transport-ghost {
+  background: rgba(255, 240, 246, 0.70) !important;
+  border-color: rgba(225, 29, 116, 0.26) !important;
+  color: #500724 !important;
+}
+
+html.light-theme .v11-util-pill {
+  background: rgba(255, 245, 249, 0.84) !important;
+  border-color: rgba(225, 29, 116, 0.28) !important;
+  color: #500724 !important;
+}
+
+html.light-theme .v11-yt-autodetect-capsule {
+  background: linear-gradient(135deg, rgba(255, 250, 251, 0.92), rgba(253, 230, 240, 0.86));
+  border-color: rgba(225, 29, 116, 0.36);
+  box-shadow: 0 8px 18px rgba(157, 23, 77, 0.14);
+}
+
+html.light-theme .v11-yt-dl-glyph {
+  color: #be185d;
+  filter: none;
+}
+
+html.light-theme .v11-yt-detect-pill {
+  background: rgba(225, 29, 116, 0.12);
+  border-color: rgba(225, 29, 116, 0.42);
+  color: #9d174d;
+  box-shadow: none;
+}
+
+/* Software-GPU / No-DRM-Rendernode Emulator Safe Blur Fallback (Theme-True!) */
+html.gpu-blur-safe #v10ThemeDock,
+html.gpu-blur-safe .v10-deck-live-pill,
+html.gpu-blur-safe #v11ModernGlassCard,
+html.gpu-blur-safe .v11-util-pill,
+html.gpu-blur-safe .v11-yt-autodetect-capsule,
+html.gpu-blur-safe #v94MainBottomNav,
+html.gpu-blur-safe #armacoStatsHud {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.gpu-blur-safe:not(.light-theme) #v11ModernGlassCard {
+  background:
+    radial-gradient(ellipse at 50% 38%, rgba(var(--liquid-rim), 0.18), transparent 64%),
+    linear-gradient(155deg, var(--liquid-card-safe-1, rgba(18, 32, 54, 0.92)), var(--liquid-card-safe-2, rgba(9, 16, 30, 0.96)));
+}
+
+/* ============================================================================
+   6. LOW-RAM & REDUCED-MOTION SAFEGUARDS
+   ============================================================================ */
+html.low-ram-guard #v10ThemeDock,
+html.low-ram-guard .v10-deck-live-pill,
+html.low-ram-guard #v11ModernGlassCard,
+html.low-ram-guard .v11-util-pill,
+html.low-ram-guard .v11-yt-autodetect-capsule,
+html.low-ram-guard .v11-yt-radar-inner,
+html.low-ram-guard .v11-card-eq-badge.is-live .v11-eq-bars i,
+html.low-ram-guard #v94MainBottomNav,
 html.low-ram-guard #v7MiniPlayer,
 html.low-ram-guard #v7MiniPlayer::before,
+html.low-ram-guard #btnV7PlayPause.is-playing-orb,
+html.low-ram-guard .v10-deck-live-pill.is-live .v10-deck-live-dot,
 html.low-ram-guard #armacoStatsHud,
 html.low-ram-guard.hyper-liquid-fx #v7VinylStage,
 html.low-ram-guard.hyper-liquid-fx #v10GeminiStudioCard,
@@ -165,6 +790,13 @@ html.low-ram-guard.hyper-liquid-fx #v7ScreenPlayer::after {
 @media (prefers-reduced-motion: reduce) {
   #v7MiniPlayer,
   #v7MiniPlayer::before,
+  #v7Deck,
+  #v11ModernGlassCard,
+  .v11-yt-radar-inner,
+  .v11-card-eq-badge.is-live .v11-eq-bars i,
+  #btnV7PlayPause,
+  #btnV7PlayPause.is-playing-orb,
+  .v10-deck-live-pill.is-live .v10-deck-live-dot,
   #ytAndroidHub .studio-panel,
   #v7YtResultsGrid > *,
   html.hyper-liquid-fx #v7VinylStage,
@@ -176,3 +808,352 @@ html.low-ram-guard.hyper-liquid-fx #v7ScreenPlayer::after {
     animation: none !important;
   }
 }
+
+/* ============================================================================
+   7. V12 PLAYER LISTENING STRIP, LIVE SYNCED LYRICS, uBLOCK LITE & YOUTUBE HUB
+   ============================================================================ */
+.v12-listen-pill.is-active-pill {
+  background: rgba(var(--liquid-rim), 0.24) !important;
+  border-color: rgba(var(--liquid-rim), 0.78) !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 14px rgba(var(--liquid-rim), 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+}
+
+.v12-lyrics-drawer {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(var(--liquid-rim), 0.14), transparent 65%),
+    linear-gradient(155deg, var(--liquid-card-1, rgba(16, 28, 48, 0.78)), var(--liquid-card-3, rgba(8, 14, 28, 0.90)));
+  border: 1.25px solid rgba(var(--liquid-rim), 0.36);
+  box-shadow: 0 16px 36px -14px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  color: #e2e8f0;
+}
+
+.v12-lyrics-heading {
+  color: rgb(var(--liquid-rim));
+}
+
+.v12-lyric-line {
+  background: transparent;
+  color: rgba(226, 232, 240, 0.70);
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.v12-lyric-line:hover {
+  background: rgba(var(--liquid-rim), 0.10);
+  color: #ffffff;
+}
+
+.v12-lyric-line.is-current-lyric {
+  background: rgba(var(--liquid-rim), 0.22);
+  border-color: rgba(var(--liquid-rim), 0.58);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.84rem;
+  box-shadow: 0 0 16px rgba(var(--liquid-rim), 0.28);
+}
+
+/* Inbuilt uBlock Origin Lite Shield Control Strip in YouTube Hub */
+.v12-ubol-bar {
+  background:
+    radial-gradient(ellipse at 0% 50%, rgba(var(--liquid-rim), 0.16), transparent 60%),
+    linear-gradient(145deg, var(--liquid-card-1, rgba(14, 24, 42, 0.78)), var(--liquid-card-3, rgba(8, 13, 24, 0.88)));
+  border: 1px solid rgba(var(--liquid-rim), 0.38);
+  color: #f1f5f9;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.v12-ubol-shield-dot {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(var(--liquid-rim), 0.18);
+  border: 1px solid rgba(var(--liquid-rim), 0.45);
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.v12-ubol-title {
+  color: rgb(var(--liquid-rim));
+}
+
+.v12-ubol-badge {
+  background: rgba(var(--liquid-rim), 0.18);
+  border: 1px solid rgba(var(--liquid-rim), 0.48);
+  color: rgb(var(--liquid-rim));
+}
+
+.v12-ubol-mode-btn {
+  background: rgba(var(--liquid-rim), 0.08);
+  border: 1px solid rgba(var(--liquid-rim), 0.24);
+  color: rgba(241, 245, 249, 0.82);
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+
+.v12-ubol-mode-btn.is-active-mode {
+  background: rgba(var(--liquid-rim), 0.28);
+  border-color: rgba(var(--liquid-rim), 0.82);
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(var(--liquid-rim), 0.34);
+}
+
+/* Discovery Mood & Recent Chips */
+.v12-yt-chip-scroll {
+  scrollbar-width: none;
+}
+.v12-yt-chip-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.v12-mood-chip {
+  background: rgba(var(--liquid-rim), 0.10);
+  border: 1px solid rgba(var(--liquid-rim), 0.28);
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.v12-mood-chip.is-active-chip,
+.v12-mood-chip:active {
+  background: rgba(var(--liquid-rim), 0.28);
+  border-color: rgba(var(--liquid-rim), 0.82);
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(var(--liquid-rim), 0.30);
+}
+
+.v12-recent-chip {
+  background: rgba(var(--liquid-rim), 0.07);
+  border: 1px solid rgba(var(--liquid-rim), 0.22);
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+/* Upgraded YouTube Hub Cards */
+.v12-yt-thumb-wrap {
+  box-shadow: 0 6px 14px -6px rgba(0, 0, 0, 0.65);
+}
+
+.v12-yt-dur-pill {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(6, 10, 18, 0.86);
+  color: #f8fafc;
+  font-size: 9px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+}
+
+.v12-yt-play-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, rgba(0, 0, 0, 0.36), transparent 72%);
+  color: rgba(255, 255, 255, 0.90);
+  font-size: 16px;
+  opacity: 0.75;
+  transition: opacity 150ms ease;
+}
+
+.v12-yt-card:hover .v12-yt-play-overlay {
+  opacity: 1;
+}
+
+.v12-yt-card.is-playing-card {
+  border-color: rgba(var(--liquid-rim), 0.78) !important;
+  box-shadow: 0 0 20px rgba(var(--liquid-rim), 0.24) !important;
+}
+
+.v12-yt-now-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  background: rgba(var(--liquid-rim), 0.22);
+  border: 1px solid rgba(var(--liquid-rim), 0.55);
+  color: rgb(var(--liquid-rim));
+}
+
+.v12-yt-skeleton {
+  background: rgba(var(--liquid-rim), 0.06);
+  border: 1px solid rgba(var(--liquid-rim), 0.16);
+}
+
+.v12-skel-thumb,
+.v12-skel-line {
+  background: linear-gradient(90deg, rgba(var(--liquid-rim), 0.10), rgba(var(--liquid-rim), 0.22), rgba(var(--liquid-rim), 0.10));
+}
+
+/* Creamy Pink Light Theme Harmony for all V12 components */
+html.light-theme .v12-listen-pill.is-active-pill {
+  background: linear-gradient(145deg, #ec4899, #db2777) !important;
+  border-color: #be185d !important;
+  color: #ffffff !important;
+}
+
+html.light-theme .v12-lyrics-drawer,
+html.light-theme .v12-ubol-bar {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.94), rgba(252, 231, 243, 0.92));
+  border-color: rgba(219, 39, 119, 0.34);
+  color: #1e1b2e;
+  box-shadow: 0 12px 28px -14px rgba(190, 24, 93, 0.22);
+}
+
+html.light-theme .v12-lyric-line {
+  color: #475569;
+}
+
+html.light-theme .v12-lyric-line.is-current-lyric {
+  background: rgba(236, 72, 153, 0.16);
+  border-color: rgba(219, 39, 119, 0.55);
+  color: #9d174d;
+}
+
+html.light-theme .v12-ubol-mode-btn,
+html.light-theme .v12-mood-chip,
+html.light-theme .v12-recent-chip {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(219, 39, 119, 0.28);
+  color: #334155;
+}
+
+html.light-theme .v12-ubol-mode-btn.is-active-mode,
+html.light-theme .v12-mood-chip.is-active-chip {
+  background: linear-gradient(145deg, #ec4899, #db2777);
+  border-color: #be185d;
+  color: #ffffff;
+}
+
+/* ============================================================================
+   8. OBSIDIAN FURY — SUPERCAR COCKPIT LUXURY & SIGNATURE CRIMSON ROSE HERO
+   ============================================================================ */
+.obsidian-rose-hero {
+  display: none;
+  position: relative;
+  width: clamp(64px, 11vh, 88px);
+  height: clamp(64px, 11vh, 88px);
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(229, 29, 54, 0.55);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.88), 0 0 28px rgba(168, 13, 37, 0.42);
+  background: #08090C;
+}
+.obsidian-rose-hero img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  filter: contrast(1.06) saturate(1.08);
+}
+.obsidian-rose-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(circle at 50% 48%, transparent 56%, rgba(8, 9, 12, 0.85) 100%);
+  pointer-events: none;
+}
+
+html.obsidian-fury-armaco .obsidian-rose-hero {
+  display: block;
+}
+
+html.obsidian-fury-armaco #splash {
+  background:
+    radial-gradient(ellipse at 50% 24%, rgba(168, 13, 37, 0.24), transparent 56%),
+    radial-gradient(ellipse at 50% 88%, rgba(229, 29, 54, 0.12), transparent 52%),
+    #08090C !important;
+}
+
+html.obsidian-fury-armaco #splash .splash-glass-card {
+  background: linear-gradient(165deg, rgba(23, 25, 31, 0.94) 0%, rgba(16, 17, 21, 0.97) 58%, rgba(8, 9, 12, 0.99) 100%) !important;
+  border: 1px solid rgba(195, 198, 205, 0.16) !important;
+  border-top: 2px solid #E51D36 !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 83, 109, 0.22),
+    0 28px 64px rgba(0, 0, 0, 0.95),
+    0 0 40px rgba(168, 13, 37, 0.24) !important;
+}
+
+html.obsidian-fury-armaco #splashTitle {
+  background: linear-gradient(95deg, #F5F5F7 0%, #FF536D 54%, #E51D36 100%) !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+}
+
+html.obsidian-fury-armaco #splashCta {
+  background: linear-gradient(135deg, #E51D36 0%, #A80D25 100%) !important;
+  border: 1px solid rgba(255, 83, 109, 0.72) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 10px 28px rgba(229, 29, 54, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
+}
+
+html.obsidian-fury-armaco #splashAutoBar {
+  background: linear-gradient(90deg, #FF536D 0%, #FFFFFF 65%, #C3C6CD 100%);
+}
+
+#v94MainBottomNav .v7-nav-tab {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html.obsidian-fury-armaco #v10ThemeDock {
+  background: rgba(16, 17, 21, 0.92);
+  border-color: rgba(229, 29, 54, 0.42);
+}
+
+html.obsidian-fury-armaco #v10ThemeDock .v10-theme-chip.active {
+  background: linear-gradient(135deg, rgba(229, 29, 54, 0.34), rgba(168, 13, 37, 0.24));
+  border-color: #E51D36;
+  color: #F5F5F7;
+  box-shadow: 0 0 14px rgba(229, 29, 54, 0.42), inset 0 1px 0 rgba(255, 83, 109, 0.32);
+}
+
+html.obsidian-fury-armaco #v11ModernGlassCard {
+  background: linear-gradient(160deg, rgba(32, 35, 43, 0.76), rgba(16, 17, 21, 0.90));
+  border: 1px solid rgba(195, 198, 205, 0.16);
+  border-top: 1px solid rgba(229, 29, 54, 0.46);
+  box-shadow: inset 0 1px 0 rgba(255, 83, 109, 0.16), 0 14px 32px -16px rgba(0, 0, 0, 0.88);
+}
+
+html.obsidian-fury-armaco #v7PlayerTitle {
+  color: #F5F5F7 !important;
+}
+
+html.obsidian-fury-armaco #v7PlayerSub,
+html.obsidian-fury-armaco #v7TimeCur {
+  color: #FF536D !important;
+}
+
+html.obsidian-fury-armaco #v7TimeDur {
+  color: #9B9FA9 !important;
+}
+
+html.obsidian-fury-armaco #v7SeekSlider {
+  accent-color: #E51D36;
+}
+
+html.obsidian-fury-armaco #v94MainBottomNav {
+  border-top: 1px solid rgba(229, 29, 54, 0.44) !important;
+}
+
+html.obsidian-fury-armaco #v94MainBottomNav .v7-nav-tab[aria-selected="true"],
+html.obsidian-fury-armaco #v94MainBottomNav .v7-nav-tab.active {
+  background: linear-gradient(135deg, rgba(229, 29, 54, 0.28), rgba(168, 13, 37, 0.20)) !important;
+  border-color: rgba(255, 83, 109, 0.65) !important;
+  color: #F5F5F7 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 83, 109, 0.28), 0 0 14px rgba(229, 29, 54, 0.30) !important;
+}
+
+

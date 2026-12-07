@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -144,15 +145,24 @@ object PoTokenManager {
 
         if (hasFreshPot) {
             val pot = bundle!!.poToken!!
-            parts.add("player_client=web,mweb,android_vr,tv_embedded")
+            // Prioritize clients that do not require an external JS challenge solver on Android,
+            // while still supplying the harvested PO Token for web/mweb fallback clients.
+            parts.add("player_client=android_vr,tv_embedded,web_safari,mweb,web")
             parts.add("po_token=web+$pot,mweb+$pot")
         } else {
-            parts.add("player_client=android_vr,ios,tv_embedded,mweb,web")
+            parts.add("player_client=android_vr,tv_embedded,web_safari,ios,mweb")
         }
         if (hasVis) {
             parts.add("visitor_data=${bundle!!.visitorData!!}")
         }
         return "youtube:${parts.joinToString(";")}"
+    }
+
+    /** Secondary client-only extractor-args used when a primary PO Token or client yields no formats. */
+    fun buildFallbackYtDlpExtractorArgs(stage: Int): String? = when (stage) {
+        1 -> "youtube:player_client=android_vr,tv_embedded,web_safari,ios"
+        2 -> "youtube:player_client=tv_embedded,android_vr,mweb"
+        else -> null
     }
 
     /** Synchronous InnerTube `/youtubei/v1/visitor_id` fetch for fresh VisitorData without WebView. */
@@ -247,6 +257,7 @@ object PoTokenManager {
             try {
                 val wv = WebView(appCtx)
                 webView = wv
+                WebViewRenderGuard.configureSafeLayer(wv)
                 wv.settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
@@ -311,6 +322,11 @@ object PoTokenManager {
                             """.trimIndent(),
                             null
                         )
+                    }
+
+                    override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                        finishMint()
+                        return true
                     }
                 }
 
