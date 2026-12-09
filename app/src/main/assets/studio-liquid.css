@@ -67,47 +67,47 @@
   --liquid-pill-bg: rgba(8, 20, 40, 0.72);
 }
 
-/* 1. LAMBO AURORA — Forged Carbon Supercar Cockpit × Liquid Chrome */
+/* 1. LAMBO AURORA — Photorealistic Red Lambo × Moonlit Waterfall × Deep Obsidian Glass */
 :root.obsidian-fury-armaco {
-  --bg-deep: #07080D;
-  --bg-secondary: #0F1119;
-  --panel-primary: #141621;
-  --panel-elevated: #1C1F2E;
-  --graphite: #262C3D;
-  --crimson: #D71935;
-  --blood-red: #650D20;
-  --rose-highlight: #FF5C9A;
-  --aurora-violet: #A855F7;
-  --electric-blue: #258FFF;
-  --metallic-silver: #D4DCE8;
-  --text-primary: #F3F6FB;
-  --text-secondary: #9EA8BC;
-  --success: #22C55E;
-  --warning: #E5B84B;
-  --danger: #D71935;
+  --bg-deep: #020307;
+  --bg-secondary: #060810;
+  --panel-primary: #090B14;
+  --panel-elevated: #111422;
+  --graphite: #1E2436;
+  --crimson: #FF0A33;
+  --blood-red: #7A0019;
+  --rose-highlight: #FF2E78;
+  --aurora-violet: #B84DFF;
+  --electric-blue: #1E96FF;
+  --metallic-silver: #E2EAF6;
+  --text-primary: #F8FAFF;
+  --text-secondary: #A9B5CC;
+  --success: #22E56D;
+  --warning: #FFC83D;
+  --danger: #FF0A33;
 
-  --tb-bg-deep: #07080D;
-  --tb-bg-carbon: #0F111A;
-  --tb-surface-1: rgba(20, 21, 31, 0.92);
-  --tb-surface-2: rgba(9, 10, 16, 0.97);
-  --tb-surface-glass: rgba(14, 15, 24, 0.86);
-  --tb-chrome: #D4DCE8;
-  --tb-chrome-dim: rgba(212, 220, 232, 0.20);
-  --tb-accent: #D71935;
-  --tb-accent-rgb: 215, 25, 53;
-  --tb-accent-deep: #650D20;
-  --tb-accent-2: #258FFF;
-  --tb-accent-2-rgb: 37, 143, 255;
-  --tb-accent-3: #FF5C9A;
-  --tb-accent-3-rgb: 255, 92, 154;
-  --tb-accent-aurora: #A855F7;
-  --tb-accent-aurora-rgb: 168, 85, 247;
-  --tb-chrome-blade: linear-gradient(90deg, rgba(255, 92, 154, 0) 0%, rgba(255, 92, 154, 0.68) 16%, rgba(215, 25, 53, 0.92) 36%, rgba(226, 232, 240, 0.98) 52%, rgba(168, 85, 247, 0.82) 70%, rgba(37, 143, 255, 0.86) 86%, rgba(37, 143, 255, 0) 100%);
-  --tb-text: #F3F6FB;
-  --tb-text-muted: #9EA8BC;
-  --tb-play-bg: linear-gradient(145deg, #FF476F 0%, #D71935 46%, #650D20 100%);
+  --tb-bg-deep: #020307;
+  --tb-bg-carbon: #060810;
+  --tb-surface-1: rgba(7, 9, 16, 0.72);
+  --tb-surface-2: rgba(2, 3, 8, 0.86);
+  --tb-surface-glass: rgba(5, 7, 14, 0.68);
+  --tb-chrome: #E2EAF6;
+  --tb-chrome-dim: rgba(226, 234, 246, 0.24);
+  --tb-accent: #FF1238;
+  --tb-accent-rgb: 255, 18, 56;
+  --tb-accent-deep: #7A0019;
+  --tb-accent-2: #1E96FF;
+  --tb-accent-2-rgb: 30, 150, 255;
+  --tb-accent-3: #FF2E78;
+  --tb-accent-3-rgb: 255, 46, 120;
+  --tb-accent-aurora: #B84DFF;
+  --tb-accent-aurora-rgb: 184, 77, 255;
+  --tb-chrome-blade: linear-gradient(90deg, rgba(255, 46, 120, 0) 0%, rgba(255, 46, 120, 0.78) 14%, rgba(255, 10, 51, 0.98) 36%, rgba(240, 246, 255, 1) 52%, rgba(184, 77, 255, 0.88) 70%, rgba(30, 150, 255, 0.94) 86%, rgba(30, 150, 255, 0) 100%);
+  --tb-text: #F8FAFF;
+  --tb-text-muted: #A9B5CC;
+  --tb-play-bg: linear-gradient(145deg, #FF3B66 0%, #FF0A33 44%, #8F001F 100%);
   --tb-play-text: #FFFFFF;
-  --tb-slider-grad: linear-gradient(90deg, #650D20 0%, #D71935 38%, #FF5C9A 70%, #258FFF 100%);
+  --tb-slider-grad: linear-gradient(90deg, #8F001F 0%, #FF0A33 34%, #FF2E78 66%, #1E96FF 100%);
 
   /* Bespoke Geometry Tokens — Lambo Aurora: Sharp Angular Supercar Cockpit */
   --tb-radius-stage: 16px;
@@ -122,25 +122,25 @@
   --tb-stage-blur: 10px;
   --tb-brand-tracking: 0.22em;
 
-  --liquid-rim: 215, 25, 53;
-  --liquid-rim-2: 37, 143, 255;
-  --liquid-light: #F3F6FB;
-  --liquid-specular: rgba(212, 220, 232, 0.28);
-  --liquid-panel-1: rgba(20, 21, 31, 0.92);
-  --liquid-panel-2: rgba(9, 10, 16, 0.97);
-  --liquid-panel-3: rgba(15, 16, 25, 0.95);
-  --liquid-deck-core: rgba(7, 8, 13, 0.96);
-  --liquid-nav-1: rgba(18, 19, 29, 0.94);
-  --liquid-nav-2: rgba(8, 9, 15, 0.98);
-  --liquid-card-1: rgba(22, 23, 35, 0.86);
-  --liquid-card-2: rgba(12, 13, 21, 0.94);
-  --liquid-card-3: rgba(8, 9, 15, 0.97);
-  --liquid-card-safe-1: rgba(22, 23, 35, 0.96);
-  --liquid-card-safe-2: rgba(9, 10, 16, 0.99);
-  --liquid-orb-1: #FF5C9A;
-  --liquid-orb-2: #258FFF;
+  --liquid-rim: 255, 18, 56;
+  --liquid-rim-2: 30, 150, 255;
+  --liquid-light: #F8FAFF;
+  --liquid-specular: rgba(232, 240, 255, 0.32);
+  --liquid-panel-1: rgba(7, 9, 16, 0.72);
+  --liquid-panel-2: rgba(2, 3, 8, 0.86);
+  --liquid-panel-3: rgba(5, 7, 13, 0.80);
+  --liquid-deck-core: rgba(3, 4, 9, 0.88);
+  --liquid-nav-1: rgba(6, 8, 15, 0.82);
+  --liquid-nav-2: rgba(2, 3, 7, 0.92);
+  --liquid-card-1: rgba(8, 10, 18, 0.70);
+  --liquid-card-2: rgba(3, 4, 9, 0.82);
+  --liquid-card-3: rgba(2, 3, 7, 0.88);
+  --liquid-card-safe-1: rgba(9, 11, 20, 0.86);
+  --liquid-card-safe-2: rgba(3, 4, 9, 0.94);
+  --liquid-orb-1: #FF2E78;
+  --liquid-orb-2: #1E96FF;
   --liquid-orb-text: #FFFFFF;
-  --liquid-pill-bg: rgba(16, 17, 27, 0.88);
+  --liquid-pill-bg: rgba(5, 7, 13, 0.76);
 }
 
 /* 2. ROSE EDITION — Haute Couture Velvet Plum & Pearl Crystal Glass */

@@ -653,7 +653,8 @@ object SealYtDlpEngine {
         workDir: File,
         tokenBundle: PoTokenManager.TokenBundle?,
         onProcessId: (String) -> Unit,
-        onProgress: (percent: Int, message: String) -> Unit
+        onProgress: (percent: Int, message: String) -> Unit,
+        isCancelled: () -> Boolean = { false }
     ): SealDownloadResult {
         if (!ensureInitialized(context)) {
             throw IllegalStateException("yt-dlp engine unavailable (${lastInitError ?: "unsupported runtime"})")
@@ -676,6 +677,7 @@ object SealYtDlpEngine {
         val rawAudioStage = !wantVideo
 
         data class AttemptPlan(
+            val id: String,
             val label: String,
             val relaxedFormat: Boolean,
             val overrideExtractorArgs: String?,
@@ -691,36 +693,42 @@ object SealYtDlpEngine {
         val hasFreshPoToken = activeTokenBundle?.isFresh() == true
         val hasAuthCookies = isYouTube && cookiesFile != null && PoTokenManager.hasAuthenticatedYouTubeCookies()
         val potTag = if (hasFreshPoToken) " + PO Token" else ""
+        val ytdlpBucket = when {
+            !isYouTube -> ConversionPriorityMemory.BUCKET_YTDLP_OTHER
+            wantVideo -> ConversionPriorityMemory.BUCKET_YTDLP_YT_VIDEO
+            else -> ConversionPriorityMemory.BUCKET_YTDLP_YT_AUDIO
+        }
         // CRITICAL: Never send --cookies with cookieless android_vr/android_sdkless/tv_simply/ios clients;
         // yt-dlp skips android_vr whenever --cookies is present. Conversely, if user signed in via WebView,
         // prioritize authenticated web_safari/tv/mweb + --cookies first to clear bot checks immediately.
-        val plans = if (isYouTube) {
+        val defaultPlans = if (isYouTube) {
             when {
                 hasAuthCookies -> listOf(
-                    AttemptPlan("Seal Authenticated", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=web_safari,tv,mweb", omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
-                    AttemptPlan("Seal Session Default", relaxedFormat = true, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false),
-                    AttemptPlan("Seal Android VR", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, forceIpv4 = true),
-                    AttemptPlan("Seal TV / iOS", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_embedded,ios,web_embedded", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
+                    AttemptPlan("auth_web_safari", "Seal Authenticated", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=web_safari,tv,mweb", omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
+                    AttemptPlan("auth_session_default", "Seal Session Default", relaxedFormat = true, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false),
+                    AttemptPlan("android_vr", "Seal Android VR", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, forceIpv4 = true),
+                    AttemptPlan("tv_ios", "Seal TV / iOS", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_embedded,ios,web_embedded", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
                 )
                 hasFreshPoToken -> listOf(
-                    AttemptPlan("Seal yt-dlp$potTag", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
-                    AttemptPlan("Seal Android VR", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, forceIpv4 = true),
-                    AttemptPlan("Seal TV / Safari", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_embedded,tv_simply,web_safari", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false),
-                    AttemptPlan("Seal Mobile iOS", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=ios,android_vr,mweb", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, forceIpv4 = false)
+                    AttemptPlan("pot_default", "Seal yt-dlp$potTag", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
+                    AttemptPlan("android_vr", "Seal Android VR", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, forceIpv4 = true),
+                    AttemptPlan("tv_safari", "Seal TV / Safari", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_embedded,tv_simply,web_safari", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false),
+                    AttemptPlan("mobile_ios", "Seal Mobile iOS", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=ios,android_vr,mweb", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, forceIpv4 = false)
                 )
                 else -> listOf(
-                    AttemptPlan("Seal Android VR", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, forceIpv4 = true),
-                    AttemptPlan("Seal TV / Safari", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_embedded,tv_simply,web_safari", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false),
-                    AttemptPlan("Seal Session Auth", relaxedFormat = true, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false),
-                    AttemptPlan("Seal Mobile iOS", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=ios,web_embedded,mweb", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = false, enableRemoteEjs = true, forceIpv4 = false)
+                    AttemptPlan("android_vr", "Seal Android VR", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, forceIpv4 = true),
+                    AttemptPlan("tv_safari", "Seal TV / Safari", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_embedded,tv_simply,web_safari", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false),
+                    AttemptPlan("session_auth", "Seal Session Auth", relaxedFormat = true, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false),
+                    AttemptPlan("mobile_ios", "Seal Mobile iOS", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=ios,web_embedded,mweb", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = false, enableRemoteEjs = true, forceIpv4 = false)
                 )
             }
         } else {
             listOf(
-                AttemptPlan("Seal yt-dlp", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg),
-                AttemptPlan("Seal Auto-Quality", relaxedFormat = true, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = true, useCookies = false, useFfmpeg = false)
+                AttemptPlan("generic_default", "Seal yt-dlp", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg),
+                AttemptPlan("generic_auto", "Seal Auto-Quality", relaxedFormat = true, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = true, useCookies = false, useFfmpeg = false)
             )
         }
+        val plans = ConversionPriorityMemory.prioritize(context, ytdlpBucket, defaultPlans) { it.id }
 
         val maxStagePct = if (rawAudioStage) 72 else 92
         val spanFactor = if (rawAudioStage) 0.62f else 0.82f
@@ -729,6 +737,7 @@ object SealYtDlpEngine {
         var retriedAfterLiveUpdate = false
         var mintedMidCascade = false
         for ((attemptIdx, plan) in plans.withIndex()) {
+            if (isCancelled()) throw InterruptedException("Cancelled")
             val outDir = File(workDir, "seal_out_$attemptIdx").apply { mkdirs() }
             val titleFile = File(outDir, "tb_title.txt")
             // Pure-ASCII output file avoids Android filesystem errors on Unicode/emoji/long YouTube titles
@@ -840,8 +849,11 @@ object SealYtDlpEngine {
                 val title = parsedTitle?.takeIf { it.isNotBlank() }
                     ?: produced.nameWithoutExtension.takeIf { it.isNotBlank() && it != "tb_media" }
                     ?: "TigerBeats Track"
+                ConversionPriorityMemory.recordSuccess(context, ytdlpBucket, plan.id)
                 return SealDownloadResult(produced, title, mime, ext)
             } catch (e: Exception) {
+                if (isCancelled()) throw e
+                ConversionPriorityMemory.recordFailure(context, ytdlpBucket, plan.id)
                 val tailLine = capturedErrLine.get() ?: synchronized(recentLines) {
                     recentLines.lastOrNull { !it.startsWith("[download]") } ?: recentLines.lastOrNull()
                 }
@@ -906,18 +918,23 @@ object SealYtDlpEngine {
         val url = MediaLink.canonicalOrDirectMedia(videoIdOrUrl) ?: return null
         val isYt = MediaLink.extractVideoId(url) != null
         val tokenBundle = PoTokenManager.getCached(context)
-        val extractorCascade = if (isYt) {
+        val defaultCascade = if (isYt) {
             listOf(
-                "youtube:player_client=android_vr,android_sdkless",
-                "youtube:player_client=tv_simply,web_safari",
-                PoTokenManager.buildYtDlpExtractorArgs(tokenBundle),
-                null
+                "android_vr" to "youtube:player_client=android_vr,android_sdkless",
+                "tv_safari" to "youtube:player_client=tv_simply,web_safari",
+                "pot_token" to PoTokenManager.buildYtDlpExtractorArgs(tokenBundle),
+                "default" to null
             )
         } else {
-            listOf(null)
+            listOf("default" to null)
         }
+        val extractorCascade = ConversionPriorityMemory.prioritize(
+            context,
+            ConversionPriorityMemory.BUCKET_YTDLP_STREAM_FALLBACK,
+            defaultCascade
+        ) { it.first }
 
-        for (extractorArgs in extractorCascade) {
+        for ((planId, extractorArgs) in extractorCascade) {
             try {
                 val req = YoutubeDLRequest(url).apply {
                     addOption("--no-playlist")
@@ -935,9 +952,14 @@ object SealYtDlpEngine {
                 }
                 val resp = YoutubeDL.getInstance().execute(req)
                 val lines = resp.out.orEmpty().lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-                val streamUrl = lines.firstOrNull { it.startsWith("https://") } ?: continue
+                val streamUrl = lines.firstOrNull { it.startsWith("https://") }
+                if (streamUrl == null) {
+                    ConversionPriorityMemory.recordFailure(context, ConversionPriorityMemory.BUCKET_YTDLP_STREAM_FALLBACK, planId)
+                    continue
+                }
                 val title = lines.firstOrNull { !it.startsWith("https://") } ?: "YouTube Audio"
                 val mime = if (streamUrl.contains("mime=audio%2Fwebm", ignoreCase = true)) "audio/webm" else "audio/mp4"
+                ConversionPriorityMemory.recordSuccess(context, ConversionPriorityMemory.BUCKET_YTDLP_STREAM_FALLBACK, planId)
                 return ResolvedStream(
                     streamUrl = streamUrl,
                     title = title,
@@ -947,7 +969,8 @@ object SealYtDlpEngine {
                     userAgent = YouTubeGatewayClient.UA_CHROME_MOBILE
                 )
             } catch (e: Exception) {
-                Log.w(TAG, "yt-dlp stream fallback attempt failed: ${e.message}")
+                ConversionPriorityMemory.recordFailure(context, ConversionPriorityMemory.BUCKET_YTDLP_STREAM_FALLBACK, planId)
+                Log.w(TAG, "yt-dlp stream fallback attempt ($planId) failed: ${e.message}")
             }
         }
         return null
@@ -1202,60 +1225,92 @@ object SealYtDlpEngine {
         }
     }
 
+    private data class FfmpegPass(
+        val id: String,
+        val label: String,
+        val args: List<String>
+    )
+
+    /**
+     * Runs a single named FFmpeg HD mux strategy ([ConversionPriorityMemory.MUX_FFMPEG_COPY] or
+     * [ConversionPriorityMemory.MUX_FFMPEG_VCOPY_AAC]) so callers coordinating FFmpeg and native
+     * MediaMuxer can execute them in automatically learned priority order.
+     */
+    fun runFfmpegMuxStrategy(
+        context: Context,
+        strategyId: String,
+        videoFile: File,
+        audioFile: File,
+        outputFile: File,
+        title: String? = null,
+        isCancelled: () -> Boolean = { false }
+    ): Boolean {
+        if (isCancelled()) return false
+        ensureInitialized(context)
+        ensureCppSharedLib(context)
+        if (!hasExtractedFfmpegLibs(context) || !hasCppSharedLib(context)) repairFfmpegIfNeeded(context)
+        val ffmpegBin = findBundledFfmpegBinary(context) ?: return false
+
+        val cmd = ArrayList<String>().apply {
+            add(ffmpegBin.absolutePath); add("-nostdin"); add("-hide_banner"); add("-loglevel"); add("info")
+            add("-y")
+            add("-i"); add(videoFile.absolutePath)
+            add("-i"); add(audioFile.absolutePath)
+            add("-map"); add("0:v:0")
+            add("-map"); add("1:a:0")
+            add("-sn"); add("-dn")
+            if (strategyId == ConversionPriorityMemory.MUX_FFMPEG_VCOPY_AAC) {
+                add("-c:v"); add("copy")
+                add("-c:a"); add("aac")
+                add("-b:a"); add("192k")
+            } else {
+                add("-c"); add("copy")
+            }
+            add("-shortest")
+            add("-movflags"); add("+faststart")
+            if (!title.isNullOrBlank()) {
+                add("-metadata"); add("title=$title")
+            }
+            add(outputFile.absolutePath)
+        }
+        outputFile.delete()
+        val ok = runBundledFfmpegCommand(context, cmd, outputFile, "FFmpeg HD Mux")
+        if (!ok) outputFile.delete()
+        return ok
+    }
+
     /**
      * Muxes separate adaptive video + audio files (from YouTube adaptiveFormats) into a single playable MP4
-     * using the bundled FFmpeg binary.
+     * using the bundled FFmpeg binary, automatically prioritizing the FFmpeg mux set that worked last time.
      */
     fun muxVideoAndAudioWithFfmpeg(
         context: Context,
         videoFile: File,
         audioFile: File,
         outputFile: File,
-        title: String? = null
+        title: String? = null,
+        isCancelled: () -> Boolean = { false }
     ): Boolean {
-        ensureInitialized(context)
-        ensureCppSharedLib(context)
-        if (!hasExtractedFfmpegLibs(context) || !hasCppSharedLib(context)) repairFfmpegIfNeeded(context)
-        val ffmpegBin = findBundledFfmpegBinary(context) ?: return false
+        val strategies = ConversionPriorityMemory.prioritize(
+            context,
+            ConversionPriorityMemory.BUCKET_HD_MUX,
+            listOf(
+                ConversionPriorityMemory.MUX_FFMPEG_COPY,
+                ConversionPriorityMemory.MUX_FFMPEG_VCOPY_AAC
+            )
+        ) { it }
 
-        val cmdCopy = ArrayList<String>().apply {
-            add(ffmpegBin.absolutePath); add("-nostdin"); add("-hide_banner"); add("-loglevel"); add("info")
-            add("-y")
-            add("-i"); add(videoFile.absolutePath)
-            add("-i"); add(audioFile.absolutePath)
-            add("-map"); add("0:v:0")
-            add("-map"); add("1:a:0")
-            add("-sn"); add("-dn")
-            add("-c"); add("copy")
-            add("-shortest")
-            add("-movflags"); add("+faststart")
-            if (!title.isNullOrBlank()) {
-                add("-metadata"); add("title=$title")
+        for (strategyId in strategies) {
+            if (isCancelled()) return false
+            if (runFfmpegMuxStrategy(context, strategyId, videoFile, audioFile, outputFile, title, isCancelled)) {
+                ConversionPriorityMemory.recordSuccess(context, ConversionPriorityMemory.BUCKET_HD_MUX, strategyId)
+                return true
             }
-            add(outputFile.absolutePath)
-        }
-        if (runBundledFfmpegCommand(context, cmdCopy, outputFile, "FFmpeg HD Mux")) return true
-
-        outputFile.delete()
-        val cmdAac = ArrayList<String>().apply {
-            add(ffmpegBin.absolutePath); add("-nostdin"); add("-hide_banner"); add("-loglevel"); add("info")
-            add("-y")
-            add("-i"); add(videoFile.absolutePath)
-            add("-i"); add(audioFile.absolutePath)
-            add("-map"); add("0:v:0")
-            add("-map"); add("1:a:0")
-            add("-sn"); add("-dn")
-            add("-c:v"); add("copy")
-            add("-c:a"); add("aac")
-            add("-b:a"); add("192k")
-            add("-shortest")
-            add("-movflags"); add("+faststart")
-            if (!title.isNullOrBlank()) {
-                add("-metadata"); add("title=$title")
+            if (!isCancelled()) {
+                ConversionPriorityMemory.recordFailure(context, ConversionPriorityMemory.BUCKET_HD_MUX, strategyId)
             }
-            add(outputFile.absolutePath)
         }
-        return runBundledFfmpegCommand(context, cmdAac, outputFile, "FFmpeg HD Mux")
+        return false
     }
 
     /**
@@ -1272,7 +1327,8 @@ object SealYtDlpEngine {
         eqLow: Float = 0f,
         eqMid: Float = 0f,
         eqHigh: Float = 0f,
-        onProgress: ((percent: Int, message: String) -> Unit)? = null
+        onProgress: ((percent: Int, message: String) -> Unit)? = null,
+        isCancelled: () -> Boolean = { false }
     ): Boolean = transcodeFormatWithBundledFfmpeg(
         context = context,
         inputFile = inputFile,
@@ -1283,13 +1339,15 @@ object SealYtDlpEngine {
         eqLow = eqLow,
         eqMid = eqMid,
         eqHigh = eqHigh,
-        onProgress = onProgress
+        onProgress = onProgress,
+        isCancelled = isCancelled
     )
 
     /**
      * Multi-format on-device FFmpeg transcoder supporting `mp3`, `m4a`, `wav`, `flac`, and `mp4`
      * with real-time progress telemetry, subtitle/data stream stripping (`-sn -dn`), optional
-     * target resolution scaling (`maxHeight`), and optional 3-band parametric EQ.
+     * target resolution scaling (`maxHeight`), optional 3-band parametric EQ, and automatic
+     * backend compatibility priority (whichever FFmpeg command set worked last time runs first).
      */
     fun transcodeFormatWithBundledFfmpeg(
         context: Context,
@@ -1302,8 +1360,10 @@ object SealYtDlpEngine {
         eqMid: Float = 0f,
         eqHigh: Float = 0f,
         maxHeight: Int = 0,
-        onProgress: ((percent: Int, message: String) -> Unit)? = null
+        onProgress: ((percent: Int, message: String) -> Unit)? = null,
+        isCancelled: () -> Boolean = { false }
     ): Boolean {
+        if (isCancelled()) return false
         ensureInitialized(context)
         ensureCppSharedLib(context)
         if (!hasExtractedFfmpegLibs(context) || !hasCppSharedLib(context)) {
@@ -1326,138 +1386,244 @@ object SealYtDlpEngine {
         val eqFilter = buildThreeBandEqFilter(eqLow, eqMid, eqHigh)
         val eqTag = if (eqFilter != null) " + EQ" else ""
 
-        fun baseArgs(): ArrayList<String> = ArrayList<String>().apply {
+        fun baseArgs(resilientInput: Boolean = false): ArrayList<String> = ArrayList<String>().apply {
             add(ffmpegBin.absolutePath)
             add("-nostdin"); add("-hide_banner"); add("-loglevel"); add("info")
             add("-y")
+            if (resilientInput) {
+                add("-err_detect"); add("ignore_err")
+                add("-fflags"); add("+genpts")
+            }
             add("-i"); add(inputFile.absolutePath)
         }
 
-        return when (fmt) {
+        val (bucket, defaultPasses) = when (fmt) {
             "mp3" -> {
-                val label = "FFmpeg ${safeBitrate}k MP3$eqTag"
-                val cmdMp3 = baseArgs().apply {
-                    add("-map"); add("0:a:0"); add("-vn"); add("-sn"); add("-dn")
-                    if (eqFilter != null) { add("-af"); add(eqFilter) }
-                    add("-c:a"); add("libmp3lame"); add("-b:a"); add("${safeBitrate}k")
-                    add("-id3v2_version"); add("3")
-                    if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
-                    add(outputFile.absolutePath)
-                }
-                if (runBundledFfmpegCommand(context, cmdMp3, outputFile, label, onProgress)) return true
-
-                outputFile.delete()
-                val cmdMp3Norm = baseArgs().apply {
-                    add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
-                    add("-c:a"); add("libmp3lame"); add("-b:a"); add("${safeBitrate}k")
-                    if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
-                    add(outputFile.absolutePath)
-                }
-                runBundledFfmpegCommand(context, cmdMp3Norm, outputFile, "FFmpeg ${safeBitrate}k MP3", onProgress)
+                val labelEq = "FFmpeg ${safeBitrate}k MP3$eqTag"
+                ConversionPriorityMemory.BUCKET_FFMPEG_MP3 to listOf(
+                    FfmpegPass(
+                        id = "mp3_direct",
+                        label = labelEq,
+                        args = baseArgs().apply {
+                            add("-map"); add("0:a:0"); add("-vn"); add("-sn"); add("-dn")
+                            if (eqFilter != null) { add("-af"); add(eqFilter) }
+                            add("-c:a"); add("libmp3lame"); add("-b:a"); add("${safeBitrate}k")
+                            add("-id3v2_version"); add("3")
+                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            add(outputFile.absolutePath)
+                        }
+                    ),
+                    FfmpegPass(
+                        id = "mp3_norm_44k",
+                        label = labelEq,
+                        args = baseArgs().apply {
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
+                            if (eqFilter != null) { add("-af"); add(eqFilter) }
+                            add("-c:a"); add("libmp3lame"); add("-b:a"); add("${safeBitrate}k")
+                            add("-id3v2_version"); add("3")
+                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            add(outputFile.absolutePath)
+                        }
+                    ),
+                    FfmpegPass(
+                        id = "mp3_resilient",
+                        label = "FFmpeg ${safeBitrate}k MP3",
+                        args = baseArgs(resilientInput = true).apply {
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
+                            add("-c:a"); add("libmp3lame"); add("-b:a"); add("${safeBitrate}k")
+                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            add(outputFile.absolutePath)
+                        }
+                    )
+                )
             }
             "m4a" -> {
                 val aacBitrate = safeBitrate.coerceIn(128, 320)
-                val label = "FFmpeg ${aacBitrate}k M4A$eqTag"
-                val cmdM4a = baseArgs().apply {
-                    add("-map"); add("0:a:0"); add("-vn"); add("-sn"); add("-dn")
-                    if (eqFilter != null) { add("-af"); add(eqFilter) }
-                    add("-c:a"); add("aac"); add("-b:a"); add("${aacBitrate}k")
-                    add("-movflags"); add("+faststart")
-                    if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
-                    add(outputFile.absolutePath)
-                }
-                if (runBundledFfmpegCommand(context, cmdM4a, outputFile, label, onProgress)) return true
-
-                outputFile.delete()
-                val cmdM4aNorm = baseArgs().apply {
-                    add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
-                    add("-c:a"); add("aac"); add("-b:a"); add("${aacBitrate}k")
-                    add("-movflags"); add("+faststart")
-                    if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
-                    add(outputFile.absolutePath)
-                }
-                runBundledFfmpegCommand(context, cmdM4aNorm, outputFile, "FFmpeg ${aacBitrate}k M4A", onProgress)
+                val labelEq = "FFmpeg ${aacBitrate}k M4A$eqTag"
+                ConversionPriorityMemory.BUCKET_FFMPEG_M4A to listOf(
+                    FfmpegPass(
+                        id = "m4a_direct",
+                        label = labelEq,
+                        args = baseArgs().apply {
+                            add("-map"); add("0:a:0"); add("-vn"); add("-sn"); add("-dn")
+                            if (eqFilter != null) { add("-af"); add(eqFilter) }
+                            add("-c:a"); add("aac"); add("-b:a"); add("${aacBitrate}k")
+                            add("-movflags"); add("+faststart")
+                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            add(outputFile.absolutePath)
+                        }
+                    ),
+                    FfmpegPass(
+                        id = "m4a_norm_44k",
+                        label = labelEq,
+                        args = baseArgs().apply {
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
+                            if (eqFilter != null) { add("-af"); add(eqFilter) }
+                            add("-c:a"); add("aac"); add("-b:a"); add("${aacBitrate}k")
+                            add("-movflags"); add("+faststart")
+                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            add(outputFile.absolutePath)
+                        }
+                    ),
+                    FfmpegPass(
+                        id = "m4a_resilient",
+                        label = "FFmpeg ${aacBitrate}k M4A",
+                        args = baseArgs(resilientInput = true).apply {
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
+                            add("-c:a"); add("aac"); add("-b:a"); add("${aacBitrate}k")
+                            add("-movflags"); add("+faststart")
+                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            add(outputFile.absolutePath)
+                        }
+                    )
+                )
             }
             "wav" -> {
-                val label = "FFmpeg Studio WAV$eqTag"
-                val cmdWav = baseArgs().apply {
-                    add("-map"); add("0:a:0"); add("-vn"); add("-sn"); add("-dn")
-                    if (eqFilter != null) { add("-af"); add(eqFilter) }
-                    add("-ar"); add("44100"); add("-ac"); add("2")
-                    add("-c:a"); add("pcm_s16le")
-                    if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
-                    add(outputFile.absolutePath)
-                }
-                if (runBundledFfmpegCommand(context, cmdWav, outputFile, label, onProgress)) return true
-
-                outputFile.delete()
-                val cmdWavFallback = baseArgs().apply {
-                    add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
-                    add("-c:a"); add("pcm_s16le")
-                    add(outputFile.absolutePath)
-                }
-                runBundledFfmpegCommand(context, cmdWavFallback, outputFile, "FFmpeg Studio WAV", onProgress)
+                val labelEq = "FFmpeg Studio WAV$eqTag"
+                ConversionPriorityMemory.BUCKET_FFMPEG_WAV to listOf(
+                    FfmpegPass(
+                        id = "wav_direct",
+                        label = labelEq,
+                        args = baseArgs().apply {
+                            add("-map"); add("0:a:0"); add("-vn"); add("-sn"); add("-dn")
+                            if (eqFilter != null) { add("-af"); add(eqFilter) }
+                            add("-ar"); add("44100"); add("-ac"); add("2")
+                            add("-c:a"); add("pcm_s16le")
+                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            add(outputFile.absolutePath)
+                        }
+                    ),
+                    FfmpegPass(
+                        id = "wav_compat",
+                        label = labelEq,
+                        args = baseArgs().apply {
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
+                            if (eqFilter != null) { add("-af"); add(eqFilter) }
+                            add("-c:a"); add("pcm_s16le")
+                            add(outputFile.absolutePath)
+                        }
+                    ),
+                    FfmpegPass(
+                        id = "wav_resilient",
+                        label = "FFmpeg Studio WAV",
+                        args = baseArgs(resilientInput = true).apply {
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
+                            add("-c:a"); add("pcm_s16le")
+                            add(outputFile.absolutePath)
+                        }
+                    )
+                )
             }
             "flac" -> {
-                val label = "FFmpeg Lossless FLAC$eqTag"
-                val cmdFlac = baseArgs().apply {
-                    add("-map"); add("0:a:0"); add("-vn"); add("-sn"); add("-dn")
-                    if (eqFilter != null) { add("-af"); add(eqFilter) }
-                    add("-c:a"); add("flac"); add("-compression_level"); add("5")
-                    if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
-                    add(outputFile.absolutePath)
-                }
-                if (runBundledFfmpegCommand(context, cmdFlac, outputFile, label, onProgress)) return true
-
-                outputFile.delete()
-                val cmdFlacFallback = baseArgs().apply {
-                    add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
-                    add("-c:a"); add("flac"); add("-compression_level"); add("5")
-                    add(outputFile.absolutePath)
-                }
-                runBundledFfmpegCommand(context, cmdFlacFallback, outputFile, "FFmpeg Lossless FLAC", onProgress)
+                val labelEq = "FFmpeg Lossless FLAC$eqTag"
+                ConversionPriorityMemory.BUCKET_FFMPEG_FLAC to listOf(
+                    FfmpegPass(
+                        id = "flac_direct",
+                        label = labelEq,
+                        args = baseArgs().apply {
+                            add("-map"); add("0:a:0"); add("-vn"); add("-sn"); add("-dn")
+                            if (eqFilter != null) { add("-af"); add(eqFilter) }
+                            add("-c:a"); add("flac"); add("-compression_level"); add("5")
+                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            add(outputFile.absolutePath)
+                        }
+                    ),
+                    FfmpegPass(
+                        id = "flac_norm_44k",
+                        label = labelEq,
+                        args = baseArgs().apply {
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
+                            if (eqFilter != null) { add("-af"); add(eqFilter) }
+                            add("-c:a"); add("flac"); add("-compression_level"); add("5")
+                            add(outputFile.absolutePath)
+                        }
+                    ),
+                    FfmpegPass(
+                        id = "flac_resilient",
+                        label = "FFmpeg Lossless FLAC",
+                        args = baseArgs(resilientInput = true).apply {
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
+                            add("-c:a"); add("flac"); add("-compression_level"); add("5")
+                            add(outputFile.absolutePath)
+                        }
+                    )
+                )
             }
             else -> {
-                // Pass 1: Fast zero-reencode stream copy with +faststart when no downscale is requested
-                if (maxHeight <= 0) {
-                    val cmdFast = baseArgs().apply {
-                        add("-map"); add("0:v:0"); add("-map"); add("0:a:0?"); add("-sn"); add("-dn")
-                        add("-c:v"); add("copy"); add("-c:a"); add("aac"); add("-b:a"); add("192k")
-                        add("-movflags"); add("+faststart")
-                        if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
-                        add(outputFile.absolutePath)
-                    }
-                    if (runBundledFfmpegCommand(context, cmdFast, outputFile, "FFmpeg Fast MP4", onProgress)) return true
-                    outputFile.delete()
-                }
-
-                // Pass 2: Full H.264 transcode for WebM/VP9/MKV/AVI/3GP or resolution-scaled MP4
                 val scaleFilter = if (maxHeight > 0) "scale=-2:'min(ih,$maxHeight)'" else null
-                val cmdH264 = baseArgs().apply {
-                    add("-map"); add("0:v:0"); add("-map"); add("0:a:0?"); add("-sn"); add("-dn")
-                    if (scaleFilter != null) { add("-vf"); add(scaleFilter) }
-                    add("-c:v"); add("libx264"); add("-preset"); add("veryfast"); add("-crf"); add("23")
-                    add("-pix_fmt"); add("yuv420p"); add("-c:a"); add("aac"); add("-b:a"); add("192k")
-                    add("-movflags"); add("+faststart")
-                    if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
-                    add(outputFile.absolutePath)
+                val mp4Bucket = if (maxHeight > 0) {
+                    ConversionPriorityMemory.BUCKET_FFMPEG_MP4_SCALED
+                } else {
+                    ConversionPriorityMemory.BUCKET_FFMPEG_MP4_FULL
                 }
-                if (runBundledFfmpegCommand(context, cmdH264, outputFile, "FFmpeg H.264 MP4", onProgress)) return true
-
-                // Pass 3: Universal MPEG-4 fallback if libx264 fails on unusual input
-                outputFile.delete()
-                val cmdMpeg4 = baseArgs().apply {
-                    add("-sn"); add("-dn")
-                    if (scaleFilter != null) { add("-vf"); add(scaleFilter) }
-                    add("-c:v"); add("mpeg4"); add("-q:v"); add("4")
-                    add("-c:a"); add("aac"); add("-b:a"); add("192k")
-                    add("-movflags"); add("+faststart")
-                    if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
-                    add(outputFile.absolutePath)
+                val passes = ArrayList<FfmpegPass>(3)
+                if (maxHeight <= 0) {
+                    passes.add(
+                        FfmpegPass(
+                            id = "mp4_copy_aac",
+                            label = "FFmpeg Fast MP4",
+                            args = baseArgs().apply {
+                                add("-map"); add("0:v:0"); add("-map"); add("0:a:0?"); add("-sn"); add("-dn")
+                                add("-c:v"); add("copy"); add("-c:a"); add("aac"); add("-b:a"); add("192k")
+                                add("-movflags"); add("+faststart")
+                                if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                                add(outputFile.absolutePath)
+                            }
+                        )
+                    )
                 }
-                runBundledFfmpegCommand(context, cmdMpeg4, outputFile, "FFmpeg MP4", onProgress)
+                passes.add(
+                    FfmpegPass(
+                        id = "mp4_libx264",
+                        label = "FFmpeg H.264 MP4",
+                        args = baseArgs().apply {
+                            add("-map"); add("0:v:0"); add("-map"); add("0:a:0?"); add("-sn"); add("-dn")
+                            if (scaleFilter != null) { add("-vf"); add(scaleFilter) }
+                            add("-c:v"); add("libx264"); add("-preset"); add("veryfast"); add("-crf"); add("23")
+                            add("-pix_fmt"); add("yuv420p"); add("-c:a"); add("aac"); add("-b:a"); add("192k")
+                            add("-movflags"); add("+faststart")
+                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            add(outputFile.absolutePath)
+                        }
+                    )
+                )
+                passes.add(
+                    FfmpegPass(
+                        id = "mp4_mpeg4",
+                        label = "FFmpeg MP4",
+                        args = baseArgs(resilientInput = true).apply {
+                            add("-sn"); add("-dn")
+                            if (scaleFilter != null) { add("-vf"); add(scaleFilter) }
+                            add("-c:v"); add("mpeg4"); add("-q:v"); add("4")
+                            add("-c:a"); add("aac"); add("-b:a"); add("192k")
+                            add("-movflags"); add("+faststart")
+                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            add(outputFile.absolutePath)
+                        }
+                    )
+                )
+                mp4Bucket to passes
             }
         }
+
+        // Automatically run whichever FFmpeg command set worked last time on this device FIRST.
+        val prioritizedPasses = ConversionPriorityMemory.prioritize(context, bucket, defaultPasses) { it.id }
+        for (pass in prioritizedPasses) {
+            if (isCancelled()) {
+                outputFile.delete()
+                return false
+            }
+            outputFile.delete()
+            if (runBundledFfmpegCommand(context, pass.args, outputFile, pass.label, onProgress)) {
+                ConversionPriorityMemory.recordSuccess(context, bucket, pass.id)
+                return true
+            }
+            outputFile.delete()
+            if (!isCancelled()) {
+                ConversionPriorityMemory.recordFailure(context, bucket, pass.id)
+            }
+        }
+        return false
     }
 
     fun getLastFfmpegError(): String = lastFfmpegError.orEmpty()
@@ -1477,6 +1643,7 @@ object SealYtDlpEngine {
             .put("updateNote", lastUpdateNote)
             .put("lastInitError", lastInitError.orEmpty())
             .put("lastFfmpegError", lastFfmpegError.orEmpty())
+            .put("adaptivePriorities", ConversionPriorityMemory.summaryJson(context))
             .toString()
     }
 }

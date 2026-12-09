@@ -434,8 +434,8 @@ object YouTubeGatewayClient {
             }
         }
 
-        // Fast direct InnerTube clients first (ANDROID_VR, WEB_EMBEDDED, TV, IOS, ANDROID_MUSIC, TV_EMBEDDED)
-        val profiles = if (wantVideo) {
+        // Fast direct InnerTube clients first, automatically prioritizing the last-working client on this device
+        val defaultProfiles = if (wantVideo) {
             listOf(
                 InnerTubeClientProfile.ANDROID_VR,
                 InnerTubeClientProfile.WEB_EMBEDDED,
@@ -453,6 +453,12 @@ object YouTubeGatewayClient {
                 InnerTubeClientProfile.TV_EMBEDDED
             )
         }
+        val innerTubeBucket = if (wantVideo) {
+            ConversionPriorityMemory.BUCKET_INNERTUBE_VIDEO
+        } else {
+            ConversionPriorityMemory.BUCKET_INNERTUBE_AUDIO
+        }
+        val profiles = ConversionPriorityMemory.prioritize(appContext, innerTubeBucket, defaultProfiles) { it.name }
         for (profile in profiles) {
             val found = resolveViaInnerTubeClient(client, videoId, profile, wantVideo, maxHeight)
             if (found != null) {
@@ -518,7 +524,7 @@ object YouTubeGatewayClient {
 
         fun collectParallelWave(wave: List<InnerTubeClientProfile>) {
             val futures = wave.map { profile ->
-                racePool.submit(Callable {
+                profile to racePool.submit(Callable {
                     val found = resolveViaInnerTubeClient(client, videoId, profile, wantVideo = false, maxHeight = 0)
                         ?: return@Callable null
                     val normalized = found.copy(streamUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(found.streamUrl))
@@ -526,7 +532,7 @@ object YouTubeGatewayClient {
                     Pair(normalized, verified)
                 })
             }
-            for (future in futures) {
+            for ((profile, future) in futures) {
                 val pair = try {
                     future.get(5, TimeUnit.SECONDS)
                 } catch (_: Exception) {
@@ -535,18 +541,35 @@ object YouTubeGatewayClient {
                 val (stream, verified) = pair
                 if (unverifiedFallback == null) unverifiedFallback = stream
                 if (verified && seen.add(stream.streamUrl)) {
+                    ConversionPriorityMemory.recordSuccess(
+                        appContext,
+                        ConversionPriorityMemory.BUCKET_INNERTUBE_AUDIO,
+                        profile.name
+                    )
                     results.add(stream)
                     if (results.size >= 2) break
                 }
             }
         }
 
-        // Wave 1: Fastest primary InnerTube clients in parallel (ANDROID_VR + WEB_EMBEDDED)
-        collectParallelWave(listOf(InnerTubeClientProfile.ANDROID_VR, InnerTubeClientProfile.WEB_EMBEDDED))
+        val orderedAudioProfiles = ConversionPriorityMemory.prioritize(
+            appContext,
+            ConversionPriorityMemory.BUCKET_INNERTUBE_AUDIO,
+            listOf(
+                InnerTubeClientProfile.ANDROID_VR,
+                InnerTubeClientProfile.WEB_EMBEDDED,
+                InnerTubeClientProfile.TV_SIMPLY,
+                InnerTubeClientProfile.IOS,
+                InnerTubeClientProfile.ANDROID_MUSIC
+            )
+        ) { it.name }
 
-        // Wave 2: Only if Wave 1 found 0 verified streams, race TV_SIMPLY + IOS + ANDROID_MUSIC in parallel
-        if (results.isEmpty()) {
-            collectParallelWave(listOf(InnerTubeClientProfile.TV_SIMPLY, InnerTubeClientProfile.IOS, InnerTubeClientProfile.ANDROID_MUSIC))
+        // Wave 1: Top 2 prioritized InnerTube clients in parallel
+        collectParallelWave(orderedAudioProfiles.take(2))
+
+        // Wave 2: Only if Wave 1 found 0 verified streams, race the remaining profiles in parallel
+        if (results.isEmpty() && orderedAudioProfiles.size > 2) {
+            collectParallelWave(orderedAudioProfiles.drop(2))
         }
 
         if (results.isEmpty()) {
@@ -735,6 +758,17 @@ object YouTubeGatewayClient {
             userAgent = UA_TV_EMBED,
             acceptsWebPoToken = true
         )
+    }
+
+    /** Maps a ResolvedStream gateway label back to its canonical InnerTubeClientProfile name for priority memory. */
+    internal fun profileIdFromGatewayName(gatewayName: String): String? {
+        val clean = gatewayName.trim()
+        if (clean.isEmpty()) return null
+        // Match longest label first so "InnerTube TV Embed" doesn't collide with "InnerTube TV".
+        return InnerTubeClientProfile.values()
+            .sortedByDescending { it.label.length }
+            .firstOrNull { clean.startsWith(it.label, ignoreCase = true) }
+            ?.name
     }
 
     private fun resolveViaInnerTubeClient(

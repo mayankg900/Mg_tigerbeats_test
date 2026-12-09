@@ -16,7 +16,7 @@ class ConverterActivity : Activity() {
             putExtra("open_converter_tab", true)
             val sharedText = intent?.getStringExtra(Intent.EXTRA_TEXT)?.trim()
             if (!sharedText.isNullOrEmpty()) {
-                val extractedUrl = Regex("https://\\S+").find(sharedText)?.value
+                val extractedUrl = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(sharedText)?.value
                     ?.trimEnd('.', ',', ')', ']', '"', '\'')
                     ?: sharedText
                 val cleanUrl = MediaLink.canonicalOrDirectMedia(extractedUrl) ?: sharedText

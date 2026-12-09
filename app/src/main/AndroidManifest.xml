@@ -102,6 +102,7 @@
 
         <receiver
             android:name=".TigerBeatsStudioWidgetProvider"
+            android:enabled="true"
             android:exported="true"
             android:label="TigerBeats Music Widget">
             <intent-filter>

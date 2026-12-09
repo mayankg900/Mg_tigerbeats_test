@@ -752,8 +752,47 @@ class YouTubeActivity : AppCompatActivity() {
             navTabViews[key] = tabView
             bar.addView(tabView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         }
+        // Direct 1-tap return to Studio DAW from anywhere in YouTube
+        val dawTab = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            contentDescription = "Back to Studio DAW"
+            isClickable = true
+            isFocusable = true
+            background = makeThemedBg(
+                LiquidThemePalette.withAlpha(themeSpec.accentColor, if (themeSpec.isLightSystemBars) 52 else 46),
+                LiquidThemePalette.withAlpha(themeSpec.accentColor, 185),
+                dp(12)
+            )
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setOnClickListener { openStudioDawDirectly() }
+        }
+        dawTab.addView(TextView(this).apply {
+            text = "🎛️"
+            textSize = 15f
+            gravity = Gravity.CENTER
+        })
+        dawTab.addView(TextView(this).apply {
+            text = "DAW"
+            textSize = 10f
+            setTextColor(themeSpec.accentColor)
+            gravity = Gravity.CENTER
+            maxLines = 1
+        })
+        bar.addView(dawTab, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+            marginStart = dp(3)
+        })
         updateBottomNavStyles()
         return bar
+    }
+
+    private fun openStudioDawDirectly() {
+        val dawIntent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra("open_in_studio_daw", true)
+        }
+        startActivity(dawIntent)
+        finish()
     }
 
     private fun navigateOrScrollTop(tabKey: String, targetUrl: String) {
@@ -1016,16 +1055,14 @@ class YouTubeActivity : AppCompatActivity() {
                 downloadBanner.visibility = View.VISIBLE
                 downloadBannerText.text = "✓ ${message.ifBlank { "Download saved." }}"
                 downloadBannerProgress.visibility = View.GONE
-                downloadBannerAction.text = "Open Studio"
+                downloadBannerAction.text = "Open Studio DAW"
                 downloadBannerAction.setOnClickListener {
                     val i = Intent(this, MainActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    i.putExtra("open_in_studio_daw", true)
                     if (savedUri.startsWith("content://")) {
                         i.data = Uri.parse(savedUri)
                         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        i.putExtra("open_in_studio_daw", true)
-                    } else {
-                        i.putExtra("open_converter_tab", true)
                     }
                     startActivity(i)
                     finish()
@@ -1043,6 +1080,10 @@ class YouTubeActivity : AppCompatActivity() {
 
     private fun showOverflowMenu(anchor: View) {
         val menu = PopupMenu(this, anchor)
+        menu.menu.add("🎛️ Back to Studio DAW").setOnMenuItemClickListener {
+            openStudioDawDirectly()
+            true
+        }
         menu.menu.add("Forward →").setEnabled(webView.canGoForward()).setOnMenuItemClickListener {
             if (webView.canGoForward()) webView.goForward()
             true

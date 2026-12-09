@@ -7,16 +7,22 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.widget.RemoteViews
+import androidx.annotation.DrawableRes
 import java.util.concurrent.Executors
 
 /**
  * ARMaco Liquid 3D Home-Screen Music Widget with live rounded artwork, dynamic Liquid theme sync
- * across all 5 Studio themes, Material Rounded transport icons, foreground-safe PendingIntents,
- * and 1-tap Studio / YouTube Converter shortcuts.
+ * across all 5 Studio themes, Android 7.1 (API 25) through Android 16 safe raster/bitmap icons,
+ * foreground-safe PendingIntents, and 1-tap Studio / YouTube Converter shortcuts.
  */
 class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
 
@@ -46,19 +52,25 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
         if (appWidgetIds.isEmpty()) return
         val appCtx = context.applicationContext
         val idsCopy = appWidgetIds.copyOf()
-        widgetExecutor.execute {
+        try {
+            val prefs = appCtx.getSharedPreferences(PREFS_WIDGET, Context.MODE_PRIVATE)
+            val title = prefs.getString("title", "TigerBeats Studio") ?: "TigerBeats Studio"
+            val artist = prefs.getString("artist", "ARMaco MG Edition") ?: "ARMaco MG Edition"
+            val status = prefs.getString("status", "Ready") ?: "Ready"
+            val isPlaying = prefs.getBoolean("is_playing", false)
+            val spec = LiquidThemePalette.forContext(appCtx)
+            val views = buildRemoteViews(appCtx, title, artist, status, isPlaying, cachedArtwork, spec)
+            for (widgetId in idsCopy) {
+                appWidgetManager.updateAppWidget(widgetId, views)
+            }
+        } catch (_: Throwable) {
+            // Minimal API 25-safe fallback so the widget always stays visible on home screen
             try {
-                val prefs = appCtx.getSharedPreferences(PREFS_WIDGET, Context.MODE_PRIVATE)
-                val title = prefs.getString("title", "TigerBeats Studio") ?: "TigerBeats Studio"
-                val artist = prefs.getString("artist", "ARMaco MG Edition") ?: "ARMaco MG Edition"
-                val status = prefs.getString("status", "Ready") ?: "Ready"
-                val isPlaying = prefs.getBoolean("is_playing", false)
-                val spec = LiquidThemePalette.forContext(appCtx)
-                val views = buildRemoteViews(appCtx, title, artist, status, isPlaying, cachedArtwork, spec)
+                val fallback = RemoteViews(appCtx.packageName, R.layout.widget_tigerbeats_studio)
                 for (widgetId in idsCopy) {
-                    appWidgetManager.updateAppWidget(widgetId, views)
+                    appWidgetManager.updateAppWidget(widgetId, fallback)
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
     }
 
@@ -93,7 +105,7 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
                     for (id in ids) {
                         mgr.updateAppWidget(id, views)
                     }
-                } catch (_: Exception) {}
+                } catch (_: Throwable) {}
             }
         }
 
@@ -131,9 +143,25 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
                         for (id in ids) {
                             mgr.updateAppWidget(id, views)
                         }
-                    } catch (_: Exception) {}
+                    } catch (_: Throwable) {}
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
+        }
+
+        private fun renderTintedPngIcon(context: Context, @DrawableRes resId: Int, tintColor: Int): Bitmap? {
+            return try {
+                val src = BitmapFactory.decodeResource(context.resources, resId) ?: return null
+                val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(out)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                    colorFilter = PorterDuffColorFilter(tintColor, PorterDuff.Mode.SRC_IN)
+                }
+                canvas.drawBitmap(src, 0f, 0f, paint)
+                if (src !== out) src.recycle()
+                out
+            } catch (_: Throwable) {
+                null
+            }
         }
 
         internal fun buildRemoteViews(
@@ -167,20 +195,28 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.widget_open_player, spec.iconTintColor)
             views.setTextColor(R.id.widget_open_converter, spec.iconTintColor)
 
-            // Crisp modern Material Rounded transport icons tinted to match active theme
-            views.setImageViewResource(
-                R.id.widget_play_pause,
-                if (isPlaying) R.drawable.ic_notif_pause else R.drawable.ic_notif_play
-            )
-            views.setInt(R.id.widget_play_pause, "setColorFilter", spec.playIconTintColor)
-            views.setInt(R.id.widget_previous, "setColorFilter", spec.iconTintColor)
-            views.setInt(R.id.widget_next, "setColorFilter", spec.iconTintColor)
+            // Pre-tinted raster Bitmaps instead of VectorDrawables or RemoteViews setColorFilter
+            // so Android 7.1 (API 25) launchers render every transport button crisply without ActionException
+            val playRes = if (isPlaying) R.drawable.ic_widget_pause_png else R.drawable.ic_widget_play_png
+            renderTintedPngIcon(context, playRes, spec.playIconTintColor)?.let {
+                views.setImageViewBitmap(R.id.widget_play_pause, it)
+            } ?: views.setImageViewResource(R.id.widget_play_pause, playRes)
 
-            // Rounded Liquid 3D artwork (embedded album art or theme-matched Liquid artwork)
+            renderTintedPngIcon(context, R.drawable.ic_widget_prev_png, spec.iconTintColor)?.let {
+                views.setImageViewBitmap(R.id.widget_previous, it)
+            } ?: views.setImageViewResource(R.id.widget_previous, R.drawable.ic_widget_prev_png)
+
+            renderTintedPngIcon(context, R.drawable.ic_widget_next_png, spec.iconTintColor)?.let {
+                views.setImageViewBitmap(R.id.widget_next, it)
+            } ?: views.setImageViewResource(R.id.widget_next, R.drawable.ic_widget_next_png)
+
+            views.setImageViewResource(R.id.widget_open_youtube, R.drawable.ic_widget_yt_png)
+
+            // Rounded Liquid 3D artwork kept compact (144px) for Android 7.1 Binder memory safety
             val artSource = artwork ?: LiquidThemePalette.createFallbackArtwork(context, spec)
             val roundedArt = try {
-                LiquidThemePalette.createRoundedBitmap(artSource, 180, 34f)
-            } catch (_: Exception) {
+                LiquidThemePalette.createRoundedBitmap(artSource, 144, 28f)
+            } catch (_: Throwable) {
                 artSource
             }
             views.setImageViewBitmap(R.id.widget_album_art, roundedArt)

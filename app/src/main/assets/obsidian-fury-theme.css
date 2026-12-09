@@ -514,48 +514,74 @@ html:not(.light-theme) #v94MainBottomNav .v7-nav-tab.active {
 }
 
 /* ============================================================================
-   4. THEME #1: LAMBO AURORA (html.obsidian-fury-armaco)
-      FORGED CARBON FIBER SUPERCAR COCKPIT × CHROMATIC LIQUID CHROME
-      Sharp chamfered 14–18px geometry · Carbon weave · Motorsport ignition key
+   4. THEME #1: LAMBO AURORA (html.obsidian-fury-armaco ONLY)
+      PHOTOREALISTIC RED LAMBO × MOONLIT WATERFALL × FLOATING ROSE × OBSIDIAN GLASS
+      Strictly isolated to html.obsidian-fury-armaco — zero effect on other themes
    ============================================================================ */
-html.obsidian-fury-armaco body {
-  background-image:
-    radial-gradient(640px circle at 20% 4%, rgba(215, 25, 53, 0.22), transparent 52%),
-    radial-gradient(540px circle at 84% 12%, rgba(37, 143, 255, 0.16), transparent 50%),
-    radial-gradient(520px circle at 52% 28%, rgba(168, 85, 247, 0.11), transparent 54%),
-    radial-gradient(480px circle at 14% 78%, rgba(255, 92, 154, 0.12), transparent 50%),
-    repeating-linear-gradient(
-      135deg,
-      rgba(212, 220, 232, 0.024) 0px,
-      rgba(212, 220, 232, 0.024) 1px,
-      transparent 1px,
-      transparent 6px
-    ),
-    repeating-linear-gradient(
-      45deg,
-      rgba(255, 255, 255, 0.012) 0px,
-      rgba(255, 255, 255, 0.012) 1px,
-      transparent 1px,
-      transparent 6px
-    ),
-    linear-gradient(180deg, #07080D 0%, #0F111A 50%, #07080D 100%) !important;
+@keyframes tbLamboWaterGlint {
+  0%   { opacity: 0.34; transform: translateX(-10px) scaleX(0.98); }
+  50%  { opacity: 0.72; transform: translateX(10px) scaleX(1.03); }
+  100% { opacity: 0.34; transform: translateX(-10px) scaleX(0.98); }
 }
 
+html.obsidian-fury-armaco {
+  background-color: #020307 !important;
+}
+
+html.obsidian-fury-armaco body {
+  background-color: #020307 !important;
+  background-image: none !important;
+  position: relative;
+}
+
+/* Full-bleed photorealistic Red Lambo + Moonlit Waterfall + Floating Rose scene */
+html.obsidian-fury-armaco body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: url('lambo-aurora-bg.jpg') center center / cover no-repeat;
+  filter: saturate(1.26) contrast(1.12) brightness(0.90);
+  transform: scale(1.02);
+}
+
+/* Deep obsidian vignette + intensified scarlet red & electric sapphire water glow */
+html.obsidian-fury-armaco body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 68% 42% at 22% 48%, rgba(255, 10, 51, 0.24), transparent 64%),
+    radial-gradient(ellipse 56% 40% at 84% 26%, rgba(30, 150, 255, 0.22), transparent 62%),
+    radial-gradient(ellipse 52% 36% at 76% 74%, rgba(255, 32, 88, 0.20), transparent 60%),
+    linear-gradient(180deg, rgba(2, 3, 7, 0.56) 0%, rgba(2, 3, 7, 0.24) 38%, rgba(2, 3, 7, 0.42) 72%, rgba(2, 3, 7, 0.78) 100%);
+}
+
+/* Keep the photorealistic Lambo scene clean instead of overlaying wireframe SVG */
+html.obsidian-fury-armaco .tb-lambo-svg {
+  opacity: 0.12 !important;
+}
+
+/* Smoked dark obsidian glass stage so the Red Lambo + Waterfall + Rose shines vividly through */
 html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel {
   background:
-    radial-gradient(ellipse 70% 30% at 24% 0%, rgba(215, 25, 53, 0.24), transparent 62%),
-    radial-gradient(ellipse 62% 28% at 84% 6%, rgba(37, 143, 255, 0.18), transparent 58%),
-    radial-gradient(ellipse 56% 26% at 54% 18%, rgba(168, 85, 247, 0.12), transparent 60%),
-    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.016) 0 1px, transparent 1px 7px),
-    linear-gradient(172deg, rgba(20, 21, 31, 0.94) 0%, rgba(11, 12, 19, 0.97) 54%, rgba(7, 8, 13, 0.99) 100%) !important;
-  border: 1px solid rgba(212, 220, 232, 0.24) !important;
-  border-top: 2px solid rgba(255, 92, 154, 0.72) !important;
+    radial-gradient(ellipse 72% 32% at 20% 0%, rgba(255, 10, 51, 0.24), transparent 62%),
+    radial-gradient(ellipse 64% 30% at 86% 6%, rgba(30, 150, 255, 0.20), transparent 58%),
+    radial-gradient(ellipse 54% 28% at 52% 100%, rgba(255, 20, 68, 0.16), transparent 62%),
+    linear-gradient(172deg, rgba(5, 7, 14, 0.54) 0%, rgba(2, 3, 8, 0.64) 54%, rgba(2, 3, 7, 0.76) 100%) !important;
+  backdrop-filter: blur(8px) saturate(1.28) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(1.28) !important;
+  border: 1px solid rgba(226, 234, 246, 0.24) !important;
+  border-top: 2px solid rgba(255, 18, 56, 0.90) !important;
   box-shadow:
-    inset 0 1px 0 rgba(212, 220, 232, 0.28),
-    inset 0 -1px 0 rgba(37, 143, 255, 0.18),
-    0 24px 58px -22px rgba(0, 0, 0, 0.95),
-    0 0 38px -14px rgba(215, 25, 53, 0.28),
-    0 0 38px -16px rgba(37, 143, 255, 0.22) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(30, 150, 255, 0.28),
+    0 24px 62px -18px rgba(0, 0, 0, 0.96),
+    0 0 42px -10px rgba(255, 10, 51, 0.42),
+    0 0 38px -12px rgba(30, 150, 255, 0.30) !important;
 }
 
 html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel::before {
@@ -570,51 +596,96 @@ html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel::before {
   z-index: 4;
 }
 
+/* Animated water-reflection shimmer across lower obsidian stage (from Lambo Rose reference) */
+html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 36%;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 24, 72, 0.08) 0px,
+      rgba(255, 24, 72, 0.08) 2px,
+      transparent 2px,
+      transparent 9px,
+      rgba(30, 150, 255, 0.07) 9px,
+      rgba(30, 150, 255, 0.07) 11px,
+      transparent 11px,
+      transparent 19px
+    );
+  mix-blend-mode: screen;
+  opacity: 0.48;
+  animation: tbLamboWaterGlint 6.5s ease-in-out infinite;
+}
+
 html.obsidian-fury-armaco #v7PlayerBrandRow .font-display {
-  background: linear-gradient(95deg, #F3F6FB 0%, #D4DCE8 40%, #FF5C9A 72%, #D71935 100%) !important;
+  background: linear-gradient(95deg, #FFFFFF 0%, #E2EAF6 34%, #FF3B6E 68%, #FF0A33 100%) !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
   color: transparent !important;
+  filter: drop-shadow(0 0 12px rgba(255, 10, 51, 0.45));
 }
 
 html.obsidian-fury-armaco #v7Deck {
   background:
-    radial-gradient(circle at 22% 18%, rgba(215, 25, 53, 0.24), transparent 48%),
-    radial-gradient(circle at 82% 20%, rgba(37, 143, 255, 0.20), transparent 48%),
-    radial-gradient(circle at 20% 84%, rgba(255, 92, 154, 0.16), transparent 48%),
-    radial-gradient(circle at 80% 82%, rgba(168, 85, 247, 0.16), transparent 48%),
-    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 6px),
-    radial-gradient(circle at 50% 50%, #11131C 0%, #07080D 100%) !important;
-  border: 1.5px solid rgba(212, 220, 232, 0.30) !important;
+    radial-gradient(circle at 22% 18%, rgba(255, 10, 51, 0.34), transparent 50%),
+    radial-gradient(circle at 82% 20%, rgba(30, 150, 255, 0.28), transparent 50%),
+    radial-gradient(circle at 20% 84%, rgba(255, 46, 120, 0.24), transparent 50%),
+    radial-gradient(circle at 80% 82%, rgba(184, 77, 255, 0.22), transparent 50%),
+    radial-gradient(circle at 50% 50%, rgba(8, 10, 18, 0.86) 0%, rgba(2, 3, 7, 0.94) 100%) !important;
+  border: 1.5px solid rgba(255, 40, 82, 0.46) !important;
   box-shadow:
-    0 24px 52px rgba(0, 0, 0, 0.90),
-    0 0 0 1px rgba(215, 25, 53, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    inset 0 -10px 24px rgba(0, 0, 0, 0.72) !important;
+    0 24px 56px rgba(0, 0, 0, 0.95),
+    0 0 0 1px rgba(255, 10, 51, 0.48),
+    0 0 32px rgba(255, 10, 51, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -12px 26px rgba(0, 0, 0, 0.84) !important;
 }
 
 html.obsidian-fury-armaco #v7Deck.is-playing-deck {
-  border-color: rgba(255, 92, 154, 0.72) !important;
+  border-color: rgba(255, 28, 72, 0.88) !important;
   box-shadow:
-    0 26px 58px rgba(0, 0, 0, 0.92),
-    0 0 36px rgba(215, 25, 53, 0.34),
-    0 0 28px rgba(37, 143, 255, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.30) !important;
+    0 28px 64px rgba(0, 0, 0, 0.96),
+    0 0 46px rgba(255, 10, 51, 0.50),
+    0 0 36px rgba(30, 150, 255, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34) !important;
 }
 
 html.obsidian-fury-armaco #v7CenterMgSpin {
-  background: linear-gradient(135deg, #D4DCE8 0%, #FF5C9A 28%, #D71935 50%, #A855F7 75%, #258FFF 100%) !important;
+  background: linear-gradient(135deg, #FFFFFF 0%, #FF2E78 24%, #FF0A33 50%, #B84DFF 76%, #1E96FF 100%) !important;
   box-shadow:
-    0 0 0 2px rgba(7, 8, 13, 0.90),
-    0 0 20px rgba(215, 25, 53, 0.42),
-    0 0 22px rgba(37, 143, 255, 0.28) !important;
+    0 0 0 2px rgba(2, 3, 7, 0.96),
+    0 0 26px rgba(255, 10, 51, 0.62),
+    0 0 26px rgba(30, 150, 255, 0.40) !important;
+}
+
+html.obsidian-fury-armaco #v11ModernGlassCard,
+html.obsidian-fury-armaco #v10ThemeDock,
+html.obsidian-fury-armaco #v7BottomNav {
+  background: linear-gradient(165deg, rgba(6, 8, 16, 0.72) 0%, rgba(2, 3, 8, 0.86) 100%) !important;
+  border-color: rgba(255, 26, 68, 0.34) !important;
+  backdrop-filter: blur(12px) saturate(1.25) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(1.25) !important;
+}
+
+html.obsidian-fury-armaco .v11-play-btn {
+  background: linear-gradient(145deg, #FF3B66 0%, #FF0A33 46%, #8F001F 100%) !important;
+  box-shadow:
+    0 0 28px rgba(255, 10, 51, 0.66),
+    0 10px 26px rgba(0, 0, 0, 0.82),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
 }
 
 html.obsidian-fury-armaco #v7SeekSlider,
 html.obsidian-fury-armaco #v7SpeedSlider,
 html.obsidian-fury-armaco #v7PitchSlider,
 html.obsidian-fury-armaco #v7ReverbSlider {
-  background: linear-gradient(90deg, rgba(215, 25, 53, 0.78) 0%, rgba(255, 92, 154, 0.68) 36%, rgba(168, 85, 247, 0.64) 68%, rgba(37, 143, 255, 0.78) 100%) !important;
+  background: linear-gradient(90deg, rgba(255, 10, 51, 0.94) 0%, rgba(255, 46, 120, 0.84) 36%, rgba(184, 77, 255, 0.78) 68%, rgba(30, 150, 255, 0.92) 100%) !important;
 }
 
 /* ============================================================================

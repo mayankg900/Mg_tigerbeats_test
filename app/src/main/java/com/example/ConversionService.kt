@@ -203,57 +203,120 @@ class ConversionService : Service() {
                 val targetExt = format
                 val transcoded = File(dir, "transcoded.$targetExt")
                 val bitrate = if (format in supportedAudioFormats && quality in 64..320) quality else 320
-                update("FFmpeg converting to ${targetExt.uppercase(Locale.ROOT)}…", 28, "running", null, null)
-                val didTranscode = SealYtDlpEngine.transcodeFormatWithBundledFfmpeg(
-                    context = this,
-                    inputFile = rawCopy,
-                    outputFile = transcoded,
-                    targetFormat = format,
-                    bitrateKbps = bitrate,
-                    title = stripExtension(title),
-                    eqLow = eqLow,
-                    eqMid = eqMid,
-                    eqHigh = eqHigh,
-                    maxHeight = if (format == "mp4") quality else 0,
-                    onProgress = { ffPct, ffMsg ->
-                        if (!cancelled.get()) {
-                            val mapped = (28 + (ffPct * 0.65f).toInt()).coerceIn(28, 93)
-                            update(ffMsg, mapped, "running", null, null)
-                        }
-                    }
-                )
-                if (didTranscode) {
-                    outputFile = transcoded
-                    outExt = targetExt
-                    outMime = mimeForExtension(targetExt)
-                } else if (format in supportedAudioFormats) {
-                    // Fallback: extract native AAC/M4A audio track via Android MediaExtractor + MediaMuxer if input is video/container
+                val hasEq = SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null
+                val canTryNativeM4aFirst = format == "m4a" && !hasEq &&
+                    ConversionPriorityMemory.preferredId(this, ConversionPriorityMemory.BUCKET_LOCAL_AUDIO_M4A) ==
+                    ConversionPriorityMemory.ROUTE_NATIVE_EXTRACTOR
+
+                var localResult: DownloadedMedia? = null
+                if (canTryNativeM4aFirst) {
+                    update("Extracting M4A audio track…", 35, "running", null, null)
                     val extractedM4a = File(dir, "extracted_audio.m4a")
                     if (extractAudioTrackNative(rawCopy, extractedM4a)) {
-                        outputFile = extractedM4a
-                        outExt = "m4a"
-                        outMime = "audio/mp4"
-                    } else if (srcExt.equals(format, ignoreCase = true)) {
-                        outputFile = rawCopy
-                        outExt = format
-                        outMime = mimeForExtension(format)
+                        ConversionPriorityMemory.recordSuccess(
+                            this,
+                            ConversionPriorityMemory.BUCKET_LOCAL_AUDIO_M4A,
+                            ConversionPriorityMemory.ROUTE_NATIVE_EXTRACTOR
+                        )
+                        localResult = DownloadedMedia(extractedM4a, title, "audio/mp4", "m4a")
+                    } else if (!cancelled.get()) {
+                        ConversionPriorityMemory.recordFailure(
+                            this,
+                            ConversionPriorityMemory.BUCKET_LOCAL_AUDIO_M4A,
+                            ConversionPriorityMemory.ROUTE_NATIVE_EXTRACTOR
+                        )
+                    }
+                }
+
+                if (localResult == null) {
+                    update("FFmpeg converting to ${targetExt.uppercase(Locale.ROOT)}…", 28, "running", null, null)
+                    val didTranscode = SealYtDlpEngine.transcodeFormatWithBundledFfmpeg(
+                        context = this,
+                        inputFile = rawCopy,
+                        outputFile = transcoded,
+                        targetFormat = format,
+                        bitrateKbps = bitrate,
+                        title = stripExtension(title),
+                        eqLow = eqLow,
+                        eqMid = eqMid,
+                        eqHigh = eqHigh,
+                        maxHeight = if (format == "mp4") quality else 0,
+                        onProgress = { ffPct, ffMsg ->
+                            if (!cancelled.get()) {
+                                val mapped = (28 + (ffPct * 0.65f).toInt()).coerceIn(28, 93)
+                                update(ffMsg, mapped, "running", null, null)
+                            }
+                        },
+                        isCancelled = { cancelled.get() }
+                    )
+                    if (didTranscode) {
+                        if (format == "m4a" && !hasEq) {
+                            ConversionPriorityMemory.recordSuccess(
+                                this,
+                                ConversionPriorityMemory.BUCKET_LOCAL_AUDIO_M4A,
+                                ConversionPriorityMemory.ROUTE_FFMPEG
+                            )
+                        }
+                        localResult = DownloadedMedia(transcoded, title, mimeForExtension(targetExt), targetExt)
+                    } else if (format in supportedAudioFormats) {
+                        if (format == "m4a" && !hasEq && !cancelled.get()) {
+                            ConversionPriorityMemory.recordFailure(
+                                this,
+                                ConversionPriorityMemory.BUCKET_LOCAL_AUDIO_M4A,
+                                ConversionPriorityMemory.ROUTE_FFMPEG
+                            )
+                        }
+                        // Fallback: extract native AAC/M4A audio track via Android MediaExtractor + MediaMuxer if input is video/container
+                        val extractedM4a = File(dir, "extracted_audio.m4a")
+                        if (!canTryNativeM4aFirst && extractAudioTrackNative(rawCopy, extractedM4a)) {
+                            if (format == "m4a" && !hasEq) {
+                                ConversionPriorityMemory.recordSuccess(
+                                    this,
+                                    ConversionPriorityMemory.BUCKET_LOCAL_AUDIO_M4A,
+                                    ConversionPriorityMemory.ROUTE_NATIVE_EXTRACTOR
+                                )
+                            }
+                            localResult = DownloadedMedia(extractedM4a, title, "audio/mp4", "m4a")
+                        } else if (srcExt.equals(format, ignoreCase = true)) {
+                            localResult = DownloadedMedia(rawCopy, title, mimeForExtension(format), format)
+                        } else {
+                            val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder unavailable" }
+                            throw IllegalStateException("FFmpeg could not convert this media to ${format.uppercase(Locale.ROOT)} ($ffErr).")
+                        }
+                    } else if (srcExt.equals("mp4", ignoreCase = true)) {
+                        localResult = DownloadedMedia(rawCopy, title, "video/mp4", "mp4")
                     } else {
                         val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder unavailable" }
-                        throw IllegalStateException("FFmpeg could not convert this media to ${format.uppercase(Locale.ROOT)} ($ffErr).")
+                        throw IllegalStateException("FFmpeg could not convert this video to MP4 ($ffErr).")
                     }
-                } else if (srcExt.equals("mp4", ignoreCase = true)) {
-                    outputFile = rawCopy
-                    outExt = "mp4"
-                    outMime = "video/mp4"
-                } else {
-                    val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder unavailable" }
-                    throw IllegalStateException("FFmpeg could not convert this video to MP4 ($ffErr).")
                 }
+                outputFile = localResult.file
+                outExt = localResult.extension
+                outMime = localResult.mimeType
             } else {
                 val videoId = MediaLink.extractVideoId(targetUrl)
                 val wantVideo = format == "mp4"
                 val rvSettings = ReVancedEngine.getSettings(this)
                 val useSealFirst = rvSettings.downloadEngineMode == ReVancedEngine.ENGINE_SEAL_PERMANENT || rvSettings.preferYtDlpEngine
+                val engineBucket = when {
+                    videoId == null -> ConversionPriorityMemory.BUCKET_ONLINE_ENGINE_OTHER
+                    wantVideo -> ConversionPriorityMemory.BUCKET_ONLINE_ENGINE_YT_VIDEO
+                    else -> ConversionPriorityMemory.BUCKET_ONLINE_ENGINE_YT_AUDIO
+                }
+                val defaultEngineOrder = if (useSealFirst) {
+                    listOf(
+                        ConversionPriorityMemory.ENGINE_SEAL_YTDLP,
+                        ConversionPriorityMemory.ENGINE_FAST_GATEWAY
+                    )
+                } else {
+                    listOf(
+                        ConversionPriorityMemory.ENGINE_FAST_GATEWAY,
+                        ConversionPriorityMemory.ENGINE_SEAL_YTDLP
+                    )
+                }
+                // Automatically try whichever engine succeeded last time on this device FIRST.
+                val engineOrder = ConversionPriorityMemory.prioritize(this, engineBucket, defaultEngineOrder) { it }
+
                 val needsAudioTranscode: (DownloadedMedia) -> Boolean = { media ->
                     !wantVideo && (
                         !media.extension.equals(format, ignoreCase = true) ||
@@ -268,60 +331,58 @@ class ConversionService : Service() {
                         else -> media
                     }
                 }
-                val downloaded = if (useSealFirst) {
-                    try {
+
+                fun executeEngine(engineId: String, isPrimary: Boolean): DownloadedMedia {
+                    return if (engineId == ConversionPriorityMemory.ENGINE_SEAL_YTDLP) {
                         val sealRes = runSealBackupDownload(
                             targetUrl!!, wantVideo, quality, proxyUrl, dir,
-                            reason = "Seal Permanent Engine",
+                            reason = if (isPrimary) "Seal Permanent Engine" else "Backup yt-dlp",
                             reqGvsPoToken = reqGvsPoToken,
                             reqPlayerPoToken = reqPlayerPoToken,
                             reqVisitorData = reqVisitorData
                         )
                         finalizeMedia(sealRes)
-                    } catch (e: CancelledException) {
-                        throw e
-                    } catch (sealErr: Exception) {
-                        Log.w("TigerBeats", "Seal primary failed (${sealErr.message}); falling back to fast gateway path")
-                        try {
-                            val fast = if (videoId != null) {
-                                downloadFromYouTube(videoId, wantVideo, quality, proxyUrl, dir)
-                            } else {
-                                downloadFromDirectOrHls(targetUrl!!, wantVideo, quality, proxyUrl, dir)
-                            }
-                            finalizeMedia(fast)
-                        } catch (e: CancelledException) {
-                            throw e
-                        } catch (fastErr: Exception) {
-                            val sealReason = sealErr.message?.trim().orEmpty().take(160)
-                            val fastReason = fastErr.message?.trim().orEmpty().take(120)
-                            val combined = if (sealReason.isNotEmpty()) {
-                                "yt-dlp: $sealReason | Gateway: $fastReason"
-                            } else {
-                                fastReason.ifEmpty { "Conversion failed" }
-                            }
-                            throw IllegalStateException(combined, sealErr)
-                        }
-                    }
-                } else {
-                    try {
+                    } else {
                         val fast = if (videoId != null) {
                             downloadFromYouTube(videoId, wantVideo, quality, proxyUrl, dir)
                         } else {
                             downloadFromDirectOrHls(targetUrl!!, wantVideo, quality, proxyUrl, dir)
                         }
                         finalizeMedia(fast)
+                    }
+                }
+
+                val firstEngine = engineOrder[0]
+                val secondEngine = engineOrder[1]
+                val downloaded = try {
+                    val res = executeEngine(firstEngine, isPrimary = true)
+                    ConversionPriorityMemory.recordSuccess(this, engineBucket, firstEngine)
+                    res
+                } catch (e: CancelledException) {
+                    throw e
+                } catch (firstErr: Exception) {
+                    if (cancelled.get()) throw CancelledException()
+                    ConversionPriorityMemory.recordFailure(this, engineBucket, firstEngine)
+                    Log.w("TigerBeats", "Primary engine ($firstEngine) failed (${firstErr.message}); switching automatically to $secondEngine")
+                    try {
+                        val res = executeEngine(secondEngine, isPrimary = false)
+                        ConversionPriorityMemory.recordSuccess(this, engineBucket, secondEngine)
+                        res
                     } catch (e: CancelledException) {
                         throw e
-                    } catch (fastErr: Exception) {
-                        Log.w("TigerBeats", "Fast path failed (${fastErr.message}); activating Seal yt-dlp + FFmpeg + PO Token backup")
-                        val sealRes = runSealBackupDownload(
-                            targetUrl!!, wantVideo, quality, proxyUrl, dir,
-                            reason = "Backup yt-dlp",
-                            reqGvsPoToken = reqGvsPoToken,
-                            reqPlayerPoToken = reqPlayerPoToken,
-                            reqVisitorData = reqVisitorData
-                        )
-                        finalizeMedia(sealRes)
+                    } catch (secondErr: Exception) {
+                        if (cancelled.get()) throw CancelledException()
+                        ConversionPriorityMemory.recordFailure(this, engineBucket, secondEngine)
+                        val firstReason = firstErr.message?.trim().orEmpty().take(160)
+                        val secondReason = secondErr.message?.trim().orEmpty().take(120)
+                        val combined = if (firstEngine == ConversionPriorityMemory.ENGINE_SEAL_YTDLP) {
+                            if (firstReason.isNotEmpty()) "yt-dlp: $firstReason | Gateway: $secondReason"
+                            else secondReason.ifEmpty { "Conversion failed" }
+                        } else {
+                            if (secondReason.isNotEmpty()) "yt-dlp: $secondReason | Gateway: $firstReason"
+                            else firstReason.ifEmpty { "Conversion failed" }
+                        }
+                        throw IllegalStateException(combined, firstErr)
                     }
                 }
                 title = downloaded.title
@@ -407,7 +468,8 @@ class ConversionService : Service() {
                     val mapped = (74 + (ffPct * 0.20f).toInt()).coerceIn(74, 94)
                     update(ffMsg, mapped, "running", null, null)
                 }
-            }
+            },
+            isCancelled = { cancelled.get() }
         )
         if (!ok && !cancelled.get() && SealYtDlpEngine.repairFfmpegIfNeeded(this)) {
             dest.delete()
@@ -426,7 +488,8 @@ class ConversionService : Service() {
                         val mapped = (74 + (ffPct * 0.20f).toInt()).coerceIn(74, 94)
                         update(ffMsg, mapped, "running", null, null)
                     }
-                }
+                },
+                isCancelled = { cancelled.get() }
             )
         }
         return if (ok) {
@@ -447,7 +510,7 @@ class ConversionService : Service() {
         checkCancelled()
         val dest = File(dir, "encoded_video.mp4")
         update("FFmpeg converting video to MP4…", 82, "running", null, null)
-        val ok = SealYtDlpEngine.transcodeFormatWithBundledFfmpeg(
+        var ok = SealYtDlpEngine.transcodeFormatWithBundledFfmpeg(
             context = this,
             inputFile = raw.file,
             outputFile = dest,
@@ -459,8 +522,27 @@ class ConversionService : Service() {
                     val mapped = (82 + (ffPct * 0.12f).toInt()).coerceIn(82, 94)
                     update(ffMsg, mapped, "running", null, null)
                 }
-            }
+            },
+            isCancelled = { cancelled.get() }
         )
+        if (!ok && !cancelled.get() && SealYtDlpEngine.repairFfmpegIfNeeded(this)) {
+            dest.delete()
+            ok = SealYtDlpEngine.transcodeFormatWithBundledFfmpeg(
+                context = this,
+                inputFile = raw.file,
+                outputFile = dest,
+                targetFormat = "mp4",
+                title = raw.title,
+                maxHeight = maxHeight,
+                onProgress = { ffPct, ffMsg ->
+                    if (!cancelled.get()) {
+                        val mapped = (82 + (ffPct * 0.12f).toInt()).coerceIn(82, 94)
+                        update(ffMsg, mapped, "running", null, null)
+                    }
+                },
+                isCancelled = { cancelled.get() }
+            )
+        }
         return if (ok) {
             raw.file.delete()
             DownloadedMedia(dest, raw.title, "video/mp4", "mp4")
@@ -509,7 +591,8 @@ class ConversionService : Service() {
                 if (!cancelled.get()) {
                     update(msg, pct, "running", null, null)
                 }
-            }
+            },
+            isCancelled = { cancelled.get() }
         )
         activeYtDlpProcessId = null
         return DownloadedMedia(result.file, result.title, result.mimeType, result.extension)
@@ -544,16 +627,27 @@ class ConversionService : Service() {
         val triedHls = HashSet<String>()
         var triedWebViewHarvester = candidates.any { it.gatewayName.startsWith("WebView Live") }
 
+        val innerTubeBucket = if (wantVideo) {
+            ConversionPriorityMemory.BUCKET_INNERTUBE_VIDEO
+        } else {
+            ConversionPriorityMemory.BUCKET_INNERTUBE_AUDIO
+        }
+
         var index = 0
         while (index < candidates.size) {
             val candidate = candidates[index]
+            val profileId = YouTubeGatewayClient.profileIdFromGatewayName(candidate.gatewayName)
             checkCancelled()
             val candidateFile = File(dir, "cand_$index.tmp")
             try {
                 update("Fetching via ${candidate.gatewayName} (${index + 1}/${candidates.size})…", 8, "running", null, null)
                 if (candidate.mimeType.contains("mpegurl") || candidate.streamUrl.contains(".m3u8", ignoreCase = true)) {
                     if (triedHls.add(candidate.streamUrl)) {
-                        return downloadHlsPlaylist(client, candidate.streamUrl, candidate.userAgent, candidate.title, quality, dir)
+                        val hlsRes = downloadHlsPlaylist(client, candidate.streamUrl, candidate.userAgent, candidate.title, quality, dir)
+                        if (profileId != null) {
+                            ConversionPriorityMemory.recordSuccess(this, innerTubeBucket, profileId)
+                        }
+                        return hlsRes
                     }
                     index++
                     continue
@@ -582,14 +676,45 @@ class ConversionService : Service() {
                         if (vidWritten >= MIN_VALID_MEDIA_BYTES && audWritten >= MIN_VALID_MEDIA_BYTES) {
                             val muxedFile = File(dir, "verified_hd.mp4")
                             update("Muxing HD video + audio…", 90, "running", null, null)
-                            val ok = SealYtDlpEngine.muxVideoAndAudioWithFfmpeg(
-                                context = this,
-                                videoFile = vidTmp,
-                                audioFile = audTmp,
-                                outputFile = muxedFile,
-                                title = candidate.title
-                            ) || muxVideoAndAudioNative(vidTmp, audTmp, muxedFile)
+                            val muxStrategies = ConversionPriorityMemory.prioritize(
+                                this,
+                                ConversionPriorityMemory.BUCKET_HD_MUX,
+                                listOf(
+                                    ConversionPriorityMemory.MUX_FFMPEG_COPY,
+                                    ConversionPriorityMemory.MUX_FFMPEG_VCOPY_AAC,
+                                    ConversionPriorityMemory.MUX_NATIVE_MEDIAMUXER
+                                )
+                            ) { it }
+                            var ok = false
+                            for (muxId in muxStrategies) {
+                                checkCancelled()
+                                muxedFile.delete()
+                                val worked = when (muxId) {
+                                    ConversionPriorityMemory.MUX_NATIVE_MEDIAMUXER ->
+                                        muxVideoAndAudioNative(vidTmp, audTmp, muxedFile)
+                                    else ->
+                                        SealYtDlpEngine.runFfmpegMuxStrategy(
+                                            context = this,
+                                            strategyId = muxId,
+                                            videoFile = vidTmp,
+                                            audioFile = audTmp,
+                                            outputFile = muxedFile,
+                                            title = candidate.title,
+                                            isCancelled = { cancelled.get() }
+                                        )
+                                }
+                                if (worked) {
+                                    ConversionPriorityMemory.recordSuccess(this, ConversionPriorityMemory.BUCKET_HD_MUX, muxId)
+                                    ok = true
+                                    break
+                                } else if (!cancelled.get()) {
+                                    ConversionPriorityMemory.recordFailure(this, ConversionPriorityMemory.BUCKET_HD_MUX, muxId)
+                                }
+                            }
                             if (ok) {
+                                if (profileId != null) {
+                                    ConversionPriorityMemory.recordSuccess(this, innerTubeBucket, profileId)
+                                }
                                 vidTmp.delete()
                                 audTmp.delete()
                                 return DownloadedMedia(muxedFile, candidate.title, "video/mp4", "mp4")
@@ -624,19 +749,30 @@ class ConversionService : Service() {
                         candidateFile.delete()
                     }
                     val mime = if (wantVideo) "video/mp4" else candidate.mimeType
+                    if (profileId != null) {
+                        ConversionPriorityMemory.recordSuccess(this, innerTubeBucket, profileId)
+                    }
                     return DownloadedMedia(finalFile, candidate.title, mime, ext)
                 }
             } catch (e: CancelledException) {
                 throw e
             } catch (e: Exception) {
+                if (cancelled.get()) throw CancelledException()
                 lastError = e
                 candidateFile.delete()
+                if (profileId != null) {
+                    ConversionPriorityMemory.recordFailure(this, innerTubeBucket, profileId)
+                }
                 Log.w("TigerBeats", "Candidate ${candidate.gatewayName} failed: ${e.message}")
                 val hls = candidate.hlsManifestUrl
                 if (!hls.isNullOrBlank() && triedHls.add(hls)) {
                     try {
                         update("Switching to HLS manifest via ${candidate.gatewayName}…", 10, "running", null, null)
-                        return downloadHlsPlaylist(client, hls, candidate.userAgent, candidate.title, quality, dir)
+                        val hlsRes = downloadHlsPlaylist(client, hls, candidate.userAgent, candidate.title, quality, dir)
+                        if (profileId != null) {
+                            ConversionPriorityMemory.recordSuccess(this, innerTubeBucket, profileId)
+                        }
+                        return hlsRes
                     } catch (hlsErr: CancelledException) {
                         throw hlsErr
                     } catch (hlsErr: Exception) {
@@ -1388,7 +1524,9 @@ class ConversionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        if (!running) active = false
+        cancelCurrent()
+        running = false
+        active = false
         releaseWakeLock()
         executor.shutdownNow()
         super.onDestroy()

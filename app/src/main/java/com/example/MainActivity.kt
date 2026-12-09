@@ -1016,9 +1016,15 @@ class MainActivity : AppCompatActivity() {
         }
         if (intent.getBooleanExtra("open_in_studio_daw", false)) {
             val uri = intent.data
+            intent.removeExtra("open_in_studio_daw")
             if (ArmacoPlaybackService.isLocalAudioUri(uri) && uri != null) {
-                intent.removeExtra("open_in_studio_daw")
                 sendAudioUriToPage(uri, "openExternalAudioInStudio", displayName(uri))
+            } else {
+                webView?.evaluateJavascript(
+                    "var sp=document.getElementById('splash');if(sp)sp.style.display='none';" +
+                        "if(typeof switchV7Screen==='function')switchV7Screen('studio');",
+                    null
+                )
             }
         }
     }

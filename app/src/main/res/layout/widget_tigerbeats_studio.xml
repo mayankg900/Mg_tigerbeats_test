@@ -98,7 +98,7 @@
             android:contentDescription="@string/widget_open_youtube_desc"
             android:padding="7dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/ic_widget_youtube_liquid" />
+            android:src="@drawable/ic_widget_yt_png" />
     </LinearLayout>
 
     <LinearLayout
@@ -116,7 +116,7 @@
             android:contentDescription="@string/widget_prev_desc"
             android:padding="9dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/ic_notif_prev" />
+            android:src="@drawable/ic_widget_prev_png" />
 
         <ImageView
             android:id="@+id/widget_play_pause"
@@ -127,7 +127,7 @@
             android:contentDescription="@string/widget_play_pause_desc"
             android:padding="8dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/ic_notif_play" />
+            android:src="@drawable/ic_widget_play_png" />
 
         <ImageView
             android:id="@+id/widget_next"
@@ -138,7 +138,7 @@
             android:contentDescription="@string/widget_next_desc"
             android:padding="9dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/ic_notif_next" />
+            android:src="@drawable/ic_widget_next_png" />
 
         <TextView
             android:id="@+id/widget_open_player"
