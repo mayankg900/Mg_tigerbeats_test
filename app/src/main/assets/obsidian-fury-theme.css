@@ -158,9 +158,10 @@ html.light-theme .tb-rose-corner-svg { display: block; }
    ---------------------------------------------------------------------------- */
 html:not(.light-theme) #v7ScreenPlayer > .studio-panel {
   border-radius: var(--tb-radius-stage) !important;
-  backdrop-filter: blur(var(--tb-stage-blur)) !important;
-  -webkit-backdrop-filter: blur(var(--tb-stage-blur)) !important;
-  transition: border-radius 280ms ease, background 280ms ease, border-color 280ms ease, box-shadow 280ms ease;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  contain: layout style;
+  transition: border-radius 240ms ease, border-color 240ms ease;
 }
 
 #v7PlayerBrandRow {
@@ -515,13 +516,13 @@ html:not(.light-theme) #v94MainBottomNav .v7-nav-tab.active {
 
 /* ============================================================================
    4. THEME #1: LAMBO AURORA (html.obsidian-fury-armaco ONLY)
-      PHOTOREALISTIC RED LAMBO × MOONLIT WATERFALL × FLOATING ROSE × OBSIDIAN GLASS
-      Strictly isolated to html.obsidian-fury-armaco — zero effect on other themes
+      PHOTOREALISTIC RED LAMBO × MOONLIT WATERFALL × FLOATING ROSE × CRYSTAL OBSIDIAN
+      Zero blur over the car, moon, waterfall, and rose — strictly isolated to Lambo Aurora
    ============================================================================ */
 @keyframes tbLamboWaterGlint {
-  0%   { opacity: 0.34; transform: translateX(-10px) scaleX(0.98); }
-  50%  { opacity: 0.72; transform: translateX(10px) scaleX(1.03); }
-  100% { opacity: 0.34; transform: translateX(-10px) scaleX(0.98); }
+  0%   { opacity: 0.28; }
+  50%  { opacity: 0.58; }
+  100% { opacity: 0.28; }
 }
 
 html.obsidian-fury-armaco {
@@ -534,19 +535,26 @@ html.obsidian-fury-armaco body {
   position: relative;
 }
 
-/* Full-bleed photorealistic Red Lambo + Moonlit Waterfall + Floating Rose scene */
+/* Full-bleed crystal-clear Red Lambo + Full Moon + Moonlit Waterfall + Floating Rose */
 html.obsidian-fury-armaco body::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: url('lambo-aurora-bg.jpg') center center / cover no-repeat;
-  filter: saturate(1.26) contrast(1.12) brightness(0.90);
-  transform: scale(1.02);
+  background: url('lambo-aurora-bg.jpg') center 30% / cover no-repeat;
 }
 
-/* Deep obsidian vignette + intensified scarlet red & electric sapphire water glow */
+/* Portrait phone framing: show full Red Lambo (left), Moon + Waterfall (upper-right) & Rose (right) with zero cropping */
+@media (max-aspect-ratio: 4/5) {
+  html.obsidian-fury-armaco body::before {
+    background: url('lambo-aurora-bg.jpg') 50% 4% / 116% auto no-repeat;
+    -webkit-mask-image: linear-gradient(180deg, #000000 0%, #000000 56%, rgba(0, 0, 0, 0.72) 72%, rgba(0, 0, 0, 0) 94%);
+    mask-image: linear-gradient(180deg, #000000 0%, #000000 56%, rgba(0, 0, 0, 0.72) 72%, rgba(0, 0, 0, 0) 94%);
+  }
+}
+
+/* Light edge vignette ONLY at bottom — keeps Car and Moon completely crisp and unblurred */
 html.obsidian-fury-armaco body::after {
   content: "";
   position: fixed;
@@ -554,34 +562,32 @@ html.obsidian-fury-armaco body::after {
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 68% 42% at 22% 48%, rgba(255, 10, 51, 0.24), transparent 64%),
-    radial-gradient(ellipse 56% 40% at 84% 26%, rgba(30, 150, 255, 0.22), transparent 62%),
-    radial-gradient(ellipse 52% 36% at 76% 74%, rgba(255, 32, 88, 0.20), transparent 60%),
-    linear-gradient(180deg, rgba(2, 3, 7, 0.56) 0%, rgba(2, 3, 7, 0.24) 38%, rgba(2, 3, 7, 0.42) 72%, rgba(2, 3, 7, 0.78) 100%);
+    radial-gradient(ellipse 62% 38% at 18% 42%, rgba(255, 10, 51, 0.14), transparent 62%),
+    radial-gradient(ellipse 54% 36% at 84% 20%, rgba(30, 150, 255, 0.14), transparent 60%),
+    linear-gradient(180deg, rgba(2, 3, 7, 0.16) 0%, rgba(2, 3, 7, 0.04) 32%, rgba(2, 3, 7, 0.36) 64%, rgba(2, 3, 7, 0.84) 100%);
 }
 
-/* Keep the photorealistic Lambo scene clean instead of overlaying wireframe SVG */
+/* Keep the photorealistic Lambo + Moon scene razor-sharp without hazy mesh or wireframe wash */
+html.obsidian-fury-armaco #v7MeshBackdrop {
+  display: none !important;
+}
 html.obsidian-fury-armaco .tb-lambo-svg {
-  opacity: 0.12 !important;
+  opacity: 0.08 !important;
 }
 
-/* Smoked dark obsidian glass stage so the Red Lambo + Waterfall + Rose shines vividly through */
+/* Crystal-clear transparent upper stage (ZERO blur) so Car & Moon show sharply behind the Player */
 html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel {
   background:
-    radial-gradient(ellipse 72% 32% at 20% 0%, rgba(255, 10, 51, 0.24), transparent 62%),
-    radial-gradient(ellipse 64% 30% at 86% 6%, rgba(30, 150, 255, 0.20), transparent 58%),
-    radial-gradient(ellipse 54% 28% at 52% 100%, rgba(255, 20, 68, 0.16), transparent 62%),
-    linear-gradient(172deg, rgba(5, 7, 14, 0.54) 0%, rgba(2, 3, 8, 0.64) 54%, rgba(2, 3, 7, 0.76) 100%) !important;
-  backdrop-filter: blur(8px) saturate(1.28) !important;
-  -webkit-backdrop-filter: blur(8px) saturate(1.28) !important;
-  border: 1px solid rgba(226, 234, 246, 0.24) !important;
-  border-top: 2px solid rgba(255, 18, 56, 0.90) !important;
+    linear-gradient(180deg, rgba(2, 3, 7, 0.24) 0%, rgba(2, 3, 7, 0.10) 34%, rgba(2, 3, 7, 0.34) 58%, rgba(2, 3, 8, 0.78) 100%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid rgba(226, 234, 246, 0.26) !important;
+  border-top: 2px solid rgba(255, 18, 56, 0.92) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    inset 0 -1px 0 rgba(30, 150, 255, 0.28),
-    0 24px 62px -18px rgba(0, 0, 0, 0.96),
-    0 0 42px -10px rgba(255, 10, 51, 0.42),
-    0 0 38px -12px rgba(30, 150, 255, 0.30) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(30, 150, 255, 0.26),
+    0 20px 48px -18px rgba(0, 0, 0, 0.92),
+    0 0 34px -10px rgba(255, 10, 51, 0.36) !important;
 }
 
 html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel::before {
@@ -596,31 +602,30 @@ html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel::before {
   z-index: 4;
 }
 
-/* Animated water-reflection shimmer across lower obsidian stage (from Lambo Rose reference) */
+/* Subtle GPU-accelerated water-reflection shimmer across lower obsidian stage */
 html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel::after {
   content: "";
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 36%;
+  height: 28%;
   pointer-events: none;
   z-index: 0;
   background:
     repeating-linear-gradient(
       180deg,
-      rgba(255, 24, 72, 0.08) 0px,
-      rgba(255, 24, 72, 0.08) 2px,
+      rgba(255, 24, 72, 0.06) 0px,
+      rgba(255, 24, 72, 0.06) 2px,
       transparent 2px,
-      transparent 9px,
-      rgba(30, 150, 255, 0.07) 9px,
-      rgba(30, 150, 255, 0.07) 11px,
-      transparent 11px,
-      transparent 19px
+      transparent 10px,
+      rgba(30, 150, 255, 0.06) 10px,
+      rgba(30, 150, 255, 0.06) 12px,
+      transparent 12px,
+      transparent 20px
     );
-  mix-blend-mode: screen;
-  opacity: 0.48;
-  animation: tbLamboWaterGlint 6.5s ease-in-out infinite;
+  opacity: 0.42;
+  animation: tbLamboWaterGlint 7s ease-in-out infinite;
 }
 
 html.obsidian-fury-armaco #v7PlayerBrandRow .font-display {
@@ -628,31 +633,28 @@ html.obsidian-fury-armaco #v7PlayerBrandRow .font-display {
   -webkit-background-clip: text !important;
   background-clip: text !important;
   color: transparent !important;
-  filter: drop-shadow(0 0 12px rgba(255, 10, 51, 0.45));
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.70);
 }
 
 html.obsidian-fury-armaco #v7Deck {
   background:
-    radial-gradient(circle at 22% 18%, rgba(255, 10, 51, 0.34), transparent 50%),
-    radial-gradient(circle at 82% 20%, rgba(30, 150, 255, 0.28), transparent 50%),
-    radial-gradient(circle at 20% 84%, rgba(255, 46, 120, 0.24), transparent 50%),
-    radial-gradient(circle at 80% 82%, rgba(184, 77, 255, 0.22), transparent 50%),
-    radial-gradient(circle at 50% 50%, rgba(8, 10, 18, 0.86) 0%, rgba(2, 3, 7, 0.94) 100%) !important;
-  border: 1.5px solid rgba(255, 40, 82, 0.46) !important;
+    radial-gradient(circle at 22% 18%, rgba(255, 10, 51, 0.28), transparent 50%),
+    radial-gradient(circle at 82% 20%, rgba(30, 150, 255, 0.24), transparent 50%),
+    radial-gradient(circle at 50% 50%, rgba(6, 8, 16, 0.66) 0%, rgba(2, 3, 7, 0.80) 100%) !important;
+  border: 1.5px solid rgba(255, 40, 82, 0.56) !important;
   box-shadow:
-    0 24px 56px rgba(0, 0, 0, 0.95),
+    0 20px 48px rgba(0, 0, 0, 0.88),
     0 0 0 1px rgba(255, 10, 51, 0.48),
-    0 0 32px rgba(255, 10, 51, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    inset 0 -12px 26px rgba(0, 0, 0, 0.84) !important;
+    0 0 28px rgba(255, 10, 51, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
 }
 
 html.obsidian-fury-armaco #v7Deck.is-playing-deck {
-  border-color: rgba(255, 28, 72, 0.88) !important;
+  border-color: rgba(255, 28, 72, 0.90) !important;
   box-shadow:
-    0 28px 64px rgba(0, 0, 0, 0.96),
-    0 0 46px rgba(255, 10, 51, 0.50),
-    0 0 36px rgba(30, 150, 255, 0.34),
+    0 24px 54px rgba(0, 0, 0, 0.92),
+    0 0 42px rgba(255, 10, 51, 0.52),
+    0 0 32px rgba(30, 150, 255, 0.34),
     inset 0 1px 0 rgba(255, 255, 255, 0.34) !important;
 }
 
@@ -660,17 +662,25 @@ html.obsidian-fury-armaco #v7CenterMgSpin {
   background: linear-gradient(135deg, #FFFFFF 0%, #FF2E78 24%, #FF0A33 50%, #B84DFF 76%, #1E96FF 100%) !important;
   box-shadow:
     0 0 0 2px rgba(2, 3, 7, 0.96),
-    0 0 26px rgba(255, 10, 51, 0.62),
-    0 0 26px rgba(30, 150, 255, 0.40) !important;
+    0 0 24px rgba(255, 10, 51, 0.62),
+    0 0 24px rgba(30, 150, 255, 0.40) !important;
 }
 
+/* Crisp low-overhead dark glass on cards & docks (zero heavy GPU blur) */
 html.obsidian-fury-armaco #v11ModernGlassCard,
 html.obsidian-fury-armaco #v10ThemeDock,
-html.obsidian-fury-armaco #v7BottomNav {
+html.obsidian-fury-armaco #v7BottomNav,
+html.obsidian-fury-armaco #v94MainBottomNav {
   background: linear-gradient(165deg, rgba(6, 8, 16, 0.72) 0%, rgba(2, 3, 8, 0.86) 100%) !important;
-  border-color: rgba(255, 26, 68, 0.34) !important;
-  backdrop-filter: blur(12px) saturate(1.25) !important;
-  -webkit-backdrop-filter: blur(12px) saturate(1.25) !important;
+  border-color: rgba(255, 26, 68, 0.38) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.obsidian-fury-armaco #btnBackToPortalPlayer,
+html.obsidian-fury-armaco #v7PlayerActions .daw-btn {
+  background: rgba(4, 6, 12, 0.68) !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
 }
 
 html.obsidian-fury-armaco .v11-play-btn {
@@ -689,33 +699,69 @@ html.obsidian-fury-armaco #v7ReverbSlider {
 }
 
 /* ============================================================================
-   5. THEME #2: OBSIDIAN 3D (Default Dark :root — RESTORED & MODERNIZED!)
-      DEEP-SPACE 3D REFRACTIVE LIQUID GLASS · ELECTRIC CYAN × EMERALD
-      Translucent midnight-navy 3D glass so bioluminescent cyan-emerald aurora
-      silk waves flow visibly behind every surface · Levitating 3D play sphere
+   5. THEME #2: OBSIDIAN 3D (Default Dark :root — F1 CARBON HYPERCAR COCKPIT!)
+      TOP-NOTCH 8K OBSIDIAN FORMULA 1 CAR ALIGNED WITH PLAYER ON MIDDLE ROOF
+      Electric Cyan × Emerald aero light trails · Zero blur · Silky 60fps glass
    ============================================================================ */
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) body {
-  background-image:
-    radial-gradient(740px circle at 18% 8%, rgba(0, 242, 254, 0.20), transparent 56%),
-    radial-gradient(640px circle at 84% 20%, rgba(16, 185, 129, 0.16), transparent 54%),
-    radial-gradient(560px circle at 50% 88%, rgba(67, 232, 210, 0.13), transparent 56%),
-    linear-gradient(175deg, #030712 0%, #071326 48%, #040915 100%) !important;
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) {
+  background-color: #030712 !important;
 }
 
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) body {
+  background-color: #030712 !important;
+  background-image: none !important;
+  position: relative;
+}
+
+/* Full-bleed top-down Obsidian F1 Hypercar centered so middle roof/cockpit aligns cleanly behind the Player turntable */
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: url('obsidian-3d-f1-bg.jpg') center 28% / cover no-repeat;
+}
+
+@media (min-aspect-ratio: 4/5) {
+  html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) body::before {
+    background: url('obsidian-3d-f1-bg.jpg') center 34% / contain no-repeat, #030712;
+  }
+}
+
+/* Subtle obsidian-cyan-emerald rim vignette keeping the F1 middle roof & aero wings crystal clear */
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 68% 36% at 50% 24%, rgba(0, 242, 254, 0.12), transparent 64%),
+    radial-gradient(ellipse 62% 34% at 50% 62%, rgba(16, 185, 129, 0.10), transparent 62%),
+    linear-gradient(180deg, rgba(3, 7, 18, 0.22) 0%, rgba(3, 7, 18, 0.05) 34%, rgba(3, 7, 18, 0.34) 64%, rgba(3, 7, 18, 0.84) 100%);
+}
+
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v7MeshBackdrop {
+  display: none !important;
+}
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) .tb-obsidian3d-svg {
+  opacity: 0.12 !important;
+}
+
+/* Crystal-clear cockpit stage panel (ZERO blur) so the F1 car shines razor-sharp with Player seated on middle roof */
 html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v7ScreenPlayer > .studio-panel {
   background:
-    radial-gradient(ellipse 82% 36% at 24% 0%, rgba(0, 242, 254, 0.19), transparent 64%),
-    radial-gradient(ellipse 68% 34% at 86% 14%, rgba(16, 185, 129, 0.16), transparent 62%),
-    linear-gradient(162deg, rgba(10, 24, 48, 0.64) 0%, rgba(6, 15, 32, 0.74) 55%, rgba(4, 10, 22, 0.80) 100%) !important;
-  border: 1px solid rgba(67, 232, 210, 0.34) !important;
-  border-top: 1.5px solid rgba(0, 242, 254, 0.76) !important;
+    linear-gradient(180deg, rgba(4, 11, 24, 0.28) 0%, rgba(3, 8, 18, 0.10) 35%, rgba(3, 9, 20, 0.38) 60%, rgba(3, 7, 18, 0.80) 100%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid rgba(67, 232, 210, 0.36) !important;
+  border-top: 1.5px solid rgba(0, 242, 254, 0.84) !important;
   box-shadow:
-    inset 0 1.5px 0 rgba(165, 243, 252, 0.36),
+    inset 0 1.5px 0 rgba(165, 243, 252, 0.34),
     inset 0 -1.5px 0 rgba(16, 185, 129, 0.24),
-    inset 1px 0 0 rgba(0, 242, 254, 0.18),
-    0 28px 64px -18px rgba(0, 0, 0, 0.88),
-    0 0 42px -12px rgba(0, 242, 254, 0.28),
-    0 0 36px -14px rgba(16, 185, 129, 0.22) !important;
+    0 24px 56px -18px rgba(0, 0, 0, 0.90),
+    0 0 38px -12px rgba(0, 242, 254, 0.30) !important;
 }
 
 html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v7ScreenPlayer > .studio-panel::before {
@@ -735,28 +781,45 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
   -webkit-background-clip: text !important;
   background-clip: text !important;
   color: transparent !important;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.72);
 }
 
+/* Translucent carbon-cyan turntable bezel seated directly onto the F1 middle roof */
 html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v7Deck {
   background:
-    radial-gradient(circle at 28% 20%, rgba(0, 242, 254, 0.28), transparent 52%),
-    radial-gradient(circle at 76% 80%, rgba(16, 185, 129, 0.24), transparent 52%),
-    radial-gradient(circle at 50% 50%, rgba(9, 24, 48, 0.86) 0%, rgba(3, 9, 22, 0.94) 100%) !important;
-  border: 1.5px solid rgba(67, 232, 210, 0.44) !important;
+    radial-gradient(circle at 28% 20%, rgba(0, 242, 254, 0.24), transparent 52%),
+    radial-gradient(circle at 76% 80%, rgba(16, 185, 129, 0.22), transparent 52%),
+    radial-gradient(circle at 50% 50%, rgba(6, 16, 34, 0.62) 0%, rgba(3, 8, 18, 0.78) 100%) !important;
+  border: 1.5px solid rgba(0, 242, 254, 0.56) !important;
   box-shadow:
-    0 28px 56px rgba(0, 0, 0, 0.84),
-    0 0 36px rgba(0, 242, 254, 0.24),
+    0 22px 48px rgba(0, 0, 0, 0.84),
+    0 0 34px rgba(0, 242, 254, 0.28),
     inset 0 2px 1px rgba(165, 243, 252, 0.42),
-    inset 0 -12px 28px rgba(16, 185, 129, 0.16) !important;
+    inset 0 -10px 24px rgba(16, 185, 129, 0.18) !important;
 }
 
 html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v7Deck.is-playing-deck {
-  border-color: rgba(0, 242, 254, 0.82) !important;
+  border-color: rgba(0, 242, 254, 0.90) !important;
   box-shadow:
-    0 30px 62px rgba(0, 0, 0, 0.88),
-    0 0 46px rgba(0, 242, 254, 0.40),
-    0 0 32px rgba(16, 185, 129, 0.30),
+    0 26px 56px rgba(0, 0, 0, 0.88),
+    0 0 46px rgba(0, 242, 254, 0.46),
+    0 0 34px rgba(16, 185, 129, 0.34),
     inset 0 2px 2px rgba(236, 254, 255, 0.54) !important;
+}
+
+/* Crisp low-overhead glass for Obsidian 3D dock, card & bottom nav (fast rendering) */
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v10ThemeDock,
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v11ModernGlassCard,
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v94MainBottomNav {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: linear-gradient(168deg, rgba(6, 16, 34, 0.74) 0%, rgba(3, 8, 18, 0.88) 100%) !important;
+}
+
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #btnBackToPortalPlayer,
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v7PlayerActions .daw-btn {
+  background: rgba(4, 12, 26, 0.68) !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
 }
 
 /* Restored iconic Obsidian 3D glowing cyan-emerald spinning hub ring! */

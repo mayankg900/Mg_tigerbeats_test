@@ -58,12 +58,12 @@ class ListeningEffects {
             id = "dolby_cinema",
             rate = 1f,
             tapePitch = false,
-            headroom = 0.78f,
-            room = PresetReverb.PRESET_MEDIUMHALL,
-            send = 0.18f,
-            millibels = intArrayOf(280, -80, 50, 190, 220),
-            bassBoostStrength = 640,
-            virtualizerStrength = 920
+            headroom = 0.85f,
+            room = PresetReverb.PRESET_PLATE,
+            send = 0.11f,
+            millibels = intArrayOf(210, -110, 155, 295, 245),
+            bassBoostStrength = 480,
+            virtualizerStrength = 900
         ),
         SLOWED(
             id = "slowed_reverb",
@@ -102,12 +102,12 @@ class ListeningEffects {
             id = "vocal_studio",
             rate = 1f,
             tapePitch = false,
-            headroom = 0.86f,
+            headroom = 0.88f,
             room = PresetReverb.PRESET_PLATE,
-            send = 0.10f,
-            millibels = intArrayOf(-80, 90, 140, 240, 120),
-            bassBoostStrength = 180,
-            virtualizerStrength = 420
+            send = 0.08f,
+            millibels = intArrayOf(-60, -90, 195, 320, 190),
+            bassBoostStrength = 140,
+            virtualizerStrength = 460
         ),
         NIGHTCORE(
             id = "nightcore",
@@ -124,11 +124,11 @@ class ListeningEffects {
             id = "spatial_8d",
             rate = 1f,
             tapePitch = false,
-            headroom = 0.78f,
-            room = PresetReverb.PRESET_LARGEHALL,
-            send = 0.24f,
-            millibels = intArrayOf(220, -70, 90, 210, 180),
-            bassBoostStrength = 680,
+            headroom = 0.82f,
+            room = PresetReverb.PRESET_PLATE,
+            send = 0.16f,
+            millibels = intArrayOf(195, -105, 145, 275, 225),
+            bassBoostStrength = 520,
             virtualizerStrength = 1000
         );
 

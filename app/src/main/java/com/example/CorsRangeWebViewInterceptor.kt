@@ -54,6 +54,15 @@ object CorsRangeWebViewInterceptor {
         ByteArrayInputStream(ByteArray(0))
     )
 
+    fun emptyJsonBlockedResponse(): WebResourceResponse = WebResourceResponse(
+        "application/json",
+        "UTF-8",
+        200,
+        "OK",
+        mapOf("Access-Control-Allow-Origin" to "*"),
+        ByteArrayInputStream("{}".toByteArray(StandardCharsets.UTF_8))
+    )
+
     fun detectStreamType(rawUrl: String?): String? {
         if (rawUrl.isNullOrEmpty() || isBlockedAdUrl(rawUrl)) return null
         val u = rawUrl.lowercase(Locale.ROOT)

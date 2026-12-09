@@ -303,6 +303,7 @@ class MainActivity : AppCompatActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+            offscreenPreRaster = false
             setSupportZoom(false)
             builtInZoomControls = false
             displayZoomControls = false
@@ -342,6 +343,8 @@ class MainActivity : AppCompatActivity() {
                 if (assetResp != null) {
                     if (trustedPage(urlStr)) {
                         assetResp.responseHeaders = mapOf("Content-Security-Policy" to studioPolicy)
+                    } else {
+                        assetResp.responseHeaders = mapOf("Cache-Control" to "public, max-age=86400")
                     }
                     return assetResp
                 }
@@ -1279,9 +1282,16 @@ class MainActivity : AppCompatActivity() {
                     WebViewRenderGuard.configureSafeLayer(this)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.offscreenPreRaster = false
                     settings.mediaPlaybackRequiresUserGesture = false
                     settings.allowFileAccess = false
                     settings.allowContentAccess = false
+                    webChromeClient = object : android.webkit.WebChromeClient() {
+                        private val blankPoster: Bitmap by lazy {
+                            Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                        }
+                        override fun getDefaultVideoPoster(): Bitmap = blankPoster
+                    }
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         dp(220)

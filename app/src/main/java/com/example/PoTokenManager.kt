@@ -420,6 +420,7 @@ object PoTokenManager {
                 wv.settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
+                    offscreenPreRaster = false
                     mediaPlaybackRequiresUserGesture = false
                     allowFileAccess = false
                     allowContentAccess = false
@@ -655,6 +656,7 @@ object PoTokenManager {
                 wv.settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
+                    offscreenPreRaster = false
                     mediaPlaybackRequiresUserGesture = false
                     allowFileAccess = false
                     allowContentAccess = false

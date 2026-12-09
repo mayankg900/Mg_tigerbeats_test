@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
@@ -61,6 +62,7 @@ import java.net.URI
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
 /**
@@ -100,6 +102,7 @@ class YouTubeActivity : AppCompatActivity() {
     private var desktopMode = false
     private var lastReVancedVideoId: String? = null
     private val blockedAdsCount = AtomicInteger(0)
+    private val lastAdPillUpdateMs = AtomicLong(0L)
     private val bgExecutor = Executors.newFixedThreadPool(2) { r ->
         Thread({
             try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) } catch (_: Throwable) {}
@@ -108,6 +111,10 @@ class YouTubeActivity : AppCompatActivity() {
     }
     private var rendererCrashCount: Int = 0
     private var lastRendererCrashMs: Long = 0L
+    private var lightweightCompositing: Boolean = false
+    private val transparentVideoPoster: Bitmap by lazy {
+        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    }
 
     @Volatile
     private var adBlockEnabled = true
@@ -416,7 +423,10 @@ class YouTubeActivity : AppCompatActivity() {
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(webView, true)
 
-        val lightweightCompositing = WebViewRenderGuard.configureSafeLayer(webView)
+        lightweightCompositing = WebViewRenderGuard.configureSafeLayer(webView)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        }
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -446,6 +456,8 @@ class YouTubeActivity : AppCompatActivity() {
         webView.addJavascriptInterface(ReadOnlySnifferBridge(), "TbStreamSniffer")
 
         val chromeClient = object : WebChromeClient() {
+            override fun getDefaultVideoPoster(): Bitmap = transparentVideoPoster
+
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 progressBar.progress = newProgress
                 progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
@@ -488,12 +500,29 @@ class YouTubeActivity : AppCompatActivity() {
                     if (decision.blocked) {
                         val count = UBlockLiteEngine.recordBlocked(this@YouTubeActivity, 1)
                         blockedAdsCount.set(count)
-                        runOnUiThread { refreshAdBlockPill() }
+                        val nowMs = System.currentTimeMillis()
+                        val prev = lastAdPillUpdateMs.get()
+                        if (nowMs - prev >= 350L && lastAdPillUpdateMs.compareAndSet(prev, nowMs)) {
+                            runOnUiThread { refreshAdBlockPill() }
+                        }
+                        if (url.contains("/youtubei/v1/player/ad_break", ignoreCase = true)) {
+                            return CorsRangeWebViewInterceptor.emptyJsonBlockedResponse()
+                        }
                         return CorsRangeWebViewInterceptor.emptyBlockedResponse()
                     }
                 }
                 registerIfMedia(url)
                 return super.shouldInterceptRequest(view, request)
+            }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                if (view == null || isGoogleAuthUrl(url)) return
+                if (!url.isNullOrBlank()) {
+                    lastLoadedUrl = url
+                }
+                // Inject JSON/property ad-stripper & transparent-ad-layer CSS BEFORE YouTube runs player bootstrap
+                injectReVancedEnhancements(view, url)
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -537,7 +566,7 @@ class YouTubeActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
-                CookieManager.getInstance().flush()
+                bgExecutor.execute { try { CookieManager.getInstance().flush() } catch (_: Exception) {} }
                 if (!url.isNullOrBlank()) {
                     lastLoadedUrl = url
                     syncAddressBarDisplay(url)
@@ -545,6 +574,7 @@ class YouTubeActivity : AppCompatActivity() {
                 }
                 authNoticeBar.visibility = if (isGoogleAuthUrl(url)) View.VISIBLE else View.GONE
                 injectReVancedEnhancements(view, url)
+                refreshAdBlockPill()
                 refreshFab()
             }
 
@@ -1241,7 +1271,7 @@ class YouTubeActivity : AppCompatActivity() {
         val bgPlayJs = if (rv.backgroundPlayEnabled) BG_PLAY_JS else ""
         val bgHex = String.format("#%06X", 0xFFFFFF and themeSpec.windowBgColor)
         val accentHex = String.format("#%06X", 0xFFFFFF and themeSpec.accentColor)
-        val smoothAppJs = buildSmoothYouTubeAppJs(bgHex, accentHex, themeSpec.isLightSystemBars)
+        val smoothAppJs = buildSmoothYouTubeAppJs(bgHex, accentHex, themeSpec.isLightSystemBars, lightweightCompositing)
         view.evaluateJavascript(baseJs + ubolCosmeticJs + smoothAppJs + PO_TOKEN_HARVEST_JS + hideShortsJs + bgPlayJs, null)
 
         val videoId = MediaLink.extractVideoId(url)
@@ -1962,7 +1992,7 @@ class YouTubeActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        CookieManager.getInstance().flush()
+        bgExecutor.execute { try { CookieManager.getInstance().flush() } catch (_: Exception) {} }
         val inPip = isInPictureInPictureMode
         if (!inPip && !ReVancedEngine.getSettings(this).backgroundPlayEnabled) {
             webView.onPause()
@@ -2014,13 +2044,15 @@ class YouTubeActivity : AppCompatActivity() {
                 "(function(){try{" +
                 "if(window.__tbAdCleanInstalled)return;window.__tbAdCleanInstalled=true;" +
                 "var reportAd=function(n){try{if(n>0&&window.TbStreamSniffer&&window.TbStreamSniffer.onAdBlocked){window.TbStreamSniffer.onAdBlocked(n);}}catch(e){}};" +
-                "var AD_KEYS=['adSlotRenderer','promotedSparklesWebRenderer','promotedSparklesTextSearchRenderer','promotedVideoRenderer','inFeedAdLayoutRenderer','displayAdRenderer','compactPromotedVideoRenderer','bannerPromoRenderer','statementBannerRenderer','mealbarPromoRenderer','searchPyvRenderer'];" +
+                "var AD_KEYS=['adSlotRenderer','promotedSparklesWebRenderer','promotedSparklesTextSearchRenderer','promotedVideoRenderer','inFeedAdLayoutRenderer','displayAdRenderer','compactPromotedVideoRenderer','bannerPromoRenderer','statementBannerRenderer','mealbarPromoRenderer','searchPyvRenderer','adPlacementRenderer','playerLegacyDesktopWatchAdsRenderer','instreamVideoAdRenderer'];" +
                 "var stripAds=function(obj){" +
                 "if(!obj||typeof obj!=='object')return 0;var removed=0;" +
                 "if(Array.isArray(obj.adPlacements)&&obj.adPlacements.length){removed+=obj.adPlacements.length;obj.adPlacements=[];}" +
                 "if(Array.isArray(obj.playerAds)&&obj.playerAds.length){removed+=obj.playerAds.length;obj.playerAds=[];}" +
                 "if(Array.isArray(obj.adSlots)&&obj.adSlots.length){removed+=obj.adSlots.length;obj.adSlots=[];}" +
                 "if(obj.adBreakHeartbeatParams){delete obj.adBreakHeartbeatParams;removed++;}" +
+                "if(obj.adBreakParams){delete obj.adBreakParams;removed++;}" +
+                "if(obj.adParams){delete obj.adParams;removed++;}" +
                 "if(Array.isArray(obj)){" +
                 "for(var i=obj.length-1;i>=0;i--){" +
                 "var item=obj[i];" +
@@ -2033,52 +2065,87 @@ class YouTubeActivity : AppCompatActivity() {
                 "var keys=Object.keys(obj);" +
                 "for(var j=0;j<keys.length;j++){" +
                 "var key=keys[j];" +
-                "if(key==='contents'||key==='items'||key==='tabs'||key==='tabRenderer'||key==='content'||key==='sectionListRenderer'||key==='richGridRenderer'||key==='itemSectionRenderer'||key==='twoColumnWatchNextResults'||key==='results'||key==='secondaryResults'||key==='singleColumnBrowseResultsRenderer'||key==='singleColumnWatchNextResults'||key==='onResponseReceivedEndpoints'||key==='onResponseReceivedActions'){" +
+                "if(key==='contents'||key==='items'||key==='tabs'||key==='tabRenderer'||key==='content'||key==='sectionListRenderer'||key==='richGridRenderer'||key==='itemSectionRenderer'||key==='twoColumnWatchNextResults'||key==='results'||key==='secondaryResults'||key==='singleColumnBrowseResultsRenderer'||key==='singleColumnWatchNextResults'||key==='onResponseReceivedEndpoints'||key==='onResponseReceivedActions'||key==='playerResponse'||key==='auxiliaryUi'){" +
                 "removed+=stripAds(obj[key]);" +
                 "}" +
                 "}" +
                 "}" +
                 "return removed;};" +
-                "try{var r0=stripAds(window.ytInitialPlayerResponse)+stripAds(window.ytInitialData);if(r0>0)reportAd(r0);}catch(e){}" +
+                // 1) Trap window.ytInitialPlayerResponse & ytInitialData BEFORE YouTube player bootstrap reads them
+                "var hookGlobal=function(name){try{" +
+                "var val=window[name];if(val&&typeof val==='object'){var c0=stripAds(val);if(c0>0)reportAd(c0);}" +
+                "Object.defineProperty(window,name,{configurable:true,enumerable:true," +
+                "get:function(){return val;}," +
+                "set:function(v){if(v&&typeof v==='object'){var c=stripAds(v);if(c>0)reportAd(c);}val=v;}});" +
+                "}catch(e){}};" +
+                "hookGlobal('ytInitialPlayerResponse');hookGlobal('ytInitialData');" +
+                // 2) Fast-path JSON.parse sanitizer (catches fetch, XHR, Response.json & inline player JSON immediately)
+                "var origParse=JSON.parse;" +
+                "if(origParse){JSON.parse=function(txt,rev){var parsed=origParse.call(JSON,txt,rev);" +
+                "try{if(typeof txt==='string'&&txt.length>40&&(txt.indexOf('adPlacements')!==-1||txt.indexOf('playerAds')!==-1||txt.indexOf('adSlots')!==-1||txt.indexOf('adSlotRenderer')!==-1||txt.indexOf('promotedSparkles')!==-1||txt.indexOf('inFeedAdLayoutRenderer')!==-1)){" +
+                "var rm=stripAds(parsed);if(rm>0)reportAd(rm);}}catch(e){}" +
+                "return parsed;};}" +
+                // 3) Intercept fetch() player/get_watch/browse/next/search/reel responses & native Response.prototype.json()
+                "var isYtApiUrl=function(u){return !!(u&&(u.indexOf('youtubei/v1/player')!==-1||u.indexOf('youtubei/v1/get_watch')!==-1||u.indexOf('youtubei/v1/next')!==-1||u.indexOf('youtubei/v1/browse')!==-1||u.indexOf('youtubei/v1/search')!==-1||u.indexOf('youtubei/v1/reel')!==-1));};" +
+                "var origRespJson=window.Response&&Response.prototype&&Response.prototype.json;" +
+                "if(origRespJson){Response.prototype.json=function(){var u=this.url||'';var p=origRespJson.apply(this,arguments);" +
+                "if(isYtApiUrl(u)){return p.then(function(data){try{var c=stripAds(data);if(c>0)reportAd(c);}catch(e){}return data;});}return p;};}" +
                 "var origFetchAd=window.fetch;" +
                 "if(origFetchAd){window.fetch=function(input,init){" +
                 "var u=typeof input==='string'?input:(input&&input.url?input.url:'');" +
                 "var p=origFetchAd.apply(this,arguments);" +
-                "if(u&&(u.indexOf('youtubei/v1/player')!==-1||u.indexOf('youtubei/v1/next')!==-1||u.indexOf('youtubei/v1/browse')!==-1||u.indexOf('youtubei/v1/search')!==-1)){" +
+                "if(isYtApiUrl(u)){" +
                 "return p.then(function(res){try{" +
                 "var clone=res.clone();" +
                 "return clone.text().then(function(txt){try{" +
-                "if(txt.indexOf('adPlacements')===-1&&txt.indexOf('playerAds')===-1&&txt.indexOf('adSlotRenderer')===-1&&txt.indexOf('promotedSparkles')===-1&&txt.indexOf('inFeedAdLayoutRenderer')===-1)return res;" +
-                "var data=JSON.parse(txt);var c=stripAds(data);" +
+                "if(txt.indexOf('adPlacements')===-1&&txt.indexOf('playerAds')===-1&&txt.indexOf('adSlots')===-1&&txt.indexOf('adSlotRenderer')===-1&&txt.indexOf('promotedSparkles')===-1&&txt.indexOf('inFeedAdLayoutRenderer')===-1)return res;" +
+                "var data=origParse.call(JSON,txt);var c=stripAds(data);" +
                 "if(c>0){reportAd(c);return new Response(JSON.stringify(data),{status:res.status,statusText:res.statusText,headers:res.headers});}" +
                 "return res;}catch(e){return res;}});" +
                 "}catch(e){return res;}});}" +
                 "return p;};}" +
-                "var s=document.createElement('style');s.id='tb-ad-clean-css';" +
-                "s.textContent='ytm-ad-slot-renderer,ad-slot-renderer,ytm-promoted-sparkles-web-renderer,ytm-promoted-sparkles-text-search-renderer,ytm-promoted-video-renderer,ytm-companion-ad-renderer,ytm-in-feed-ad-layout-renderer,ytm-display-ad-renderer,ytm-banner-promo-renderer,ytm-statement-banner-renderer,ytm-mealbar-promo-renderer,ytm-app-banner-renderer,ytm-open-app-button,.open-app-button,.yt-upsell-dialog-renderer,.ad-showing .video-ads,.ytp-ad-overlay-container,.ytp-ad-message-container,.ytp-ad-player-overlay,.ytp-ad-image-overlay,.ytp-ad-text-overlay,.ytp-ad-progress-list,ytm-merch-shelf-renderer{display:none!important;}';" +
+                // 4) Transparent Ad-Layer CSS — eliminates grey ad overlay box & hides every ad UI element
+                "var s=document.getElementById('tb-ad-clean-css')||document.createElement('style');s.id='tb-ad-clean-css';" +
+                "s.textContent='ytm-ad-slot-renderer,ad-slot-renderer,ytm-promoted-sparkles-web-renderer,ytm-promoted-sparkles-text-search-renderer,ytm-promoted-video-renderer,ytm-companion-ad-renderer,ytm-in-feed-ad-layout-renderer,ytm-display-ad-renderer,ytm-banner-promo-renderer,ytm-statement-banner-renderer,ytm-mealbar-promo-renderer,ytm-app-banner-renderer,ytm-open-app-button,.open-app-button,.yt-upsell-dialog-renderer,ytm-merch-shelf-renderer," +
+                ".ad-showing .video-ads,.ad-interrupting .video-ads,.ytp-ad-module,.ytp-ad-overlay-container,.ytp-ad-overlay-slot,.ytp-ad-message-container,.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout,.ytp-ad-preview-container,.ytp-ad-preview-slot,.ytp-ad-image-overlay,.ytp-ad-text-overlay,.ytp-ad-progress-list,.ytp-ad-persistent-progress-bar-container,.ytp-ad-action-interstitial,.ytp-ad-skip-ad-slot{display:none!important;opacity:0!important;background:transparent!important;pointer-events:none!important;}" +
+                ".html5-video-player.ad-showing,.html5-video-player.ad-interrupting{background:#000!important;}" +
+                ".html5-video-player.ad-showing video,.html5-video-player.ad-interrupting video,.html5-video-player.ad-showing .html5-video-container,.html5-video-player.ad-interrupting .html5-video-container{opacity:0!important;background:transparent!important;}';" +
                 "(document.head||document.documentElement).appendChild(s);" +
-                "var wasAd=false;var savedMuted=false;var savedRate=1;" +
+                // 5) Zero-grey-screen instant fallback ad-skipper + immediate real-video resume
+                "var wasAd=false;var savedMuted=false;var savedRate=1;var adStallTicks=0;" +
                 "var sweepAds=function(){try{" +
                 "var adSlots=document.querySelectorAll('ytm-ad-slot-renderer,ad-slot-renderer,ytm-promoted-sparkles-web-renderer,ytm-promoted-video-renderer,ytm-in-feed-ad-layout-renderer,ytm-mealbar-promo-renderer,ytm-statement-banner-renderer');" +
                 "if(adSlots.length){var rm=0;for(var i=0;i<adSlots.length;i++){var n=adSlots[i];if(n.style.display!=='none'){n.style.display='none';rm++;}}if(rm>0)reportAd(rm);}" +
-                "var skip=document.querySelector('.ytp-ad-skip-button,.ytp-skip-ad-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button-container button,button.ytp-ad-skip-button-modern');" +
-                "if(skip){skip.click();reportAd(1);}" +
+                "var skip=document.querySelector('.ytp-ad-skip-button,.ytp-skip-ad-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button-container button,button.ytp-ad-skip-button-modern,.ytp-skip-ad-button__text');" +
+                "if(skip){try{skip.click();}catch(e){}reportAd(1);}" +
                 "var player=document.querySelector('#movie_player,.html5-video-player');" +
                 "var adActive=!!(player&&(player.classList.contains('ad-showing')||player.classList.contains('ad-interrupting')));" +
                 "var v=document.querySelector('video');" +
                 "if(adActive&&v){" +
-                "if(!wasAd){wasAd=true;savedMuted=v.muted;savedRate=v.playbackRate||1;reportAd(1);}" +
-                "v.muted=true;try{v.playbackRate=16;}catch(e){}" +
-                "if(isFinite(v.duration)&&v.duration>0&&v.currentTime<v.duration-0.15){v.currentTime=v.duration;}" +
-                "}else if(wasAd&&v){" +
-                "wasAd=false;v.muted=savedMuted;try{v.playbackRate=savedRate||1;}catch(e){}" +
+                "if(!wasAd){wasAd=true;adStallTicks=0;savedMuted=v.muted;savedRate=v.playbackRate||1;reportAd(1);}" +
+                "adStallTicks++;" +
+                "v.muted=true;v.style.opacity='0';" +
+                "try{v.playbackRate=16;}catch(e){}" +
+                "if(isFinite(v.duration)&&v.duration>0){if(v.currentTime<v.duration-0.08){v.currentTime=v.duration;}}" +
+                "else if(adStallTicks>=2){try{v.dispatchEvent(new Event('ended'));}catch(e){}}" +
+                "if(adStallTicks>=4){try{player.classList.remove('ad-showing','ad-interrupting');v.style.opacity='';if(v.paused)v.play().catch(function(){});}catch(e){}}" +
+                "}else if(v){" +
+                "if(v.style.opacity==='0')v.style.opacity='';" +
+                "if(wasAd){" +
+                "wasAd=false;adStallTicks=0;v.muted=savedMuted;" +
+                "try{v.playbackRate=savedRate||1;}catch(e){}" +
+                "try{if(v.paused)v.play().catch(function(){});}catch(e){}" +
+                "}" +
                 "}" +
                 "}catch(e){}};" +
-                "var sweepPending=false;var scheduleSweep=function(){if(sweepPending)return;sweepPending=true;setTimeout(function(){sweepPending=false;sweepAds();},120);};" +
+                "var sweepPending=false;var scheduleSweep=function(){if(sweepPending)return;sweepPending=true;setTimeout(function(){sweepPending=false;sweepAds();},60);};" +
+                "var attachObserver=function(){if(!document.body)return false;if(window.__tbAdMoAttached)return true;window.__tbAdMoAttached=true;" +
                 "var mo=new MutationObserver(scheduleSweep);" +
-                "if(document.body)mo.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});" +
+                "mo.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});return true;};" +
+                "if(!attachObserver()){document.addEventListener('DOMContentLoaded',attachObserver,{once:true});}" +
                 "sweepAds();" +
-                "setInterval(sweepAds,750);" +
+                "setInterval(function(){if(wasAd||document.querySelector('.ad-showing,.ad-interrupting'))sweepAds();},220);" +
+                "setInterval(sweepAds,1200);" +
                 "}catch(e){}})();"
 
         private const val PO_TOKEN_HARVEST_JS =
@@ -2102,14 +2169,24 @@ class YouTubeActivity : AppCompatActivity() {
                 "st.innerHTML='ytm-reel-shelf-renderer,ytm-pivot-bar-item-renderer:has(.pivot-shorts),a[href*=\"/shorts/\"]{display:none!important;}';" +
                 "document.head&&document.head.appendChild(st);}catch(e){}})();"
 
-        private fun buildSmoothYouTubeAppJs(bgHex: String, accentHex: String, isLight: Boolean): String {
+        private fun buildSmoothYouTubeAppJs(
+            bgHex: String,
+            accentHex: String,
+            isLight: Boolean,
+            lightweightCompositing: Boolean
+        ): String {
             val bgRule = if (isLight) "" else "html,body,ytm-app{background:$bgHex!important;}"
+            val videoLayerRule = if (lightweightCompositing) {
+                "video{background:#000!important;}"
+            } else {
+                "video{background:#000!important;transform:translateZ(0);will-change:transform;}"
+            }
             return "(function(){try{" +
                 "if(!document.getElementById('tb-smooth-yt-app')){" +
                 "var st=document.createElement('style');st.id='tb-smooth-yt-app';" +
                 "st.textContent='$bgRule*{-webkit-tap-highlight-color:transparent!important;}" +
                 "html,body{overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;}" +
-                "video{transform:translateZ(0);will-change:transform;}" +
+                videoLayerRule +
                 "ytm-pivot-bar-renderer,ytm-mobile-topbar-renderer .open-app-button,ytm-mealbar-promo-renderer,ytm-app-banner-renderer,.open-app-button,.yt-upsell-dialog-renderer,ytm-statement-banner-renderer{display:none!important;}" +
                 ".page-container,ytm-browse{padding-bottom:14px!important;}" +
                 "#tbSeekHud{position:fixed;z-index:99999;pointer-events:none;padding:10px 18px;border-radius:999px;font:700 13px/1 system-ui,sans-serif;color:#fff;background:rgba(10,14,24,0.82);border:1px solid $accentHex;box-shadow:0 8px 24px rgba(0,0,0,0.45);opacity:0;transform:scale(0.92);transition:opacity 160ms ease,transform 160ms ease;}';" +

@@ -92,9 +92,12 @@ object UBlockLiteEngine {
 
     private val YOUTUBE_AD_PATHS = listOf(
         "youtube.com/pagead/",
+        "google.com/pagead/",
         "youtube.com/pcs/activeview",
         "youtube.com/api/stats/ads",
         "youtube.com/api/stats/atr",
+        "youtube.com/api/stats/delayplay",
+        "youtube.com/ad_data_204",
         "youtube.com/ptracking",
         "youtube.com/get_midroll_info",
         "youtube.com/youtubei/v1/player/ad_break",
@@ -191,9 +194,6 @@ object UBlockLiteEngine {
     private val PRIVACY_PATHS = listOf(
         "youtube.com/youtubei/v1/log_event",
         "youtube.com/api/stats/qoe",
-        "youtube.com/api/stats/playback",
-        "youtube.com/api/stats/watchtime",
-        "youtube.com/generate_204",
         "play.google.com/log",
         "facebook.com/tr"
     )
@@ -334,7 +334,7 @@ object UBlockLiteEngine {
                 }
             }
             if (lower.contains("googlevideo.com/videoplayback") &&
-                (lower.contains("&oad=") || lower.contains("?oad=") || lower.contains("adformat=") || lower.contains("&ctier=l"))
+                (lower.contains("&oad=") || lower.contains("?oad=") || lower.contains("adformat=") || lower.contains("&ad_type=") || lower.contains("is_ad=1"))
             ) {
                 return BlockDecision(true, "uBlock YouTube", "googlevideo:adformat")
             }
@@ -414,8 +414,10 @@ object UBlockLiteEngine {
             // uBOL Cosmetic CSS Injection (general web ads + optional annoyances)
             "var css='ins.adsbygoogle,[data-ad-slot],[data-ad-client],[id^=\"google_ads_iframe\"]," +
             ".adsbygoogle,.ad-container,.ad-banner,.sponsored-content,.taboola-widget,.outbrain-widget," +
-            "iframe[src*=\"doubleclick.net\"],iframe[src*=\"googlesyndication.com\"]" +
-            "{display:none!important;visibility:hidden!important;height:0!important;max-height:0!important;pointer-events:none!important;}" +
+            "iframe[src*=\"doubleclick.net\"],iframe[src*=\"googlesyndication.com\"]," +
+            "ytd-enforcement-message-view-model,ytm-promoted-sparkles-web-renderer,ytm-ad-slot-renderer,ad-slot-renderer," +
+            ".ytp-ad-module,.ytp-ad-overlay-slot,.ytp-ad-player-overlay-layout,.ytp-ad-action-interstitial" +
+            "{display:none!important;visibility:hidden!important;opacity:0!important;background:transparent!important;height:0!important;max-height:0!important;pointer-events:none!important;}" +
             annoyanceCss + "';" +
             "var st=document.getElementById('tb-ubol-cosmetic-css');" +
             "if(!st){st=document.createElement('style');st.id='tb-ubol-cosmetic-css';(document.head||document.documentElement).appendChild(st);}" +

@@ -42,7 +42,7 @@
   --tb-radius-nav: 28px;
   --tb-radius-nav-tab: 18px;
   --tb-radius-dock: 26px;
-  --tb-stage-blur: 14px;
+  --tb-stage-blur: 0px;
   --tb-brand-tracking: 0.14em;
 
   /* Legacy --liquid-* compatibility bridge */
@@ -119,7 +119,7 @@
   --tb-radius-nav: 14px;
   --tb-radius-nav-tab: 9px;
   --tb-radius-dock: 12px;
-  --tb-stage-blur: 10px;
+  --tb-stage-blur: 0px;
   --tb-brand-tracking: 0.22em;
 
   --liquid-rim: 255, 18, 56;

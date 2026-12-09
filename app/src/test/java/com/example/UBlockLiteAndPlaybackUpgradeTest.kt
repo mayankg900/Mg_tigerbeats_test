@@ -23,8 +23,10 @@ class UBlockLiteAndPlaybackUpgradeTest {
         assertTrue(UBlockLiteEngine.evaluateRequest("https://www.google-analytics.com/g/collect", "https://example.com/", cfg).blocked)
         assertTrue(UBlockLiteEngine.evaluateRequest("https://cdn.cookielaw.org/scripttemplates/otSDKStub.js", "https://example.com/", cfg).blocked)
 
-        // Real video & audio playback must never be blocked
+        // Real video & audio playback (including standard CDN ctier=L streams) must never be blocked
         assertFalse(UBlockLiteEngine.evaluateRequest("https://rr1---sn.googlevideo.com/videoplayback?expire=999&itag=251&mime=audio/webm", "https://m.youtube.com/", cfg).blocked)
+        assertFalse(UBlockLiteEngine.evaluateRequest("https://rr1---sn.googlevideo.com/videoplayback?expire=999&itag=140&ctier=L&mime=audio/mp4", "https://m.youtube.com/", cfg).blocked)
+        assertTrue(UBlockLiteEngine.evaluateRequest("https://rr1---sn.googlevideo.com/videoplayback?expire=999&itag=140&adformat=15_2_1", "https://m.youtube.com/", cfg).blocked)
         assertFalse(UBlockLiteEngine.evaluateRequest("https://i.ytimg.com/vi/K4DyBUG242c/hqdefault.jpg", "https://m.youtube.com/", cfg).blocked)
     }
 

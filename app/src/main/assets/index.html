@@ -4070,14 +4070,23 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
   const panNode = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
   if (panNode.pan) panNode.pan.value = bypass ? 0 : S.spatial.pan;
 
-  // M/S Width Matrix: L_out = 0.5*(1+w)*L + 0.5*(1-w)*R, R_out = 0.5*(1-w)*L + 0.5*(1+w)*R
+  // Armaco 3D Vocal Presence & Clarity Stage (keeps lead vocals intimate and crystal-clear inside wide 3D soundstage)
+  const vocalClarityNode = ctx.createBiquadFilter();
+  vocalClarityNode.type = 'peaking';
+  vocalClarityNode.frequency.value = 2950;
+  vocalClarityNode.Q.value = 1.05;
+  const wantVocalAir = !bypass && (S.vibeMode === 'dolby_cinema' || S.vibeMode === 'vocal_studio' || S.vibeMode === 'eight_d');
+  vocalClarityNode.gain.value = wantVocalAir ? 1.35 : 0;
+
+  // M/S Width Matrix with Center-Vocal Anchor: preserves center singer presence while wrapping instruments in 3D space
   const w = bypass ? 1.0 : (S.spatial.width / 100);
+  const midAnchor = w > 1.0 ? (1.0 + Math.min(0.14, (w - 1.0) * 0.24)) : 1.0;
   const msSplitter = ctx.createChannelSplitter(2);
   const msMerger = ctx.createChannelMerger(2);
-  const msLL = ctx.createGain(); msLL.gain.value = 0.5 * (1 + w);
-  const msRL = ctx.createGain(); msRL.gain.value = 0.5 * (1 - w);
-  const msLR = ctx.createGain(); msLR.gain.value = 0.5 * (1 - w);
-  const msRR = ctx.createGain(); msRR.gain.value = 0.5 * (1 + w);
+  const msLL = ctx.createGain(); msLL.gain.value = 0.5 * (midAnchor + w);
+  const msRL = ctx.createGain(); msRL.gain.value = 0.5 * (midAnchor - w);
+  const msLR = ctx.createGain(); msLR.gain.value = 0.5 * (midAnchor - w);
+  const msRR = ctx.createGain(); msRR.gain.value = 0.5 * (midAnchor + w);
   msSplitter.connect(msLL, 0); msLL.connect(msMerger, 0, 0);
   msSplitter.connect(msRL, 1); msRL.connect(msMerger, 0, 0);
   msSplitter.connect(msLR, 0); msLR.connect(msMerger, 0, 1);
@@ -4094,14 +4103,15 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
     head.connect(eqNode);
     head = eqNode;
   }
-  head.connect(exciterNode);
+  head.connect(vocalClarityNode);
+  vocalClarityNode.connect(exciterNode);
   exciterNode.connect(compNode);
   compNode.connect(makeupNode);
   makeupNode.connect(panNode);
   panNode.connect(msSplitter);
   msMerger.connect(masterGain);
 
-  // Bounded stereo room: prefilter the wet send, and damp the crossfeed on each repeat.
+  // Bounded stereo vocal-safe plate room: 280 Hz high-pass prevents bass/low-mid mud, 4.2 kHz damping gives silky air.
   const reverbSend = ctx.createGain();
   const reverbWetNode = ctx.createGain();
   const wet = bypass ? 0 : (S.reverbWet || 0);
@@ -4109,12 +4119,12 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
   reverbWetNode.gain.value = wet;
   const rumbleCut = ctx.createBiquadFilter();
   rumbleCut.type = 'highpass';
-  rumbleCut.frequency.value = 210;
-  rumbleCut.Q.value = 0.6;
+  rumbleCut.frequency.value = 280;
+  rumbleCut.Q.value = 0.65;
   const roomSplit = ctx.createChannelSplitter(2);
   const roomOut = ctx.createChannelMerger(2);
   msMerger.connect(reverbSend).connect(rumbleCut).connect(roomSplit);
-  const roomDelays = [0.029, 0.043].map(seconds => {
+  const roomDelays = [0.026, 0.039].map(seconds => {
     const delay = ctx.createDelay(0.06);
     delay.delayTime.value = seconds;
     return delay;
@@ -4122,10 +4132,10 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
   const roomFeedback = roomDelays.map((delay, side) => {
     const damping = ctx.createBiquadFilter();
     damping.type = 'lowpass';
-    damping.frequency.value = 2700;
+    damping.frequency.value = 4200;
     damping.Q.value = 0.6;
     const feedback = ctx.createGain();
-    feedback.gain.value = S.roomDecay ?? 0.4;
+    feedback.gain.value = S.roomDecay ?? 0.38;
     roomSplit.connect(delay, side);
     delay.connect(damping).connect(feedback).connect(roomDelays[1 - side]);
     damping.connect(roomOut, 0, side);
@@ -4316,6 +4326,7 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
     bypassSplitGain,
     inputTrimNode,
     eqNodes,
+    vocalClarityNode,
     exciterNode,
     compNode,
     makeupNode,
@@ -4448,6 +4459,14 @@ function syncDspGraph() {
     node.gain.setTargetAtTime(bypass ? 0 : b.gain, now, 0.015);
   });
 
+  // 2B. Armaco 3D Vocal Presence & Clarity Stage
+  if (S.vocalClarityNode) {
+    const earGuardOn = Boolean(window.ArmacoEarGuard && window.ArmacoEarGuard.isEnabled && window.ArmacoEarGuard.isEnabled());
+    const vocalSpatialOn = !bypass && (S.vibeMode === 'dolby_cinema' || S.vibeMode === 'vocal_studio' || S.vibeMode === 'eight_d');
+    const targetVocalDb = vocalSpatialOn ? (earGuardOn ? 0.85 : 1.35) : 0;
+    S.vocalClarityNode.gain.setTargetAtTime(targetVocalDb, now, 0.02);
+  }
+
   // 3. WaveShaper Exciter
   if (S.exciterNode) {
     S.exciterNode.curve = makeExciterCurve(bypass ? 0 : S.spatial.drive);
@@ -4465,16 +4484,17 @@ function syncDspGraph() {
     S.makeupNode.gain.setTargetAtTime(bypass ? 1.0 : dbToLin(S.comp.makeup), now, 0.015);
   }
 
-  // 5. StereoPanner & M/S Width Matrix
+  // 5. StereoPanner & Mid-Anchored M/S Width Matrix (preserves center vocals during 3D stereo widening)
   if (S.panNode && S.panNode.pan) {
     S.panNode.pan.setTargetAtTime(bypass || S.eightDMode ? 0 : S.spatial.pan, now, 0.015);
   }
   if (S.msWidthGains) {
     const w = bypass ? 1.0 : (S.spatial.width / 100);
-    S.msWidthGains.ll.gain.setTargetAtTime(0.5 * (1 + w), now, 0.015);
-    S.msWidthGains.rl.gain.setTargetAtTime(0.5 * (1 - w), now, 0.015);
-    S.msWidthGains.lr.gain.setTargetAtTime(0.5 * (1 - w), now, 0.015);
-    S.msWidthGains.rr.gain.setTargetAtTime(0.5 * (1 + w), now, 0.015);
+    const midAnchor = w > 1.0 ? (1.0 + Math.min(0.14, (w - 1.0) * 0.24)) : 1.0;
+    S.msWidthGains.ll.gain.setTargetAtTime(0.5 * (midAnchor + w), now, 0.015);
+    S.msWidthGains.rl.gain.setTargetAtTime(0.5 * (midAnchor - w), now, 0.015);
+    S.msWidthGains.lr.gain.setTargetAtTime(0.5 * (midAnchor - w), now, 0.015);
+    S.msWidthGains.rr.gain.setTargetAtTime(0.5 * (midAnchor + w), now, 0.015);
   }
 
   // 6. Master Gain (with Real-Time Armaco EarGuard™ -4.5 dB Safe Ceiling & -24 dB Incoming Call Auto-Duck) & Stereo Reverb Space Mix
@@ -10328,8 +10348,8 @@ function updateSlSystemUI() {
 const SONG_PLAYER_VERSIONS = {
   original: { label: 'Original Studio Master', rate: 1, reverb: 0, master: 'radio_master' },
   dolby_cinema: {
-    label: 'Dolby Atmos 3D', rate: 1, reverb: .18, decay: .52,
-    eq: [2.8, -.8, .5, 1.9, 2.2], width: 145, drive: 7
+    label: 'Armaco 3D Spatial HD Vocal', rate: 1, reverb: .11, decay: .38,
+    eq: [2.1, -1.1, 1.55, 2.95, 2.45], width: 138, drive: 3
   },
   slowed_reverb: {
     label: 'Viral Slowed + Reverb', rate: .84, reverb: .34, decay: .72,
@@ -10344,16 +10364,16 @@ const SONG_PLAYER_VERSIONS = {
     eq: [4.6, 1.4, -.3, .95, 1.6], width: 124, drive: 8
   },
   vocal_studio: {
-    label: 'Vocal Studio Clarity', rate: 1, reverb: .10, decay: .28,
-    eq: [-.8, .9, 1.4, 2.4, 1.2], width: 112, drive: 2
+    label: 'Vocal Studio Clarity', rate: 1, reverb: .08, decay: .24,
+    eq: [-.6, -.9, 1.95, 3.2, 1.9], width: 114, drive: 1.5
   },
   nightcore: {
     label: 'Nightcore', rate: 1.18, reverb: .10, decay: .32,
     eq: [1.2, -.6, .4, 1.4, .4], width: 116, drive: 2
   },
   eight_d: {
-    label: 'Dolby 8D Spatial', rate: 1, reverb: .24, decay: .56, eightD: true,
-    eq: [2.2, -.7, .9, 2.1, 1.8], width: 148, drive: 4
+    label: 'Armaco 8D Spatial Vocal', rate: 1, reverb: .16, decay: .44, eightD: true,
+    eq: [1.95, -1.05, 1.45, 2.75, 2.25], width: 144, drive: 2.5
   }
 };
 const NATIVE_LISTENING_PROFILES = new Set(Object.keys(SONG_PLAYER_VERSIONS));
@@ -16358,6 +16378,10 @@ else boot();
     const isViolet = root.classList.contains('armaco-violet-theme');
     const isGold = root.classList.contains('armaco-gold-theme');
     const isObsidianFury = root.classList.contains('obsidian-fury-armaco');
+    const isObsidian3d = !isLightPink && !isRose && !isAzure && !isViolet && !isGold && !isObsidianFury;
+
+    // Lambo Aurora & Obsidian 3D use razor-sharp photorealistic car backdrops — skip ambient canvas overlay for crystal clarity & 60fps smoothness
+    if (isObsidianFury || isObsidian3d) return;
 
     const speedMult = 1.0 + audioEnergy * 1.85;
 
@@ -17044,7 +17068,7 @@ else boot();
         return;
       }
       const isPlayingAny = Boolean((window.S && window.S.playing) || window.__armacoGeminiSynthPlaying);
-      const minStep = compactVisuals() ? (isPlayingAny ? 55 : 180) : (isPlayingAny ? 22 : 140);
+      const minStep = compactVisuals() ? (isPlayingAny ? 48 : 200) : (isPlayingAny ? 20 : 180);
       if (now - lastTime < minStep) {
         scheduleVisualRaf();
         return;
@@ -17055,8 +17079,8 @@ else boot();
       smoothPhase += dt * (2.2 + audioEnergy * 1.8);
       const lerpAlpha = 1 - Math.exp(-dt * 12);
 
-      // 1. Ambient Theme Canvas (smooth 30fps cap while playing, ~6fps gentle idle)
-      if (!compactVisuals() && (now - lastAmbientPaint >= (isPlayingAny ? 33 : 160))) {
+      // 1. Ambient Theme Canvas (skipped on photo themes Lambo Aurora & Obsidian 3D for razor-sharp car art & 60fps smoothness)
+      if (!compactVisuals() && (now - lastAmbientPaint >= (isPlayingAny ? 36 : 180))) {
         const ambDt = lastAmbientPaint ? Math.min(0.06, (now - lastAmbientPaint) / 1000) : dt;
         lastAmbientPaint = now;
         renderAmbientThemeEffects(ambDt, smoothPhase, audioEnergy);
