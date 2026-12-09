@@ -1230,35 +1230,52 @@ html.low-ram-guard *::after {
 
 <!-- SCREEN 3: YTMP3-POWERED YOUTUBE SEARCH, LIVE SUGGESTIONS, STREAM & 320KBPS MP3 EXTRACTOR HUB -->
 <section id="v7ScreenYoutube" class="hidden relative z-20 mx-2 mt-2 flex-col gap-3">
-  <section id="ytDestinations" aria-labelledby="ytDestTitle" class="studio-panel rounded-2xl p-3">
+  <section id="ytDestinations" aria-labelledby="ytDestTitle" class="tb-yt-hub-stage">
     <h2 id="ytDestTitle" class="sr-only">YouTube Hub</h2>
     <p id="ytToolsHint" class="sr-only">YouTube and Converter</p>
-    <div id="ytSquareGrid" class="tb-yt-square-grid">
-      <a id="ytChooseBrowse" href="https://m.youtube.com/" target="_blank" rel="noopener noreferrer" class="tb-yt-square-card tb-yt-sq-watch" aria-label="Open YouTube">
-        <span class="tb-yt-sq-glow" aria-hidden="true"></span>
-        <span class="tb-yt-sq-icon" aria-hidden="true">
-          <svg viewBox="0 0 48 48" width="42" height="42" fill="none">
-            <rect x="4" y="10" width="40" height="28" rx="9" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="2.2"/>
-            <path d="M20.5 18.2 L31.2 24 L20.5 29.8 Z" fill="currentColor"/>
-          </svg>
-        </span>
-        <span class="tb-yt-sq-title">YouTube</span>
-        <span class="tb-yt-sq-chip mono">AD-FREE</span>
-      </a>
-      <button type="button" id="ytChooseTools" class="tb-yt-square-card tb-yt-sq-convert" aria-label="Open On-Device Converter">
-        <span class="tb-yt-sq-glow" aria-hidden="true"></span>
-        <span class="tb-yt-sq-icon" aria-hidden="true">
-          <svg viewBox="0 0 48 48" width="42" height="42" fill="none">
-            <circle cx="24" cy="24" r="17" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="2.2"/>
-            <path d="M24 14 V29 M17.5 23.5 L24 30 L30.5 23.5 M16 34 H32" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </span>
-        <span class="tb-yt-sq-title">Converter</span>
-        <span class="tb-yt-sq-chip mono">MP3 · MP4</span>
-      </button>
-    </div>
-    <div class="mt-2.5 flex justify-end">
-      <button type="button" id="btnV7YtBackToDaw" class="daw-btn px-3.5 py-2 rounded-xl text-xs font-bold tracking-wide inline-flex items-center gap-1.5" title="Return directly to Studio DAW">🎛️ Back to Studio DAW</button>
+    <div class="tb-yt-hub-dock">
+      <div class="tb-yt-script-banner" aria-label="Sound Beyond The Ordinary">
+        <span class="tb-yt-script-line">Sound Beyond The Ordinary</span>
+      </div>
+      <div id="ytSquareGrid" class="tb-yt-square-grid">
+        <a id="ytChooseBrowse" href="https://m.youtube.com/" target="_blank" rel="noopener noreferrer" class="tb-yt-square-card tb-yt-sq-watch" aria-label="Open YouTube">
+          <span class="tb-yt-sq-glow" aria-hidden="true"></span>
+          <span class="tb-yt-sq-icon" aria-hidden="true">
+            <svg viewBox="0 0 48 48" width="34" height="34" fill="none">
+              <rect x="4" y="10" width="40" height="28" rx="9" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="2.2"/>
+              <path d="M20.5 18.2 L31.2 24 L20.5 29.8 Z" fill="currentColor"/>
+            </svg>
+          </span>
+          <span class="tb-yt-sq-title">YouTube</span>
+          <span class="tb-yt-sq-sub">Zero-Ad Watch</span>
+          <span class="tb-yt-sq-chip mono">AD-FREE</span>
+        </a>
+        <button type="button" id="ytChooseTools" class="tb-yt-square-card tb-yt-sq-convert" aria-label="Open On-Device Converter">
+          <span class="tb-yt-sq-glow" aria-hidden="true"></span>
+          <span class="tb-yt-sq-icon" aria-hidden="true">
+            <svg viewBox="0 0 48 48" width="34" height="34" fill="none">
+              <circle cx="24" cy="24" r="17" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="2.2"/>
+              <path d="M24 14 V29 M17.5 23.5 L24 30 L30.5 23.5 M16 34 H32" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span class="tb-yt-sq-title">Converter</span>
+          <span class="tb-yt-sq-sub">On-Device Engine</span>
+          <span class="tb-yt-sq-chip mono">MP3 · MP4</span>
+        </button>
+      </div>
+      <div class="tb-yt-pro-row">
+        <a id="btnYtStudioProLink" href="https://mayankg900.github.io/MG-armaco-edition/tigerbeats-studio-pro.html" target="_blank" rel="noopener noreferrer" class="tb-yt-pro-rect" aria-label="Open TigerBeats Studio Pro Web Edition">
+          <span class="tb-yt-pro-left">
+            <span class="tb-yt-pro-dot" aria-hidden="true"></span>
+            <span class="tb-yt-pro-text">
+              <span class="tb-yt-pro-label">TigerBeats Studio Pro</span>
+              <span class="tb-yt-pro-url mono">MG Armaco Web Edition</span>
+            </span>
+          </span>
+          <span class="tb-yt-pro-arrow" aria-hidden="true">↗</span>
+        </a>
+        <button type="button" id="btnV7YtBackToDaw" class="daw-btn text-xs font-bold tracking-wide inline-flex items-center gap-1" title="Return directly to Studio DAW">🎛️ DAW</button>
+      </div>
     </div>
   </section>
   <section id="ytWebHub" aria-labelledby="ytWebHeading" hidden>
