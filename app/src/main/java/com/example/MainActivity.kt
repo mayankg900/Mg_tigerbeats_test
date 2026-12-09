@@ -74,7 +74,15 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewAssetLoader
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -128,6 +136,15 @@ class MainActivity : AppCompatActivity() {
     private enum class PendingGoogleAction { NONE, SIGN_IN, DRIVE_BACKUP, DRIVE_RESTORE }
     @Volatile private var pendingGoogleAction: PendingGoogleAction = PendingGoogleAction.NONE
     @Volatile private var pendingDriveBackupPayload: String? = null
+
+    private val cloudRepo: FirebaseCloudRepository by lazy {
+        FirebaseCloudRepository(applicationContext)
+    }
+    private var cloudBackupObserverJob: Job? = null
+    private var firebaseAuthStateListener: FirebaseAuth.AuthStateListener? = null
+    @Volatile private var lastFirebaseCloudSyncMs: Long = 0L
+    @Volatile private var hasFirebaseCloudBackup: Boolean = false
+    @Volatile private var autoSignInAttempted: Boolean = false
 
     private val googleAuthLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -255,6 +272,7 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
+        registerFirebaseAuthListener()
         applySystemBarContrast(savedTheme)
         wv.loadUrl(STUDIO_PAGE)
     }
@@ -359,6 +377,17 @@ class MainActivity : AppCompatActivity() {
                     dismissSplashOverlay()
                     syncPlaybackPage()
                     handleIncomingAudioIntent(intent)
+                    if (!autoSignInAttempted) {
+                        autoSignInAttempted = true
+                        FirebaseAuthManager.attemptAutoSignIn(
+                            activity = this@MainActivity,
+                            scope = lifecycleScope,
+                            onAuthSuccess = { pushGoogleUserToWebView(showToast = false) },
+                            onUnauthenticated = { pushGoogleUserToWebView(showToast = false) }
+                        )
+                    } else {
+                        pushGoogleUserToWebView(showToast = false)
+                    }
                 }
             }
 
@@ -1043,6 +1072,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         playbackPageReady = false
+        stopFirebaseBackupObserver()
+        firebaseAuthStateListener?.let { listener ->
+            try { Firebase.auth.removeAuthStateListener(listener) } catch (_: Exception) {}
+        }
+        firebaseAuthStateListener = null
         try { unregisterReceiver(conversionReceiver) } catch (_: Exception) {}
         pendingMic?.deny()
         pendingMic = null
@@ -1162,6 +1196,100 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 notifyGoogleError(e.message ?: "Google Drive sync failed.", action)
             }
+        }
+    }
+
+    private fun registerFirebaseAuthListener() {
+        if (firebaseAuthStateListener != null) return
+        try {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                val user = auth.currentUser
+                if (user != null) {
+                    startFirebaseBackupObserver(user)
+                } else {
+                    stopFirebaseBackupObserver()
+                }
+                pushGoogleUserToWebView(showToast = false)
+            }
+            firebaseAuthStateListener = listener
+            Firebase.auth.addAuthStateListener(listener)
+        } catch (_: Exception) {}
+    }
+
+    private fun currentListeningProfile(): String {
+        val raw = ArmacoPlaybackService.playbackSnapshot() ?: return "dolby_cinema"
+        return try {
+            raw.optString("profile", "").trim().ifBlank { "dolby_cinema" }
+        } catch (_: Exception) {
+            "dolby_cinema"
+        }
+    }
+
+    private fun startFirebaseBackupObserver(user: FirebaseUser) {
+        cloudBackupObserverJob?.cancel()
+        val uid = user.uid
+        cloudBackupObserverJob = lifecycleScope.launch {
+            val savedTheme = getSharedPreferences(THEME_PREFS, MODE_PRIVATE)
+                .getString("studio_theme", "obsidian-fury-armaco") ?: "obsidian-fury-armaco"
+            val savedProfile = currentListeningProfile()
+            cloudRepo.upsertUserProfile(
+                displayName = user.displayName ?: "Studio Producer",
+                email = user.email,
+                photoUrl = user.photoUrl?.toString(),
+                activeTheme = savedTheme,
+                listeningProfile = savedProfile
+            )
+            cloudRepo.observePrimaryBackup(uid)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                }
+                .collect { backup ->
+                    hasFirebaseCloudBackup = backup != null
+                    lastFirebaseCloudSyncMs = (backup?.updatedAt ?: backup?.createdAt)?.toDate()?.time ?: 0L
+                    pushGoogleUserToWebView(showToast = false)
+                }
+        }
+    }
+
+    private fun stopFirebaseBackupObserver() {
+        cloudBackupObserverJob?.cancel()
+        cloudBackupObserverJob = null
+        hasFirebaseCloudBackup = false
+        lastFirebaseCloudSyncMs = 0L
+    }
+
+    private fun buildMergedGoogleUserJson(firebaseUser: FirebaseUser?): String {
+        val driveCached = GoogleDriveBackupManager.getCachedAccount(this)
+        val signedIn = firebaseUser != null || driveCached.signedIn
+        val name = firebaseUser?.displayName?.takeIf { it.isNotBlank() }
+            ?: driveCached.name.ifBlank { if (signedIn) "Studio Producer" else "" }
+        val email = firebaseUser?.email?.takeIf { it.isNotBlank() } ?: driveCached.email
+        val hasDriveBackup = driveCached.lastDriveFileId.isNotBlank() || driveCached.lastDriveBackupMs > 0L
+        return JSONObject()
+            .put("signedIn", signedIn)
+            .put("firebaseSignedIn", firebaseUser != null)
+            .put("uid", firebaseUser?.uid.orEmpty())
+            .put("name", name)
+            .put("email", email)
+            .put("photoUrl", firebaseUser?.photoUrl?.toString().orEmpty())
+            .put("hasDriveBackup", hasDriveBackup)
+            .put("lastDriveBackupMs", driveCached.lastDriveBackupMs)
+            .put("lastDriveSizeBytes", driveCached.lastDriveSizeBytes)
+            .put("hasFirebaseCloudBackup", hasFirebaseCloudBackup)
+            .put("lastFirebaseCloudSyncMs", lastFirebaseCloudSyncMs)
+            .toString()
+    }
+
+    private fun pushGoogleUserToWebView(showToast: Boolean) {
+        val userJson = buildMergedGoogleUserJson(FirebaseAuthManager.currentUser())
+        webView?.post {
+            webView?.evaluateJavascript(
+                "if(window.onFirebaseGoogleUser){window.onFirebaseGoogleUser($userJson,$showToast);}",
+                null
+            )
         }
     }
 
@@ -1913,24 +2041,224 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getFirebaseGoogleUser(): String =
-            GoogleDriveBackupManager.getCachedAccount(this@MainActivity).toJson()
+            buildMergedGoogleUserJson(FirebaseAuthManager.currentUser())
 
         @JavascriptInterface
         fun signInWithGoogle() {
             runOnUiThread {
-                startUnifiedGoogleAction(PendingGoogleAction.SIGN_IN, null)
+                FirebaseAuthManager.onGoogleSignInClicked(
+                    activity = this@MainActivity,
+                    scope = lifecycleScope,
+                    onAuthSuccess = { _ ->
+                        pushGoogleUserToWebView(showToast = true)
+                    },
+                    onAuthError = { message ->
+                        notifyGoogleError(message, PendingGoogleAction.SIGN_IN)
+                    },
+                    onAuthCancelled = {
+                        notifyGoogleError("Google Sign-In was cancelled.", PendingGoogleAction.SIGN_IN)
+                    }
+                )
             }
         }
 
         @JavascriptInterface
         fun signOutGoogle() {
-            GoogleDriveBackupManager.signOut(this@MainActivity)
-            webView?.post {
-                webView?.evaluateJavascript(
-                    "if(window.onFirebaseGoogleUser){window.onFirebaseGoogleUser({signedIn:false});}",
-                    null
+            runOnUiThread {
+                FirebaseAuthManager.signOut(
+                    context = this@MainActivity,
+                    scope = lifecycleScope,
+                    onBeforeSignOut = {
+                        stopFirebaseBackupObserver()
+                        GoogleDriveBackupManager.signOut(this@MainActivity)
+                    },
+                    onSignOutComplete = {
+                        pushGoogleUserToWebView(showToast = true)
+                    }
                 )
             }
+        }
+
+        @JavascriptInterface
+        fun syncToFirebaseCloud(payloadJson: String?): Boolean {
+            if (payloadJson.isNullOrBlank()) return false
+            lifecycleScope.launch {
+                if (FirebaseAuthManager.currentUser() == null) {
+                    webView?.post {
+                        webView?.evaluateJavascript(
+                            "if(window.onFirebaseCloudSyncResult){window.onFirebaseCloudSyncResult(false,${JSONObject.quote("Sign in with Google first to sync to Firebase Cloud.")},0);}",
+                            null
+                        )
+                    }
+                    return@launch
+                }
+                var activeTheme = getSharedPreferences(THEME_PREFS, MODE_PRIVATE)
+                    .getString("studio_theme", "obsidian-fury-armaco") ?: "obsidian-fury-armaco"
+                var listeningProfile = currentListeningProfile()
+                var favoriteCount = 0
+                var playlistCount = 0
+                try {
+                    val obj = JSONObject(payloadJson)
+                    val parsedTheme = obj.optString("theme", "").trim()
+                    if (parsedTheme.isNotEmpty()) activeTheme = parsedTheme
+                    val lib = obj.optJSONObject("library")
+                    if (lib != null) {
+                        favoriteCount = lib.optJSONArray("favorites")?.length() ?: 0
+                        playlistCount = lib.optJSONArray("playlists")?.length() ?: 0
+                    }
+                    val profileObj = obj.optJSONObject("profile")?.optJSONObject("userProfile")
+                    val parsedProf = profileObj?.optString("listeningProfile", "")?.trim().orEmpty()
+                    if (parsedProf.isNotEmpty()) listeningProfile = parsedProf
+                } catch (_: Exception) {}
+
+                val result = cloudRepo.saveCloudBackup(
+                    payloadJson = payloadJson,
+                    activeTheme = activeTheme,
+                    listeningProfile = listeningProfile,
+                    favoriteCount = favoriteCount,
+                    playlistCount = playlistCount
+                )
+                result.onSuccess { saved ->
+                    val ts = (saved.updatedAt ?: saved.createdAt)?.toDate()?.time
+                        ?: System.currentTimeMillis()
+                    hasFirebaseCloudBackup = true
+                    lastFirebaseCloudSyncMs = ts
+                    pushGoogleUserToWebView(showToast = false)
+                    webView?.post {
+                        webView?.evaluateJavascript(
+                            "if(window.onFirebaseCloudSyncResult){window.onFirebaseCloudSyncResult(true,${JSONObject.quote("Synced to Firebase Cloud!")},$ts);}",
+                            null
+                        )
+                    }
+                }.onFailure { err ->
+                    val msg = err.message ?: "Firebase Cloud sync failed."
+                    webView?.post {
+                        webView?.evaluateJavascript(
+                            "if(window.onFirebaseCloudSyncResult){window.onFirebaseCloudSyncResult(false,${JSONObject.quote(msg)},0);}",
+                            null
+                        )
+                    }
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun restoreFromFirebaseCloud(): Boolean {
+            lifecycleScope.launch {
+                if (FirebaseAuthManager.currentUser() == null) {
+                    webView?.post {
+                        webView?.evaluateJavascript(
+                            "if(window.onFirebaseCloudRestoreResult){window.onFirebaseCloudRestoreResult(false,'',${JSONObject.quote("Sign in with Google first to restore from Firebase Cloud.")},0);}",
+                            null
+                        )
+                    }
+                    return@launch
+                }
+                val result = cloudRepo.loadCloudBackup()
+                result.onSuccess { backup ->
+                    if (backup == null || backup.payload.isBlank()) {
+                        webView?.post {
+                            webView?.evaluateJavascript(
+                                "if(window.onFirebaseCloudRestoreResult){window.onFirebaseCloudRestoreResult(false,'',${JSONObject.quote("No Firebase Cloud backup found for this account yet.")},0);}",
+                                null
+                            )
+                        }
+                    } else {
+                        val ts = (backup.updatedAt ?: backup.createdAt)?.toDate()?.time ?: 0L
+                        hasFirebaseCloudBackup = true
+                        lastFirebaseCloudSyncMs = ts
+                        webView?.post {
+                            webView?.evaluateJavascript(
+                                "if(window.onFirebaseCloudRestoreResult){window.onFirebaseCloudRestoreResult(true,${JSONObject.quote(backup.payload)},${JSONObject.quote("Restored from Firebase Cloud!")},$ts);}",
+                                null
+                            )
+                        }
+                    }
+                }.onFailure { err ->
+                    val msg = err.message ?: "Firebase Cloud restore failed."
+                    webView?.post {
+                        webView?.evaluateJavascript(
+                            "if(window.onFirebaseCloudRestoreResult){window.onFirebaseCloudRestoreResult(false,'',${JSONObject.quote(msg)},0);}",
+                            null
+                        )
+                    }
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun savePresetToFirebase(
+            presetId: String?,
+            name: String?,
+            profileId: String?,
+            bass: Int,
+            treble: Int,
+            spatial: Int
+        ): Boolean {
+            val safeId = presetId?.trim().orEmpty().ifBlank { "preset_${System.currentTimeMillis()}" }
+            lifecycleScope.launch {
+                val res = cloudRepo.savePreset(
+                    presetId = safeId,
+                    name = name ?: "Custom Preset",
+                    profileId = profileId ?: "dolby_cinema",
+                    bass = bass,
+                    treble = treble,
+                    spatial = spatial
+                )
+                val ok = res.isSuccess
+                val msg = if (ok) "Preset saved to Firebase Cloud." else (res.exceptionOrNull()?.message ?: "Could not save preset.")
+                webView?.post {
+                    webView?.evaluateJavascript(
+                        "if(window.onFirebasePresetResult){window.onFirebasePresetResult($ok,${JSONObject.quote(msg)});}",
+                        null
+                    )
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun listPresetsFromFirebase(): Boolean {
+            lifecycleScope.launch {
+                val res = cloudRepo.listPresets()
+                res.onSuccess { list ->
+                    val json = FirebaseCloudRepository.presetsToJson(list)
+                    webView?.post {
+                        webView?.evaluateJavascript(
+                            "if(window.onFirebasePresetsLoaded){window.onFirebasePresetsLoaded(true,$json,'');}",
+                            null
+                        )
+                    }
+                }.onFailure { err ->
+                    val msg = err.message ?: "Could not load Firebase presets."
+                    webView?.post {
+                        webView?.evaluateJavascript(
+                            "if(window.onFirebasePresetsLoaded){window.onFirebasePresetsLoaded(false,[],${JSONObject.quote(msg)});}",
+                            null
+                        )
+                    }
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun deletePresetFromFirebase(presetId: String?): Boolean {
+            if (presetId.isNullOrBlank()) return false
+            lifecycleScope.launch {
+                val res = cloudRepo.deletePreset(presetId)
+                val ok = res.isSuccess
+                val msg = if (ok) "Preset deleted from Firebase Cloud." else (res.exceptionOrNull()?.message ?: "Could not delete preset.")
+                webView?.post {
+                    webView?.evaluateJavascript(
+                        "if(window.onFirebasePresetResult){window.onFirebasePresetResult($ok,${JSONObject.quote(msg)});}",
+                        null
+                    )
+                }
+            }
+            return true
         }
 
         @JavascriptInterface

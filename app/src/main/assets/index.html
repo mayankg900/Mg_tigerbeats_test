@@ -3013,26 +3013,36 @@ html.low-ram-guard *::after {
 
     <div class="flex items-center justify-between border-b border-cyan-500/40 pb-2.5">
       <div>
-        <span class="text-[10px] mono text-emerald-300 uppercase tracking-widest">[ ONE GOOGLE LOGIN · GOOGLE DRIVE BACKUP ]</span>
-        <h2 class="font-display font-bold text-base tracking-widest text-cyan-300">👤 GOOGLE ACCOUNT &amp; DRIVE BACKUP</h2>
+        <span class="text-[10px] mono text-emerald-300 uppercase tracking-widest">[ FIREBASE AUTH · CLOUD FIRESTORE &amp; DRIVE SYNC ]</span>
+        <h2 class="font-display font-bold text-base tracking-widest text-cyan-300">👤 GOOGLE ACCOUNT &amp; CLOUD SYNC</h2>
       </div>
       <button type="button" id="btnCloseGoogleAuth" aria-label="Close Google Profile Modal" class="daw-btn px-2.5 py-1 text-xs">✕</button>
     </div>
 
     <p class="text-xs text-slate-300 leading-relaxed">
-      One Google sign-in for TigerBeats Studio with <strong>one single Google Drive backup</strong> (<span class="mono text-cyan-300">TigerBeats_Studio_Backup.json</span>) saving your profile, playlists, favorites, theme, and DSP presets.
+      Sign in once with Google to sync your TigerBeats Studio profile, playlists, favorites, theme, and DSP settings to <strong>Firebase Cloud Firestore</strong> or back up to <strong>Google Drive</strong> (<span class="mono text-cyan-300">TigerBeats_Studio_Backup.json</span>).
     </p>
 
-    <!-- Unified Google Account & Drive Sync Status -->
+    <!-- Unified Google Account & Cloud Sync Status -->
     <div class="bg-slate-950/65 border border-cyan-500/30 rounded-lg p-3.5 flex flex-col gap-2">
       <div class="flex items-center justify-between gap-2">
         <div class="min-w-0">
           <div id="gAccountIdentity" class="text-xs font-bold text-cyan-200 truncate">Not signed in</div>
-          <div id="gSyncStatusText" class="text-[10px] mono text-amber-300">Sign in once to enable Google Drive backup</div>
+          <div id="gSyncStatusText" class="text-[10px] mono text-amber-300">Sign in with Google to enable Firebase Cloud &amp; Drive sync</div>
         </div>
         <button type="button" id="btnSignOutGoogle" class="daw-btn daw-btn-danger py-1 px-2.5 text-[10px] hidden">Sign Out</button>
       </div>
-      <div id="gDriveStatusText" class="text-[10px] mono text-emerald-300/90 border-t border-slate-800/80 pt-2">☁️ Google Drive backup: Not backed up yet</div>
+      <div id="gFirebaseCloudStatus" class="text-[10px] mono text-cyan-300/90 border-t border-slate-800/80 pt-2">🔥 Firebase Cloud: Sign in with Google to sync</div>
+      <div id="gDriveStatusText" class="text-[10px] mono text-emerald-300/90 border-t border-slate-800/80 pt-1.5">☁️ Google Drive backup: Not backed up yet</div>
+    </div>
+
+    <!-- Firebase Cloud Firestore Real-Time Sync / Restore -->
+    <div class="bg-cyan-950/25 border border-cyan-500/35 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
+      <span class="text-[11px] mono text-cyan-300 font-semibold">🔥 Firebase Cloud Sync:</span>
+      <div class="flex items-center gap-1.5">
+        <button type="button" id="btnSyncFirebaseCloud" class="daw-btn daw-btn-emerald py-1.5 px-3 text-[10px] font-bold">🔥 Sync Now</button>
+        <button type="button" id="btnRestoreFirebaseCloud" class="daw-btn py-1.5 px-3 text-[10px] font-bold">🔥 Restore</button>
+      </div>
     </div>
 
     <!-- Single-File Google Drive Backup / Restore -->
@@ -10983,6 +10993,29 @@ function initPhase5Systems() {
     window.AndroidBridge.restoreFromGoogleDrive();
   };
 
+  const triggerFirebaseCloudSync = () => {
+    if (!window.AndroidBridge || typeof window.AndroidBridge.syncToFirebaseCloud !== 'function') {
+      toast('Firebase Cloud sync is available in the installed Android app.', 'err'); return;
+    }
+    const payload = buildUnifiedStudioBackupJson();
+    if ($('btnSyncFirebaseCloud')) $('btnSyncFirebaseCloud').disabled = true;
+    if ($('gFirebaseCloudStatus')) $('gFirebaseCloudStatus').textContent = '🔥 Syncing studio profile, theme & playlists to Firebase Cloud…';
+    toast('🔥 Syncing studio data to Firebase Cloud…');
+    window.AndroidBridge.syncToFirebaseCloud(payload);
+  };
+
+  const triggerFirebaseCloudRestore = () => {
+    if (!window.AndroidBridge || typeof window.AndroidBridge.restoreFromFirebaseCloud !== 'function') {
+      toast('Firebase Cloud restore is available in the installed Android app.', 'err'); return;
+    }
+    if ($('btnRestoreFirebaseCloud')) $('btnRestoreFirebaseCloud').disabled = true;
+    if ($('gFirebaseCloudStatus')) $('gFirebaseCloudStatus').textContent = '🔥 Fetching your latest snapshot from Firebase Cloud…';
+    toast('🔥 Restoring studio data from Firebase Cloud…');
+    window.AndroidBridge.restoreFromFirebaseCloud();
+  };
+
+  if ($('btnSyncFirebaseCloud')) $('btnSyncFirebaseCloud').addEventListener('click', triggerFirebaseCloudSync);
+  if ($('btnRestoreFirebaseCloud')) $('btnRestoreFirebaseCloud').addEventListener('click', triggerFirebaseCloudRestore);
   if ($('btnBackupGoogleDrive')) $('btnBackupGoogleDrive').addEventListener('click', triggerUnifiedDriveBackup);
   if ($('btnRestoreGoogleDrive')) $('btnRestoreGoogleDrive').addEventListener('click', triggerUnifiedDriveRestore);
   if ($('btnV7LibraryDriveBackup')) $('btnV7LibraryDriveBackup').addEventListener('click', triggerUnifiedDriveBackup);
@@ -11116,8 +11149,20 @@ function applyFirebaseGoogleUser(user, showToast) {
     ? (S.userProfile.email ? `${S.userProfile.name} (${S.userProfile.email})` : S.userProfile.name)
     : 'Not signed in';
   if ($('gSyncStatusText')) $('gSyncStatusText').textContent = signedIn
-    ? 'One Google login active · Drive backup ready'
-    : 'Sign in once to enable Google Drive backup';
+    ? (user && user.firebaseSignedIn ? 'Firebase Auth active · Cloud Firestore & Drive ready' : 'Google session active · Drive backup ready')
+    : 'Sign in with Google to enable Firebase Cloud & Drive sync';
+  if ($('gFirebaseCloudStatus')) {
+    const cloudMs = Number(user && user.lastFirebaseCloudSyncMs) || 0;
+    if (user && user.firebaseSignedIn && cloudMs > 0) {
+      $('gFirebaseCloudStatus').textContent = `🔥 Firebase Cloud synced · ${formatDriveBackupTime(cloudMs)}`;
+    } else if (user && user.firebaseSignedIn && user.hasFirebaseCloudBackup) {
+      $('gFirebaseCloudStatus').textContent = '🔥 Firebase Cloud backup found · Tap Restore or Sync Now';
+    } else if (user && user.firebaseSignedIn) {
+      $('gFirebaseCloudStatus').textContent = '🔥 Firebase Cloud connected · Tap Sync Now to save to Firestore';
+    } else {
+      $('gFirebaseCloudStatus').textContent = '🔥 Firebase Cloud: Sign in with Google to sync';
+    }
+  }
   if ($('gDriveStatusText')) {
     const lastMs = Number(user && user.lastDriveBackupMs) || 0;
     const sizeKb = Math.max(1, Math.round((Number(user && user.lastDriveSizeBytes) || 0) / 1024));
@@ -11139,7 +11184,7 @@ function applyFirebaseGoogleUser(user, showToast) {
   if ($('v7GoogleAvatarInner')) $('v7GoogleAvatarInner').textContent = signedIn ? initials : 'MG';
   if (showToast) {
     if (signedIn) {
-      toast(`Signed in as ${S.userProfile.name}. Google Drive backup ready!`, 'quest');
+      toast(`Signed in as ${S.userProfile.name}. Firebase Cloud & Drive sync ready!`, 'quest');
     } else {
       toast('Signed out of Google. Local studio progress was kept.');
     }
@@ -11150,7 +11195,36 @@ window.onFirebaseGoogleUser = (user, showToast = true) => applyFirebaseGoogleUse
 window.onFirebaseGoogleError = message => {
   if ($('btnBackupGoogleDrive')) $('btnBackupGoogleDrive').disabled = false;
   if ($('btnRestoreGoogleDrive')) $('btnRestoreGoogleDrive').disabled = false;
+  if ($('btnSyncFirebaseCloud')) $('btnSyncFirebaseCloud').disabled = false;
+  if ($('btnRestoreFirebaseCloud')) $('btnRestoreFirebaseCloud').disabled = false;
   toast(String(message || 'Google sign-in failed.'), 'err');
+};
+window.onFirebaseCloudSyncResult = (ok, message, updatedAtMs) => {
+  if ($('btnSyncFirebaseCloud')) $('btnSyncFirebaseCloud').disabled = false;
+  if ($('gFirebaseCloudStatus')) {
+    if (ok) {
+      const stamp = updatedAtMs ? formatDriveBackupTime(Number(updatedAtMs)) : 'just now';
+      $('gFirebaseCloudStatus').textContent = `🔥 Firebase Cloud synced · ${stamp}`;
+    } else {
+      $('gFirebaseCloudStatus').textContent = `⚠ ${String(message || 'Firebase Cloud sync failed.')}`;
+    }
+  }
+  toast(String(message || (ok ? 'Synced to Firebase Cloud!' : 'Firebase Cloud sync failed.')), ok ? 'quest' : 'err');
+};
+window.onFirebaseCloudRestoreResult = async (ok, payloadJson, message, updatedAtMs) => {
+  if ($('btnRestoreFirebaseCloud')) $('btnRestoreFirebaseCloud').disabled = false;
+  if (!ok || !payloadJson) {
+    if ($('gFirebaseCloudStatus')) $('gFirebaseCloudStatus').textContent = `⚠ ${String(message || 'Could not restore from Firebase Cloud.')}`;
+    toast(String(message || 'Could not restore from Firebase Cloud.'), 'err');
+    return;
+  }
+  try {
+    await applyUnifiedStudioBackupJson(payloadJson);
+    const stamp = updatedAtMs ? ` (${formatDriveBackupTime(Number(updatedAtMs))})` : '';
+    if ($('gFirebaseCloudStatus')) $('gFirebaseCloudStatus').textContent = `🔥 Restored from Firebase Cloud${stamp}!`;
+  } catch (_) {
+    toast('Firebase Cloud backup data could not be parsed.', 'err');
+  }
 };
 window.onGoogleDriveBackupResult = (ok, message, modifiedTime, sizeBytes) => {
   if ($('btnBackupGoogleDrive')) $('btnBackupGoogleDrive').disabled = false;

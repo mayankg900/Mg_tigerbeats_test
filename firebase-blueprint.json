@@ -1,0 +1,180 @@
+{
+  "entities": {
+    "UserStudioProfile": {
+      "title": "UserStudioProfile",
+      "description": "Private authenticated user profile and active studio preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name (1 to 80 characters)."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional user email address (PII restricted to owner only, max 120 characters)."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional HTTPS profile avatar URL (max 500 characters)."
+        },
+        "activeTheme": {
+          "type": "string",
+          "description": "Active TigerBeats theme identifier (1 to 40 characters)."
+        },
+        "listeningProfile": {
+          "type": "string",
+          "description": "Active Armaco DSP listening profile identifier (1 to 40 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on every write."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "activeTheme",
+        "listeningProfile",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudioCloudBackup": {
+      "title": "StudioCloudBackup",
+      "description": "Unified cloud backup snapshot of user DSP settings, theme, favorites, and playlists.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "title": {
+          "type": "string",
+          "description": "Human-readable backup label (1 to 100 characters)."
+        },
+        "activeTheme": {
+          "type": "string",
+          "description": "Active theme saved in backup (1 to 40 characters)."
+        },
+        "listeningProfile": {
+          "type": "string",
+          "description": "Active DSP profile saved in backup (1 to 40 characters)."
+        },
+        "favoriteCount": {
+          "type": "integer",
+          "description": "Number of favorite tracks in the snapshot (0 to 5000)."
+        },
+        "playlistCount": {
+          "type": "integer",
+          "description": "Number of playlists in the snapshot (0 to 500)."
+        },
+        "payload": {
+          "type": "string",
+          "description": "Serialized TigerBeats unified backup payload (2 to 400000 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on every write."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "activeTheme",
+        "listeningProfile",
+        "favoriteCount",
+        "playlistCount",
+        "payload",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudioPreset": {
+      "title": "StudioPreset",
+      "description": "Saved custom Armaco 3D Spatial & EQ preset synced per authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "name": {
+          "type": "string",
+          "description": "Preset name (1 to 80 characters)."
+        },
+        "profileId": {
+          "type": "string",
+          "description": "Base listening profile identifier (1 to 40 characters)."
+        },
+        "bass": {
+          "type": "integer",
+          "description": "Bass gain adjustment (-1000 to 1000)."
+        },
+        "treble": {
+          "type": "integer",
+          "description": "Treble gain adjustment (-1000 to 1000)."
+        },
+        "spatial": {
+          "type": "integer",
+          "description": "Spatial virtualizer depth (0 to 1000)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on every write."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "profileId",
+        "bass",
+        "treble",
+        "spatial",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserStudioProfile"
+      },
+      "description": "Private per-user studio profile and preferences document."
+    },
+    "/users/{userId}/backups/{backupId}": {
+      "schema": {
+        "$ref": "#/entities/StudioCloudBackup"
+      },
+      "description": "Per-user cloud backup snapshots of DSP settings, themes, and library metadata."
+    },
+    "/users/{userId}/presets/{presetId}": {
+      "schema": {
+        "$ref": "#/entities/StudioPreset"
+      },
+      "description": "Per-user custom Armaco 3D Spatial and EQ presets."
+    }
+  }
+}
