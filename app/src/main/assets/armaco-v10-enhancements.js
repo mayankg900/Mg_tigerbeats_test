@@ -59,10 +59,18 @@
     ].join(';');
     document.body.appendChild(hud);
 
+    let hudTimer = null;
     window.toggleArmacoStatsHud = (force) => {
       const show = typeof force === 'boolean' ? force : hud.style.display === 'none';
       hud.style.display = show ? 'block' : 'none';
-      if (show) updateHud();
+      if (hudTimer) {
+        clearInterval(hudTimer);
+        hudTimer = null;
+      }
+      if (show) {
+        updateHud();
+        hudTimer = setInterval(updateHud, 1500);
+      }
       return show;
     };
 
@@ -72,7 +80,7 @@
     }
 
     function updateHud() {
-      if (hud.style.display === 'none') return;
+      if (hud.style.display === 'none' || document.hidden) return;
       const lowRam = document.documentElement.classList.contains('low-ram-guard') ||
         (window.AndroidBridge && window.AndroidBridge.isLowRamAudioDevice && window.AndroidBridge.isLowRamAudioDevice());
       const hp = (window.AndroidBridge && window.AndroidBridge.getConnectedHeadphoneType)
@@ -91,8 +99,6 @@
         `CACHE  : ${formatCacheMb(cacheBytes)}\n` +
         `VISUAL : ${lowRam ? 'L1 Low-RAM Guard' : (hyper ? 'Hyper Liquid 3D' : 'Liquid 3D')}`;
     }
-
-    setInterval(updateHud, 1200);
   }
 
   // 3. Live AlgerMusicPlayer-style 2px progress rail synced to seek slider
@@ -182,7 +188,6 @@
 
     window.onPoTokenUpdated = () => refreshStatus(true);
     refreshStatus(true);
-    setInterval(() => refreshStatus(false), 12000);
   }
 
   // 6. Gemini DAW Co-Producer: Make It Hit · Song Upgrade · Compose at DAW (Mounted exclusively in Studio DAW #app)

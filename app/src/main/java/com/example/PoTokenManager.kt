@@ -19,6 +19,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -45,6 +46,10 @@ object PoTokenManager {
 
     private const val TOKEN_TTL_MS = 6L * 60L * 60L * 1000L // 6 hours
     private val mintInFlight = AtomicBoolean(false)
+    private val harvesterInFlight = AtomicBoolean(false)
+    private val cookieFlushExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "tb-cookie-flush").apply { isDaemon = true }
+    }
 
     data class TokenBundle(
         val poToken: String?,
@@ -330,9 +335,11 @@ object PoTokenManager {
         context: Context,
         videoId: String,
         wantVideo: Boolean,
-        timeoutMs: Long = 10_500L
+        timeoutMs: Long = 7_500L
     ): ResolvedStream? {
+        if (Looper.myLooper() == Looper.getMainLooper()) return null
         val cleanId = MediaLink.extractVideoId(videoId) ?: return null
+        if (!harvesterInFlight.compareAndSet(false, true)) return null
         val appCtx = context.applicationContext
         val latch = CountDownLatch(1)
         val resultRef = AtomicReference<ResolvedStream?>(null)
@@ -393,9 +400,11 @@ object PoTokenManager {
                 if (resultRef.get() == null) {
                     resultRef.set(buildResolved())
                 }
+                cookieFlushExecutor.execute {
+                    try { CookieManager.getInstance()?.flush() } catch (_: Throwable) {}
+                }
                 handler.post {
                     try {
-                        CookieManager.getInstance()?.flush()
                         webView?.stopLoading()
                         webView?.destroy()
                     } catch (_: Throwable) {}
@@ -517,7 +526,10 @@ object PoTokenManager {
 
         try {
             latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-        } catch (_: InterruptedException) {}
+        } catch (_: InterruptedException) {
+        } finally {
+            harvesterInFlight.set(false)
+        }
         return resultRef.get()
     }
 
@@ -562,7 +574,7 @@ object PoTokenManager {
      */
     fun ensureTokenBundleBlocking(context: Context, client: OkHttpClient, timeoutMs: Long = 4500L): TokenBundle {
         val cached = getCached(context)
-        if (cached.isFresh()) return cached
+        if (cached.isFresh() || Looper.myLooper() == Looper.getMainLooper()) return cached
 
         val latch = CountDownLatch(1)
         mintPoTokenAsync(context) { latch.countDown() }

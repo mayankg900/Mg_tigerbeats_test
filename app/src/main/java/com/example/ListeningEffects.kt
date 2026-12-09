@@ -186,6 +186,7 @@ class ListeningEffects {
     private var reverb: PresetReverb? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var boundSessionId: Int = 0
+    private var lastAppliedKey: String? = null
 
     var hasEq: Boolean = false
         private set
@@ -209,6 +210,8 @@ class ListeningEffects {
     ) {
         val sessionId = player.audioSessionId
         if (sessionId <= 0) return
+        val key = "$sessionId|${profile.id}|$earGuardEnabled|${tuning.bassMb}|${tuning.trebleMb}|${tuning.spatialSendBoost}|$loudnessBoostDb"
+        if (key == lastAppliedKey && boundSessionId == sessionId) return
         if (boundSessionId != 0 && boundSessionId != sessionId) {
             clearEq()
             clearBassBoost()
@@ -216,6 +219,7 @@ class ListeningEffects {
             clearLoudness()
         }
         boundSessionId = sessionId
+        lastAppliedKey = key
 
         // 1) Hardware 5-band Equalizer
         if (profile == Profile.ORIGINAL && !earGuardEnabled && !tuning.isActive) {
@@ -352,6 +356,7 @@ class ListeningEffects {
         clearVirtualizer()
         clearLoudness()
         boundSessionId = 0
+        lastAppliedKey = null
     }
 
     companion object {

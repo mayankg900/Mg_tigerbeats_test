@@ -9,16 +9,19 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.audiofx.AudioEffect
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
@@ -26,6 +29,7 @@ import android.support.v4.media.session.PlaybackStateCompat
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import androidx.media3.common.AudioAttributes
@@ -94,6 +98,11 @@ class ArmacoPlaybackService : Service() {
     private var customTuning = ListeningEffects.CustomTuning()
     private val effects = ListeningEffects()
     private var profile = ListeningEffects.Profile.ORIGINAL
+    private var cpuWakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var webAudioKeepAliveActive = false
+    private var webAudioTitle = "TigerBeats Studio"
+    private var webAudioArtist = "Studio Audio Engine"
 
     private val progressTicker = object : Runnable {
         override fun run() {
@@ -105,7 +114,8 @@ class ArmacoPlaybackService : Service() {
 
                     // 1) SponsorBlock Auto-Skip for YouTube audio tracks
                     val rv = ReVancedEngine.getSettings(this@ArmacoPlaybackService)
-                    if (rv.sponsorBlockEnabled && rv.skipNonMusicAudio && activeSponsorSegments.isNotEmpty()) {
+                    val needSponsorTick = rv.sponsorBlockEnabled && rv.skipNonMusicAudio && activeSponsorSegments.isNotEmpty()
+                    if (needSponsorTick) {
                         val posSec = posMs / 1000.0
                         val seg = ReVancedEngine.findSegmentToSkip(activeSponsorSegments, posSec, audioOnly = true)
                         if (seg != null && seg.endSec != lastSkippedSegmentEndSec) {
@@ -117,7 +127,8 @@ class ArmacoPlaybackService : Service() {
                     }
 
                     // 2) Sleep Timer countdown + smooth 5-second fade-out
-                    if (sleepTimerEndRealtimeMs > 0L) {
+                    val needSleepTick = sleepTimerEndRealtimeMs > 0L
+                    if (needSleepTick) {
                         val remainingMs = sleepTimerEndRealtimeMs - SystemClock.elapsedRealtime()
                         if (remainingMs <= 0L) {
                             sleepTimerEndRealtimeMs = 0L
@@ -134,11 +145,79 @@ class ArmacoPlaybackService : Service() {
                         }
                     }
 
-                    publishSnapshot("playing", exo.currentPosition.coerceAtLeast(0L), durMs, null)
+                    if (uiListening) {
+                        publishSnapshot("playing", exo.currentPosition.coerceAtLeast(0L), durMs, null)
+                        mainHandler.postDelayed(this, 500L)
+                    } else if (needSponsorTick || needSleepTick) {
+                        // In background without UI attached, avoid 2x/sec IPC wakeups while keeping timers accurate
+                        mainHandler.postDelayed(this, 1200L)
+                    }
                 } catch (_: Exception) {}
-                mainHandler.postDelayed(this, 500L)
             }
         }
+    }
+
+    private fun acquirePlaybackLocks(needsWifi: Boolean) {
+        try {
+            if (cpuWakeLock == null) {
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                cpuWakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TigerBeats:AudioWakeLock")?.apply {
+                    setReferenceCounted(false)
+                }
+            }
+            if (cpuWakeLock?.isHeld == false) {
+                cpuWakeLock?.acquire(4 * 60 * 60 * 1000L) // 4h safety cap, released immediately on pause/stop
+            }
+        } catch (_: Exception) {}
+
+        if (needsWifi) {
+            try {
+                if (wifiLock == null) {
+                    val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                    @Suppress("DEPRECATION")
+                    val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                    } else {
+                        WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                    }
+                    wifiLock = wm?.createWifiLock(mode, "TigerBeats:StreamWifiLock")?.apply {
+                        setReferenceCounted(false)
+                    }
+                }
+                if (wifiLock?.isHeld == false) {
+                    wifiLock?.acquire()
+                }
+            } catch (_: Exception) {}
+        } else {
+            releaseWifiLock()
+        }
+    }
+
+    private fun releaseWifiLock() {
+        try {
+            if (wifiLock?.isHeld == true) wifiLock?.release()
+        } catch (_: Exception) {}
+    }
+
+    private fun releasePlaybackLocks() {
+        try {
+            if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release()
+        } catch (_: Exception) {}
+        releaseWifiLock()
+    }
+
+    private fun promoteForeground(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceCompat.startForeground(
+                this,
+                NOTIF_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            )
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+        foreground = true
     }
 
     private val noisyReceiver = object : BroadcastReceiver() {
@@ -165,6 +244,12 @@ class ArmacoPlaybackService : Service() {
             )
         }
         initMediaSession()
+        bgExecutor.submit {
+            try {
+                val appCtx = applicationContext
+                LiquidThemePalette.createFallbackArtwork(appCtx, LiquidThemePalette.forContext(appCtx))
+            } catch (_: Throwable) {}
+        }
         try {
             ContextCompat.registerReceiver(
                 this,
@@ -290,13 +375,56 @@ class ArmacoPlaybackService : Service() {
             ACTION_REFRESH_THEME -> {
                 if (player != null) {
                     updateMediaSessionAndNotification()
+                } else if (webAudioKeepAliveActive) {
+                    showWebAudioKeepAliveNotification()
                 } else {
                     TigerBeatsStudioWidgetProvider.refreshAllWidgets(this)
                     stopSelf()
                 }
             }
+            ACTION_UI_LISTENING -> {
+                val listening = intent.getBooleanExtra("listening", false)
+                uiListening = listening
+                if (listening && isPlaying()) {
+                    mainHandler.removeCallbacks(progressTicker)
+                    mainHandler.post(progressTicker)
+                }
+            }
+            ACTION_WEBAUDIO_KEEPALIVE -> {
+                val active = intent.getBooleanExtra("active", false)
+                val title = intent.getStringExtra("title")?.takeIf { it.isNotBlank() }
+                val artist = intent.getStringExtra("artist")?.takeIf { it.isNotBlank() }
+                if (title != null) webAudioTitle = title
+                if (artist != null) webAudioArtist = artist
+                webAudioKeepAliveActive = active
+                if (player != null) {
+                    // Native ExoPlayer owns the foreground session; do not override it
+                    return START_NOT_STICKY
+                }
+                if (active) {
+                    acquirePlaybackLocks(needsWifi = false)
+                    showWebAudioKeepAliveNotification()
+                } else {
+                    releasePlaybackLocks()
+                    if (foreground) {
+                        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+                        foreground = false
+                    }
+                    stopSelf()
+                }
+            }
             else -> {
                 if (player == null) {
+                    if (webAudioKeepAliveActive && intent?.action == ACTION_STOP_CLEAR) {
+                        webAudioKeepAliveActive = false
+                        releasePlaybackLocks()
+                        if (foreground) {
+                            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+                            foreground = false
+                        }
+                        stopSelf()
+                        return START_NOT_STICKY
+                    }
                     // Safely satisfy foreground contract if invoked via widget PendingIntent.getForegroundService while idle
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !foreground) {
                         try {
@@ -308,8 +436,7 @@ class ArmacoPlaybackService : Service() {
                                 .setColor(spec.accentColor)
                                 .setSilent(true)
                                 .build()
-                            startForeground(NOTIF_ID, idleNotif)
-                            foreground = true
+                            promoteForeground(idleNotif)
                         } catch (_: Exception) {}
                     }
                     if (intent?.action == ACTION_TOGGLE_PLAY) {
@@ -475,11 +602,12 @@ class ArmacoPlaybackService : Service() {
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                18_000, // minBufferMs for rock-solid stutter-free streaming
-                55_000, // maxBufferMs
-                1_100,  // bufferForPlaybackMs for snappy instant stream start
-                2_000   // bufferForPlaybackAfterRebufferMs
+                30_000, // minBufferMs for uninterrupted background playback
+                90_000, // maxBufferMs
+                1_500,  // bufferForPlaybackMs for snappy instant start without initial stutter
+                3_500   // bufferForPlaybackAfterRebufferMs to prevent repeated rebuffer cuts
             )
+            .setBackBuffer(10_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
@@ -516,6 +644,8 @@ class ArmacoPlaybackService : Service() {
         if (initialSeekMs > 0L) pendingSeekMs = initialSeekMs
         playWhenReadyFlag = true
         buffering = true
+        webAudioKeepAliveActive = false
+        acquirePlaybackLocks(needsWifi = isRemoteStreamUri(uri))
         loadArtworkAndSponsorBlockAsync(uri, artworkUrl, currentVideoId, currentRequestId)
 
         try {
@@ -529,6 +659,7 @@ class ArmacoPlaybackService : Service() {
                     when (playbackState) {
                         Player.STATE_BUFFERING -> {
                             buffering = true
+                            acquirePlaybackLocks(needsWifi = isRemoteStreamUri(uri))
                             updateMediaSessionAndNotification()
                         }
                         Player.STATE_READY -> {
@@ -547,8 +678,9 @@ class ArmacoPlaybackService : Service() {
                                 fadeVolumeTo(exo, targetVolumeGain(), fromGain = 0.05f, durationMs = 150L)
                             }
                             if (exo.isPlaying) {
+                                acquirePlaybackLocks(needsWifi = isRemoteStreamUri(uri))
                                 mainHandler.removeCallbacks(progressTicker)
-                                mainHandler.postDelayed(progressTicker, 500L)
+                                mainHandler.postDelayed(progressTicker, if (uiListening) 500L else 1200L)
                             }
                             updateMediaSessionAndNotification()
                         }
@@ -574,6 +706,7 @@ class ArmacoPlaybackService : Service() {
                                 else -> {
                                     completed = true
                                     playWhenReadyFlag = false
+                                    releasePlaybackLocks()
                                     updateMediaSessionAndNotification()
                                 }
                             }
@@ -587,10 +720,12 @@ class ArmacoPlaybackService : Service() {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     if (player != exo) return
                     if (isPlaying) {
+                        acquirePlaybackLocks(needsWifi = isRemoteStreamUri(uri))
                         mainHandler.removeCallbacks(progressTicker)
-                        mainHandler.postDelayed(progressTicker, 500L)
+                        mainHandler.postDelayed(progressTicker, if (uiListening) 500L else 1200L)
                     } else {
                         mainHandler.removeCallbacks(progressTicker)
+                        if (!buffering) releasePlaybackLocks()
                     }
                     updateMediaSessionAndNotification()
                 }
@@ -924,8 +1059,7 @@ class ArmacoPlaybackService : Service() {
         val notification = notifBuilder.build()
 
         if (!foreground) {
-            startForeground(NOTIF_ID, notification)
-            foreground = true
+            promoteForeground(notification)
         } else {
             getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, notification)
         }
@@ -937,6 +1071,35 @@ class ArmacoPlaybackService : Service() {
             playing,
             currentArtwork
         )
+    }
+
+    private fun showWebAudioKeepAliveNotification() {
+        val themeSpec = LiquidThemePalette.forContext(this)
+        val effectiveArt = LiquidThemePalette.createFallbackArtwork(this, themeSpec)
+        val open = PendingIntent.getActivity(
+            this, 10, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_tigerbeats)
+            .setContentTitle(webAudioTitle)
+            .setContentText(webAudioArtist)
+            .setSubText("ARMaco Studio · Background Audio")
+            .setColor(themeSpec.accentColor)
+            .setColorized(true)
+            .setLargeIcon(effectiveArt)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+        if (!foreground) {
+            promoteForeground(notification)
+        } else {
+            getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, notification)
+        }
     }
 
     private fun publishSnapshot(state: String, position: Long, duration: Long, error: String?) {
@@ -992,6 +1155,7 @@ class ArmacoPlaybackService : Service() {
         playWhenReadyFlag = false
         completed = false
         pendingSeekMs = null
+        releasePlaybackLocks()
     }
 
     private fun broadcastAudioEffectSession(open: Boolean, sessionId: Int) {
@@ -1011,7 +1175,9 @@ class ArmacoPlaybackService : Service() {
         mainHandler.removeCallbacksAndMessages(null)
         bgExecutor.shutdownNow()
         try { unregisterReceiver(noisyReceiver) } catch (_: Exception) {}
+        webAudioKeepAliveActive = false
         releasePlayer()
+        releasePlaybackLocks()
         if (foreground) publishSnapshot("stopped", 0, 0, null)
         mediaSession?.let {
             try {
@@ -1064,14 +1230,46 @@ class ArmacoPlaybackService : Service() {
         const val ACTION_LOUDNESS_BOOST = "com.example.ACTION_LOUDNESS_BOOST"
         const val ACTION_SLEEP_TIMER = "com.example.ACTION_SLEEP_TIMER"
         const val ACTION_REFRESH_THEME = "com.example.ACTION_REFRESH_THEME"
+        const val ACTION_WEBAUDIO_KEEPALIVE = "com.example.ACTION_WEBAUDIO_KEEPALIVE"
+        const val ACTION_UI_LISTENING = "com.example.ACTION_UI_LISTENING"
         const val ACTION_STATE = "com.example.PLAYBACK_STATE"
         private const val LISTENING_PREFS = "armaco_listening"
 
         private val nextRequestId = AtomicInteger()
         @Volatile
         private var snapshot: JSONObject? = null
+        @Volatile
+        var uiListening: Boolean = false
 
         fun playbackSnapshot(): JSONObject? = snapshot
+
+        fun setUiListening(context: Context, listening: Boolean) {
+            uiListening = listening
+            if (listening && snapshot?.optString("state") == "playing") {
+                try {
+                    context.startService(
+                        Intent(context, ArmacoPlaybackService::class.java)
+                            .setAction(ACTION_UI_LISTENING)
+                            .putExtra("listening", true)
+                    )
+                } catch (_: Exception) {}
+            }
+        }
+
+        fun setWebAudioKeepAlive(context: Context, active: Boolean, title: String?, artist: String?) {
+            val intent = Intent(context, ArmacoPlaybackService::class.java)
+                .setAction(ACTION_WEBAUDIO_KEEPALIVE)
+                .putExtra("active", active)
+                .putExtra("title", title)
+                .putExtra("artist", artist)
+            try {
+                if (active) {
+                    ContextCompat.startForegroundService(context, intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (_: Exception) {}
+        }
 
         fun isLocalAudioUri(uri: Uri?): Boolean =
             uri != null && (uri.scheme == "content" || uri.scheme == "file")

@@ -780,11 +780,7 @@ html.armaco-violet-theme #v7CenterMgSpin {
       METALLIC SHINING LIQUID BLACK OBSIDIAN · 24K LUMINOUS GOLD AURA ("AUROMA")
       Rajasthan Heritage Artwork + Sovereign Gold Filigree & Liquid Chrome Sheen
    ============================================================================ */
-@keyframes tbGoldAuromaDrift {
-  0%, 100% { background-position: 0% 0%, 100% 20%, 20% 100%, 0% 0%; }
-  50% { background-position: 10% 8%, 90% 12%, 30% 92%, 0% 0%; }
-}
-
+/* Static multi-layer 24K gold aura + shining metallic black (zero per-frame body background-position repaint) */
 html.armaco-gold-theme body {
   background-color: #030305 !important;
   background-image:
@@ -792,18 +788,6 @@ html.armaco-gold-theme body {
     radial-gradient(520px circle at 92% 20%, rgba(255, 240, 190, 0.14), rgba(217, 119, 6, 0.05) 40%, transparent 60%),
     radial-gradient(540px circle at 8% 88%, rgba(229, 184, 75, 0.16), transparent 58%),
     linear-gradient(168deg, #020204 0%, #090A0F 44%, #040407 78%, #020203 100%) !important;
-  background-size: 112% 112%, 112% 112%, 112% 112%, 100% 100%;
-  animation: tbGoldAuromaDrift 18s ease-in-out infinite;
-}
-
-html.armaco-gold-theme.low-ram-guard body {
-  animation: none !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html.armaco-gold-theme body {
-    animation: none !important;
-  }
 }
 
 html.armaco-gold-theme #v7ScreenPlayer > .studio-panel,

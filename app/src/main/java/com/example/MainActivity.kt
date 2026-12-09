@@ -19,6 +19,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioDeviceInfo
@@ -29,6 +30,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Process
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -97,6 +99,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var assetLoader: WebViewAssetLoader
     private var rootContainer: FrameLayout? = null
     private var splashOverlay: LinearLayout? = null
+    private var splashDismissed: Boolean = false
     private var webView: WebView? = null
     private var rendererCrashCount: Int = 0
     @Volatile private var rendererRecoveredLowMem: Boolean = false
@@ -104,8 +107,23 @@ class MainActivity : AppCompatActivity() {
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     @Volatile private var selectedConversionUri: String? = null
     @Volatile private var lastConversionStartError: String = ""
+    @Volatile private var webAudioActive: Boolean = false
     private var playbackPageReady = false
-    private val bgExecutor = Executors.newCachedThreadPool()
+    private val bgExecutor = Executors.newFixedThreadPool(3) { r ->
+        Thread({
+            try { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) } catch (_: Throwable) {}
+            r.run()
+        }, "tb-studio-bg").apply { isDaemon = true }
+    }
+    private val warmupExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread({
+            try { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) } catch (_: Throwable) {}
+            r.run()
+        }, "tb-studio-warmup").apply { isDaemon = true }
+    }
+    @Volatile private var cachedCacheBytes: Long = 0L
+    @Volatile private var lastCacheScanMs: Long = 0L
+    @Volatile private var cacheScanInFlight: Boolean = false
 
     private enum class PendingGoogleAction { NONE, SIGN_IN, DRIVE_BACKUP, DRIVE_RESTORE }
     @Volatile private var pendingGoogleAction: PendingGoogleAction = PendingGoogleAction.NONE
@@ -151,12 +169,17 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        val savedTheme = getSharedPreferences(THEME_PREFS, MODE_PRIVATE).getString("studio_theme", "obsidian-fury-armaco") ?: "obsidian-fury-armaco"
+        val themeSpec = LiquidThemePalette.forTheme(savedTheme)
+        val barStyle = if (themeSpec.isLightSystemBars) {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         super.onCreate(savedInstanceState)
         configureAppCheck(this, intent)
         YouTubeGatewayClient.bindContext(this)
-        val savedTheme = getSharedPreferences(THEME_PREFS, MODE_PRIVATE).getString("studio_theme", "obsidian-fury-armaco") ?: "obsidian-fury-armaco"
-        val themeSpec = LiquidThemePalette.forTheme(savedTheme)
         sink = ExportSink(this)
 
         studioPolicy = try {
@@ -194,8 +217,8 @@ class MainActivity : AppCompatActivity() {
         // Failsafe: never allow the launch splash to block interaction if a renderer hiccup delays first paint
         container.postDelayed({ dismissSplashOverlay() }, 950L)
 
-        // Defer heavy yt-dlp/FFmpeg & visitorData warmup until after first frame so WebView cold-starts at full speed
-        container.postDelayed({ scheduleDeferredWarmup() }, 1600L)
+        // Defer heavy yt-dlp/FFmpeg & visitorData warmup well past first frame so WebView cold-starts at full speed
+        container.postDelayed({ scheduleDeferredWarmup() }, 4200L)
 
         ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -242,7 +265,7 @@ class MainActivity : AppCompatActivity() {
     private fun scheduleDeferredWarmup() {
         if (deferredWarmupScheduled || isFinishing || isDestroyed) return
         deferredWarmupScheduled = true
-        bgExecutor.submit {
+        warmupExecutor.submit {
             try {
                 SealYtDlpEngine.ensureInitialized(applicationContext)
                 SealYtDlpEngine.autoUpdateYtDlpIfStale(applicationContext)
@@ -465,7 +488,6 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 val heritageArt = ImageView(this@MainActivity).apply {
-                    setImageResource(R.drawable.img_royal_gold_heritage_1796756535640)
                     contentDescription = getString(R.string.app_name)
                     scaleType = ImageView.ScaleType.CENTER_CROP
                     alpha = 0.94f
@@ -473,6 +495,17 @@ class MainActivity : AppCompatActivity() {
                         FrameLayout.LayoutParams.MATCH_PARENT,
                         FrameLayout.LayoutParams.MATCH_PARENT
                     )
+                }
+                bgExecutor.submit {
+                    try {
+                        val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                        val bmp = BitmapFactory.decodeResource(resources, R.drawable.img_royal_gold_heritage_1796756535640, opts)
+                        if (bmp != null) {
+                            heritageArt.post {
+                                if (splashOverlay != null && !isDestroyed) heritageArt.setImageBitmap(bmp)
+                            }
+                        }
+                    } catch (_: Throwable) {}
                 }
                 val centerLogo = ImageView(this@MainActivity).apply {
                     setImageResource(R.drawable.ic_tigerbeats_mg_logo)
@@ -487,13 +520,23 @@ class MainActivity : AppCompatActivity() {
             } else {
                 if (isObsidianFury) {
                     val roseView = ImageView(this@MainActivity).apply {
-                        setImageResource(R.drawable.img_crimson_rose_1796645921683)
                         contentDescription = getString(R.string.app_name)
                         scaleType = ImageView.ScaleType.CENTER_CROP
                         alpha = 0.90f
                         layoutParams = LinearLayout.LayoutParams(dp(116), dp(116)).apply {
                             bottomMargin = dp(8)
                         }
+                    }
+                    bgExecutor.submit {
+                        try {
+                            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                            val bmp = BitmapFactory.decodeResource(resources, R.drawable.img_crimson_rose_1796645921683, opts)
+                            if (bmp != null) {
+                                roseView.post {
+                                    if (splashOverlay != null && !isDestroyed) roseView.setImageBitmap(bmp)
+                                }
+                            }
+                        } catch (_: Throwable) {}
                     }
                     addView(roseView)
                 }
@@ -521,10 +564,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun dismissSplashOverlay() {
+        if (splashDismissed) return
         val overlay = splashOverlay ?: return
-        if (overlay.visibility != View.VISIBLE) return
+        splashDismissed = true
         overlay.isClickable = false
         overlay.isFocusable = false
+        overlay.animate().cancel()
         overlay.animate()
             .alpha(0f)
             .setDuration(90L)
@@ -632,15 +677,6 @@ class MainActivity : AppCompatActivity() {
         )
         rootContainer?.background = liquidBackdrop
         webView?.setBackgroundColor(spec.windowBgColor)
-
-        val barStyle = if (spec.isLightSystemBars) {
-            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-        } else {
-            SystemBarStyle.dark(Color.TRANSPARENT)
-        }
-        try {
-            enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
-        } catch (_: Exception) {}
 
         if (Build.VERSION.SDK_INT in Build.VERSION_CODES.Q..Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             @Suppress("DEPRECATION")
@@ -786,11 +822,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        val state = ArmacoPlaybackService.playbackSnapshot()?.optString("state").orEmpty()
-        val bgAllowed = ReVancedEngine.getSettings(this).backgroundPlayEnabled
-        if (bgAllowed && (state == "playing" || state == "loading")) {
-            enterFloatingMiniPlayerPip()
-        }
+        // Keep background music uninterrupted in ArmacoPlaybackService without forcing a WebView PiP window resize.
     }
 
     private fun enterFloatingMiniPlayerPip(): Boolean {
@@ -838,10 +870,26 @@ class MainActivity : AppCompatActivity() {
             IntentFilter(ArmacoPlaybackService.ACTION_STATE),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        ArmacoPlaybackService.setUiListening(this, true)
         syncPlaybackPage()
     }
 
+    override fun onResume() {
+        super.onResume()
+        try { webView?.onResume() } catch (_: Throwable) {}
+    }
+
+    override fun onPause() {
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        // Never pause WebView while WebAudio/Studio playback is active, otherwise background audio cuts repeatedly.
+        if (!inPip && !webAudioActive) {
+            try { webView?.onPause() } catch (_: Throwable) {}
+        }
+        super.onPause()
+    }
+
     override fun onStop() {
+        ArmacoPlaybackService.setUiListening(this, false)
         try { unregisterReceiver(playbackReceiver) } catch (_: Exception) {}
         super.onStop()
     }
@@ -902,15 +950,15 @@ class MainActivity : AppCompatActivity() {
             REQUEST_RESTORE_BACKUP -> {
                 if (resultCode != RESULT_OK || !playbackPageReady) return
                 val uri = data?.data ?: return
-                try {
-                    val text = contentResolver.openInputStream(uri)?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }
-                    if (!text.isNullOrBlank() && text.length <= 2_000_000) {
-                        webView?.evaluateJavascript(
-                            "if(window.onV7LibraryBackupPicked){window.onV7LibraryBackupPicked(${JSONObject.quote(text)});}",
-                            null
-                        )
-                    }
-                } catch (_: Exception) {}
+                bgExecutor.submit {
+                    try {
+                        val text = contentResolver.openInputStream(uri)?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }
+                        if (!text.isNullOrBlank() && text.length <= 2_000_000) {
+                            val js = "if(window.onV7LibraryBackupPicked){window.onV7LibraryBackupPicked(${JSONObject.quote(text)});}"
+                            webView?.post { webView?.evaluateJavascript(js, null) }
+                        }
+                    } catch (_: Exception) {}
+                }
             }
             REQUEST_CHOOSE_FOLDER -> {
                 if (resultCode != RESULT_OK) return
@@ -993,6 +1041,7 @@ class MainActivity : AppCompatActivity() {
         filePathCallback = null
         sink.discard()
         bgExecutor.shutdownNow()
+        warmupExecutor.shutdownNow()
         webView?.let { wv ->
             wv.removeJavascriptInterface("AndroidBridge")
             wv.destroy()
@@ -1155,7 +1204,7 @@ class MainActivity : AppCompatActivity() {
         fun onStudioFirstPaint() {
             runOnUiThread {
                 dismissSplashOverlay()
-                scheduleDeferredWarmup()
+                rootContainer?.postDelayed({ scheduleDeferredWarmup() }, 2600L)
             }
         }
 
@@ -1523,6 +1572,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun setWebAudioPlaybackActive(active: Boolean, title: String?, artist: String?) {
+            webAudioActive = active
+            ArmacoPlaybackService.setWebAudioKeepAlive(
+                this@MainActivity,
+                active,
+                title?.take(180),
+                artist?.take(120)
+            )
+        }
+
+        @JavascriptInterface
         fun skipDeviceSong(direction: Int) {
             sendPlaybackCommand(
                 Intent(if (direction < 0) ArmacoPlaybackService.ACTION_PREV else ArmacoPlaybackService.ACTION_NEXT)
@@ -1766,12 +1826,31 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getCacheBytes(): Long = dirSizeBytes(cacheDir)
+        fun getCacheBytes(): Long {
+            val now = SystemClock.elapsedRealtime()
+            if (!cacheScanInFlight && (lastCacheScanMs == 0L || now - lastCacheScanMs > 10_000L)) {
+                cacheScanInFlight = true
+                bgExecutor.submit {
+                    try {
+                        cachedCacheBytes = dirSizeBytes(cacheDir)
+                        lastCacheScanMs = SystemClock.elapsedRealtime()
+                    } catch (_: Throwable) {
+                    } finally {
+                        cacheScanInFlight = false
+                    }
+                }
+            }
+            return cachedCacheBytes
+        }
 
         @JavascriptInterface
         fun clearAppCache(): Boolean {
             if (ConversionService.isConversionRunning()) return false
-            clearDirSafely(cacheDir)
+            cachedCacheBytes = 0L
+            lastCacheScanMs = SystemClock.elapsedRealtime()
+            bgExecutor.submit {
+                try { clearDirSafely(cacheDir) } catch (_: Throwable) {}
+            }
             return true
         }
 
@@ -1990,16 +2069,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun warmUpSealEngineAsync(): Boolean {
-            bgExecutor.submit {
-                SealYtDlpEngine.ensureInitialized(this@MainActivity)
-                val status = SealYtDlpEngine.statusJson(this@MainActivity)
-                webView?.post {
-                    webView?.evaluateJavascript(
-                        "if(window.onSealEngineStatusUpdated){window.onSealEngineStatusUpdated($status);}",
-                        null
-                    )
-                }
-            }
+            rootContainer?.postDelayed({ scheduleDeferredWarmup() }, 2600L)
             return true
         }
 

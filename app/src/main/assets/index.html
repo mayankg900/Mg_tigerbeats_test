@@ -3719,6 +3719,7 @@ const S = {
   fps: 60, fpsAcc: 0, fpsFrames: 0,
   peakHold: -99, curEnergy: 0, curBass: 0
 };
+window.S = S;
 
 /* ============================================================================
  * TOAST NOTIFICATIONS & FAIL-SAFE AUDIO WRAPPER
@@ -4349,7 +4350,7 @@ async function initRealtimeAudioContext(targetSr = S.projectSampleRate) {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     let ctx;
     try {
-      ctx = new AudioCtx({ sampleRate: targetSr, latencyHint: 'interactive' });
+      ctx = new AudioCtx({ sampleRate: targetSr, latencyHint: 'playback' });
     } catch (e) {
       ctx = new AudioCtx();
     }
@@ -8409,6 +8410,14 @@ $('btnFlac').addEventListener('click', () => executeMasterExport('flac', 320));
 /* ============================================================================
  * PLAYBACK & TRANSPORT ENGINE (FAIL-SAFE + PAGEHIDE + GESTURE RESUME)
  * ============================================================================ */
+function notifyNativeWebAudioState(active) {
+  try {
+    if (window.AndroidBridge && typeof window.AndroidBridge.setWebAudioPlaybackActive === 'function') {
+      window.AndroidBridge.setWebAudioPlaybackActive(Boolean(active), String(S.trackTitle || 'TigerBeats Studio'), 'TigerBeats Studio');
+    }
+  } catch (_) {}
+}
+
 function stopSource() {
   if (S.nativeDevicePlayback) return;
   if (S.source) {
@@ -8417,7 +8426,9 @@ function stopSource() {
     S.source = null;
   }
   S.playing = false;
+  notifyNativeWebAudioState(false);
   $('btnPlay').textContent = '▶';
+  if (typeof window.__syncTonearmNow === 'function') window.__syncTonearmNow();
 }
 
 async function play() {
@@ -8457,7 +8468,9 @@ async function play() {
       if (S.source === src) {
         S.playing = false;
         S.playPos = 0;
+        notifyNativeWebAudioState(false);
         $('btnPlay').textContent = '▶';
+        if (typeof window.__syncTonearmNow === 'function') window.__syncTonearmNow();
         updateProgressUI();
         markDirty();
       }
@@ -8469,7 +8482,9 @@ async function play() {
     S.startCtxTime = ctx.currentTime;
     S.startPlayOffset = off;
     S.playing = true;
+    notifyNativeWebAudioState(true);
     $('btnPlay').textContent = '⏸';
+    if (typeof window.__syncTonearmNow === 'function') window.__syncTonearmNow();
     markDirty();
   } catch (err) {
     toast('Playback error: ' + err.message, 'err');
@@ -8539,10 +8554,12 @@ function updateProgressUI() {
   $('timecode').innerHTML = `${fmtTimeShort(p)} <small class="text-slate-500">/ ${fmtTimeShort(d)}</small>`;
 }
 
-/* Principle 5: Stop audio on pagehide & resume suspended context on first user gesture */
+/* Principle 5: Keep background audio alive inside Android APK; stop only in browser tabs */
 window.addEventListener('pagehide', () => {
-  stopSource();
-  stopVariantPreview();
+  if (!window.AndroidBridge) {
+    stopSource();
+    stopVariantPreview();
+  }
 });
 
 const resumeOnFirstGesture = () => {
@@ -9965,9 +9982,24 @@ function updateMeters() {
 }
 
 let _lastFramePaint = 0;
+let _dawLoopScheduled = false;
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !_dawLoopScheduled) {
+    _dawLoopScheduled = true;
+    requestAnimationFrame(loop);
+  }
+  if (!document.hidden && typeof window.__syncTonearmNow === 'function') {
+    window.__syncTonearmNow();
+  }
+  if (S.playing && !S.nativeDevicePlayback && S.ctx && S.ctx.state === 'suspended') {
+    S.ctx.resume().catch(() => {});
+  }
+});
 function loop(t) {
-  requestAnimationFrame(loop);
+  _dawLoopScheduled = false;
   if (document.hidden) return;
+  _dawLoopScheduled = true;
+  requestAnimationFrame(loop);
   const spEl = $('splash');
   const splashOpen = !!(spEl && spEl.style.display !== 'none' && !document.body.classList.contains('v94-splash-closed'));
   const isAnyActivePlay = !!(S.playing || window.__armacoGeminiSynthPlaying);
@@ -10150,6 +10182,7 @@ window.onNativeDevicePlaybackUpdate = function(update, receivedAt) {
   }
   if (ended) setPresetButtonState(S.vibeMode);
   if ($('btnPlay')) $('btnPlay').textContent = S.playing ? '⏸' : '▶';
+  if (typeof window.__syncTonearmNow === 'function') window.__syncTonearmNow();
   syncV7PlayerUI();
   updateProgressUI();
 };
@@ -10715,11 +10748,7 @@ async function scanDeviceStorageSongs(userTriggered = false) {
           const cbId = 'scan_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
           const timer = setTimeout(() => {
             _nativeDeviceScanCallbacks.delete(cbId);
-            try {
-              resolve(JSON.parse(window.AndroidBridge.listDeviceSongsJson() || '[]'));
-            } catch (_) {
-              resolve([]);
-            }
+            resolve([]);
           }, 12000);
           _nativeDeviceScanCallbacks.set(cbId, result => {
             clearTimeout(timer);
@@ -11237,10 +11266,15 @@ function drawV7RotatingDisc() {
   const cx = W * 0.5, cy = H * 0.5;
   ctx.clearRect(0, 0, W, H);
 
-  const isAudioPlaying = !!(S.playing || window.__armacoGeminiSynthPlaying);
+  const hasLoadedTrack = Boolean(
+    (S.nativeDevicePlayback && (S.nativeUri || S.nativeTitle)) ||
+    S.playBuf ||
+    window.__armacoGeminiSynthPlaying === true
+  );
+  const isAudioPlaying = !!(hasLoadedTrack && (S.playing || window.__armacoGeminiSynthPlaying));
   const speed = Math.max(0.45, Math.min(2.2, Number(S.nativeDevicePlayback ? S.nativeSpeed : (S.playbackRate || 1)) || 1));
 
-  // Sync deck glow, center hub spin, immediate V/U tonearm transition & live status pill
+  // Sync deck glow, center hub spin, immediate disc/holder tonearm transition & live status pill
   if (_v7LastDeckPlaying !== isAudioPlaying) {
     _v7LastDeckPlaying = isAudioPlaying;
     if (typeof window.__setTonearmState === 'function') {
@@ -12861,9 +12895,6 @@ function wireNativeConverter() {
   try {
     if (window.AndroidBridge && typeof window.AndroidBridge.getSealEngineStatus === 'function') {
       window.onSealEngineStatusUpdated(JSON.parse(window.AndroidBridge.getSealEngineStatus() || '{}'));
-    }
-    if (window.AndroidBridge && typeof window.AndroidBridge.warmUpSealEngineAsync === 'function') {
-      window.AndroidBridge.warmUpSealEngineAsync();
     }
   } catch (_) {}
   v9SyncModeFields();
@@ -14943,24 +14974,24 @@ else boot();
 </div>
 
 <style id="v95Master13PointStyles">
-  /* 1. Exact V (Playing on Black Disc) / U (Paused Upright Rest Cradle) Tonearm Physics:
-        - Paused/Stopped (U position): -18deg vertically docked cleanly in the U-cradle OFF the black vinyl disc
-        - Playing (V position): Smooth damped sweep onto black vinyl outer groove (+2.5deg) -> inner groove (+13.5deg) + bass micro-tracking */
+  /* 1. Exact Disc (Playing) vs Holder (Paused / Nothing Loaded) Tonearm Physics:
+        - Paused / Nothing Loaded: -21deg docked squarely on the U-holder cradle OFF the black vinyl disc
+        - Playing (Song Loaded & Active): Smooth damped sweep firmly onto spinning black vinyl outer groove (+6.5deg) -> inner groove (+15.0deg) */
   .armaco-tonearm {
-    --arm-angle: -18deg;
+    --arm-angle: -21deg;
     transform-origin: 71.11% 12.63% !important;
-    transform: rotate(var(--arm-angle, -18deg)) !important;
+    transform: rotate(var(--arm-angle, -21deg)) !important;
     transition: transform 0.68s cubic-bezier(0.22, 1, 0.36, 1), filter 0.35s ease !important;
     will-change: transform;
   }
   .armaco-tonearm.is-parked {
-    --arm-angle: -18deg;
-    transform: rotate(-18deg) !important;
+    --arm-angle: -21deg;
+    transform: rotate(-21deg) !important;
     animation: none !important;
     filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.76));
   }
   .armaco-tonearm.is-playing {
-    transform: rotate(var(--arm-angle, 4.5deg)) !important;
+    transform: rotate(var(--arm-angle, 8.5deg)) !important;
     filter: drop-shadow(0 12px 22px rgba(0, 242, 254, 0.42));
     animation: none !important;
   }
@@ -14983,7 +15014,7 @@ else boot();
     filter: drop-shadow(0 12px 24px rgba(244, 63, 94, 0.52));
   }
   .armaco-tonearm.is-failed {
-    transform: rotate(-18deg) !important;
+    transform: rotate(-21deg) !important;
     filter: drop-shadow(0 12px 18px rgba(244, 63, 94, 0.55)) !important;
   }
 
@@ -15571,12 +15602,32 @@ else boot();
       const v = Number(slider.value || 0);
       if (Number.isFinite(v) && v > 0) ratio = Math.max(0, Math.min(1, v / 1000));
     }
-    // Exact V-position geometry on spinning black vinyl disc:
-    // +2.5deg (outer black groove, r≈65px) -> +13.5deg (inner black groove, r≈38px, cleanly outside center hub)
-    const baseGroove = 2.5 + ratio * 11.0;
+    // Unmistakable disc groove geometry:
+    // +6.5deg (outer black vinyl groove, r≈54px) -> +15.0deg (inner black vinyl groove, r≈34px, cleanly outside MG hub)
+    const baseGroove = 6.5 + ratio * 8.5;
     const flutter = Math.sin((phase || 0) * 1.65) * 0.18;
     const bassMicro = (audioEnergy || 0) * 0.34 * Math.sin((phase || 0) * 5.2);
     return baseGroove + flutter + bassMicro;
+  }
+
+  function hasLoadedTurntableTrack() {
+    const st = window.S;
+    return Boolean(
+      (st && st.nativeDevicePlayback && (st.nativeUri || st.nativeTitle)) ||
+      (st && st.playBuf) ||
+      (st && st.audio && st.audio.src) ||
+      (window.__armacoGeminiSynthPlaying === true)
+    );
+  }
+
+  function isTurntableActivelyPlaying() {
+    if (!hasLoadedTurntableTrack()) return false;
+    const st = window.S;
+    return Boolean(
+      (st && st.playing) ||
+      (st && st.audio && !st.audio.paused) ||
+      (window.__armacoGeminiSynthPlaying === true)
+    );
   }
 
   function setTonearmState(stateName) {
@@ -15590,7 +15641,9 @@ else boot();
       ? window.getArmacoThemePalette()
       : { primary: '#00F2FE', secondary: '#10B981' };
 
-    const normalized = stateName === 'playing' ? 'playing' : 'parked';
+    // Only place tonearm on disc when a song is actually loaded AND actively playing;
+    // when paused or nothing is loaded, keep it parked cleanly on the U-holder.
+    const normalized = (stateName === 'playing' && hasLoadedTurntableTrack()) ? 'playing' : 'parked';
     if (arm.classList.contains('is-' + normalized)) return;
 
     clearTimeout(v94TonearmTrackTimer);
@@ -15607,7 +15660,7 @@ else boot();
         halo.setAttribute('fill', pal.primary);
         halo.setAttribute('fill-opacity', '0.45');
       }
-      // After smooth damped drop onto black disc (V position), enable live groove tracking
+      // After smooth damped drop onto black spinning vinyl disc, enable live groove tracking
       v94TonearmTrackTimer = setTimeout(() => {
         if (arm.classList.contains('is-playing')) {
           arm.classList.remove('is-dropping');
@@ -15615,8 +15668,8 @@ else boot();
         }
       }, 680);
     } else {
-      // Retract cleanly to upright U rest cradle (-18deg) off the black vinyl disc
-      arm.style.setProperty('--arm-angle', '-18deg');
+      // Retract cleanly onto upright U-holder cradle (-21deg) OFF the black vinyl disc
+      arm.style.setProperty('--arm-angle', '-21deg');
       arm.classList.add('is-parked');
       if (led) led.setAttribute('fill', pal.primary);
       if (stylus) stylus.setAttribute('fill', '#94A3B8');
@@ -15627,6 +15680,10 @@ else boot();
   function updateLiveTonearmPhysics(phase, audioEnergy) {
     const arm = byId('v7Tonearm');
     if (!arm || !arm.classList.contains('is-playing') || !arm.classList.contains('is-tracking')) return;
+    if (!isTurntableActivelyPlaying()) {
+      setTonearmState('parked');
+      return;
+    }
     const deg = computeTonearmGrooveDeg(phase, audioEnergy);
     arm.style.setProperty('--arm-angle', deg.toFixed(2) + 'deg');
     const halo = byId('v7TonearmStylusHalo');
@@ -15652,21 +15709,29 @@ else boot();
   };
   window.__setTonearmState = setTonearmState;
 
+  let lastTonearmPlaying = null;
+  function syncTonearmNow() {
+    const isPlaying = isTurntableActivelyPlaying();
+    if (isPlaying !== lastTonearmPlaying) {
+      lastTonearmPlaying = isPlaying;
+    }
+    setTonearmState(isPlaying ? 'playing' : 'parked');
+    const spinEl = byId('v7CenterMgSpin');
+    if (spinEl) {
+      spinEl.classList.toggle('is-spinning', isPlaying);
+      spinEl.style.animationPlayState = isPlaying ? 'running' : 'paused';
+    }
+  }
+  window.__syncTonearmNow = syncTonearmNow;
+
   function hookSilentTonearmLifecycle() {
+    syncTonearmNow();
     setInterval(() => {
       if (document.hidden) return;
-      const isPlaying = Boolean(
-        (window.S && window.S.playing) ||
-        (window.S && window.S.audio && !window.S.audio.paused) ||
-        (window.__armacoGeminiSynthPlaying === true) ||
-        (byId('v7CenterMgSpin') && byId('v7CenterMgSpin').classList.contains('is-spinning'))
-      );
-      setTonearmState(isPlaying ? 'playing' : 'parked');
-      const spinEl = byId('v7CenterMgSpin');
-      if (spinEl) {
-        spinEl.style.animationPlayState = isPlaying ? 'running' : 'paused';
-      }
-    }, 180);
+      const isPlaying = isTurntableActivelyPlaying();
+      if (isPlaying === lastTonearmPlaying) return;
+      syncTonearmNow();
+    }, 300);
   }
 
   // =========================================================================
@@ -16941,13 +17006,32 @@ else boot();
     let lastTime = performance.now();
     let smoothPhase = 0;
     let lastAmbientPaint = 0;
+    let visualRafScheduled = false;
+    let lastIdleWaveKey = '';
+
+    function scheduleVisualRaf() {
+      if (visualRafScheduled || document.hidden) return;
+      visualRafScheduled = true;
+      requestAnimationFrame(renderStudioVisualFrame);
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        lastTime = performance.now();
+        scheduleVisualRaf();
+      }
+    });
 
     function renderStudioVisualFrame(now) {
+      visualRafScheduled = false;
+      if (document.hidden) {
+        lastTime = now;
+        return;
+      }
       const isPlayingAny = Boolean((window.S && window.S.playing) || window.__armacoGeminiSynthPlaying);
-      const minStep = compactVisuals() ? 55 : (isPlayingAny ? 20 : 38);
-      if (document.hidden || (now - lastTime < minStep)) {
-        if (document.hidden) lastTime = now;
-        requestAnimationFrame(renderStudioVisualFrame);
+      const minStep = compactVisuals() ? (isPlayingAny ? 55 : 180) : (isPlayingAny ? 22 : 140);
+      if (now - lastTime < minStep) {
+        scheduleVisualRaf();
         return;
       }
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
@@ -16956,8 +17040,8 @@ else boot();
       smoothPhase += dt * (2.2 + audioEnergy * 1.8);
       const lerpAlpha = 1 - Math.exp(-dt * 12);
 
-      // 1. Ambient Theme Canvas (All 5 Liquid 3D Themes — smooth 30fps cap keeps GPU cool & UI ultra-responsive)
-      if (!compactVisuals() && (now - lastAmbientPaint >= (isPlayingAny ? 30 : 40))) {
+      // 1. Ambient Theme Canvas (smooth 30fps cap while playing, ~6fps gentle idle)
+      if (!compactVisuals() && (now - lastAmbientPaint >= (isPlayingAny ? 33 : 160))) {
         const ambDt = lastAmbientPaint ? Math.min(0.06, (now - lastAmbientPaint) / 1000) : dt;
         lastAmbientPaint = now;
         renderAmbientThemeEffects(ambDt, smoothPhase, audioEnergy);
@@ -17009,102 +17093,106 @@ else boot();
       const playerSec = byId('v7ScreenPlayer');
       if (plWave && plWaveCtx && playerSec && !playerSec.classList.contains('hidden')) {
         const { w, h, dpr } = syncHiDpiCanvas(plWave, now);
-        const ctx = plWaveCtx;
-        ctx.clearRect(0, 0, w, h);
-        const midY = h * 0.5;
         const seekRatio = Math.max(0, Math.min(1, Number(byId('v7SeekSlider')?.value || 0) / 1000));
         const isPlaying = isPlayingAny;
-        const slot = w / NUM_PLAYER_BARS;
-        const barW = Math.max(1.8 * dpr, slot * 0.54);
-        const isLightTheme = document.documentElement.classList.contains('light-theme');
-        const pal = (typeof window.getArmacoThemePalette === 'function')
-          ? window.getArmacoThemePalette()
-          : { primary: '#00F2FE', secondary: '#10B981', tertiary: '#38BDF8', waveMuted: 'rgba(196,214,234,0.26)', needle: '#67E8F9', glow0: 'rgba(0,242,254,0.30)' };
+        const idleWaveKey = isPlaying ? '' : `${w}x${h}|${seekRatio.toFixed(3)}|${document.documentElement.className}`;
+        if (isPlaying || idleWaveKey !== lastIdleWaveKey) {
+          lastIdleWaveKey = idleWaveKey;
+          const ctx = plWaveCtx;
+          ctx.clearRect(0, 0, w, h);
+          const midY = h * 0.5;
+          const slot = w / NUM_PLAYER_BARS;
+          const barW = Math.max(1.8 * dpr, slot * 0.54);
+          const isLightTheme = document.documentElement.classList.contains('light-theme');
+          const pal = (typeof window.getArmacoThemePalette === 'function')
+            ? window.getArmacoThemePalette()
+            : { primary: '#00F2FE', secondary: '#10B981', tertiary: '#38BDF8', waveMuted: 'rgba(196,214,234,0.26)', needle: '#67E8F9', glow0: 'rgba(0,242,254,0.30)' };
 
-        const px = Math.max(2 * dpr, Math.min(w - 2 * dpr, seekRatio * w));
+          const px = Math.max(2 * dpr, Math.min(w - 2 * dpr, seekRatio * w));
 
-        // Theme-matched radial bloom centered around the playhead
-        const bloomR = Math.max(h * 1.15, w * 0.16);
-        const bloom = ctx.createRadialGradient(px, midY, 2 * dpr, px, midY, bloomR);
-        bloom.addColorStop(0, isPlaying ? (pal.glow0 || 'rgba(229, 29, 54, 0.34)') : (pal.glow1 || 'rgba(168, 13, 37, 0.16)'));
-        bloom.addColorStop(0.55, isPlaying ? (pal.glow1 || 'rgba(168, 13, 37, 0.18)') : 'rgba(0, 0, 0, 0)');
-        bloom.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = bloom;
-        ctx.fillRect(0, 0, w, h);
+          // Theme-matched radial bloom centered around the playhead
+          const bloomR = Math.max(h * 1.15, w * 0.16);
+          const bloom = ctx.createRadialGradient(px, midY, 2 * dpr, px, midY, bloomR);
+          bloom.addColorStop(0, isPlaying ? (pal.glow0 || 'rgba(229, 29, 54, 0.34)') : (pal.glow1 || 'rgba(168, 13, 37, 0.16)'));
+          bloom.addColorStop(0.55, isPlaying ? (pal.glow1 || 'rgba(168, 13, 37, 0.18)') : 'rgba(0, 0, 0, 0)');
+          bloom.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = bloom;
+          ctx.fillRect(0, 0, w, h);
 
-        // Subtle horizontal hairline axis through waveform center
-        ctx.strokeStyle = isLightTheme ? 'rgba(15, 23, 42, 0.10)' : 'rgba(203, 213, 225, 0.12)';
-        ctx.lineWidth = 1 * dpr;
-        ctx.beginPath();
-        ctx.moveTo(0, midY);
-        ctx.lineTo(w, midY);
-        ctx.stroke();
-
-        const activeGrad = ctx.createLinearGradient(0, 0, w, 0);
-        if (pal.wave3) {
-          activeGrad.addColorStop(0, pal.wave0 || pal.primary);
-          activeGrad.addColorStop(0.34, pal.wave1 || pal.secondary);
-          activeGrad.addColorStop(0.68, pal.wave2 || pal.aurora || pal.tertiary);
-          activeGrad.addColorStop(1, pal.wave3);
-        } else {
-          activeGrad.addColorStop(0, pal.wave0 || pal.primary);
-          activeGrad.addColorStop(0.55, pal.wave1 || pal.secondary);
-          activeGrad.addColorStop(1, pal.wave2 || pal.tertiary);
-        }
-        const mutedGlassColor = isLightTheme ? 'rgba(157, 23, 77, 0.24)' : (pal.waveMuted || 'rgba(200, 208, 220, 0.22)');
-
-        for (let i = 0; i < NUM_PLAYER_BARS; i++) {
-          const ni = i / (NUM_PLAYER_BARS - 1);
-          const distToHead = Math.abs(ni - seekRatio);
-          const nearHead = Math.max(0, 1 - distToHead * 7.2);
-          const headBoost = nearHead * (isPlaying ? (0.28 + audioEnergy * 0.34) : 0.14);
-          const env = 0.45 + 0.55 * Math.sin(ni * Math.PI);
-          const songProfile = (0.14 + 0.48 * Math.abs(Math.sin(i * 0.41 + 0.9) * Math.cos(i * 0.17))) * env;
-          const liveMod = isPlaying ? ((0.12 + audioEnergy * 0.22) * Math.abs(Math.sin(smoothPhase * 2.3 + i * 0.38))) : 0;
-          const target = Math.min(0.95, songProfile + liveMod + headBoost);
-          smoothPlayerBars[i] += (target - smoothPlayerBars[i]) * lerpAlpha;
-
-          const halfH = Math.max(2.0 * dpr, smoothPlayerBars[i] * (h * 0.44));
-          const x = i * slot + (slot - barW) * 0.5;
-          if (ni <= seekRatio || nearHead > 0.35) {
-            ctx.fillStyle = activeGrad;
-            ctx.globalAlpha = ni <= seekRatio ? (0.72 + nearHead * 0.28) : (0.36 + nearHead * 0.58);
-          } else {
-            ctx.fillStyle = mutedGlassColor;
-            ctx.globalAlpha = 0.92;
-          }
+          // Subtle horizontal hairline axis through waveform center
+          ctx.strokeStyle = isLightTheme ? 'rgba(15, 23, 42, 0.10)' : 'rgba(203, 213, 225, 0.12)';
+          ctx.lineWidth = 1 * dpr;
           ctx.beginPath();
-          ctx.roundRect(x, midY - halfH, barW, halfH * 2, barW * 0.5);
+          ctx.moveTo(0, midY);
+          ctx.lineTo(w, midY);
+          ctx.stroke();
+
+          const activeGrad = ctx.createLinearGradient(0, 0, w, 0);
+          if (pal.wave3) {
+            activeGrad.addColorStop(0, pal.wave0 || pal.primary);
+            activeGrad.addColorStop(0.34, pal.wave1 || pal.secondary);
+            activeGrad.addColorStop(0.68, pal.wave2 || pal.aurora || pal.tertiary);
+            activeGrad.addColorStop(1, pal.wave3);
+          } else {
+            activeGrad.addColorStop(0, pal.wave0 || pal.primary);
+            activeGrad.addColorStop(0.55, pal.wave1 || pal.secondary);
+            activeGrad.addColorStop(1, pal.wave2 || pal.tertiary);
+          }
+          const mutedGlassColor = isLightTheme ? 'rgba(157, 23, 77, 0.24)' : (pal.waveMuted || 'rgba(200, 208, 220, 0.22)');
+
+          for (let i = 0; i < NUM_PLAYER_BARS; i++) {
+            const ni = i / (NUM_PLAYER_BARS - 1);
+            const distToHead = Math.abs(ni - seekRatio);
+            const nearHead = Math.max(0, 1 - distToHead * 7.2);
+            const headBoost = nearHead * (isPlaying ? (0.28 + audioEnergy * 0.34) : 0.14);
+            const env = 0.45 + 0.55 * Math.sin(ni * Math.PI);
+            const songProfile = (0.14 + 0.48 * Math.abs(Math.sin(i * 0.41 + 0.9) * Math.cos(i * 0.17))) * env;
+            const liveMod = isPlaying ? ((0.12 + audioEnergy * 0.22) * Math.abs(Math.sin(smoothPhase * 2.3 + i * 0.38))) : 0;
+            const target = Math.min(0.95, songProfile + liveMod + headBoost);
+            smoothPlayerBars[i] = isPlaying ? (smoothPlayerBars[i] + (target - smoothPlayerBars[i]) * lerpAlpha) : target;
+
+            const halfH = Math.max(2.0 * dpr, smoothPlayerBars[i] * (h * 0.44));
+            const x = i * slot + (slot - barW) * 0.5;
+            if (ni <= seekRatio || nearHead > 0.35) {
+              ctx.fillStyle = activeGrad;
+              ctx.globalAlpha = ni <= seekRatio ? (0.72 + nearHead * 0.28) : (0.36 + nearHead * 0.58);
+            } else {
+              ctx.fillStyle = mutedGlassColor;
+              ctx.globalAlpha = 0.92;
+            }
+            ctx.beginPath();
+            ctx.roundRect(x, midY - halfH, barW, halfH * 2, barW * 0.5);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+
+          // Fast dual-pass Luminous Vertical Playhead Needle & Specular White Core (zero expensive shadowBlur)
+          ctx.strokeStyle = pal.primary;
+          ctx.globalAlpha = isPlaying ? 0.34 : 0.18;
+          ctx.lineWidth = 5 * dpr;
+          ctx.beginPath();
+          ctx.moveTo(px, 4 * dpr);
+          ctx.lineTo(px, h - 4 * dpr);
+          ctx.stroke();
+
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = pal.needle;
+          ctx.lineWidth = 1.8 * dpr;
+          ctx.beginPath();
+          ctx.moveTo(px, 4 * dpr);
+          ctx.lineTo(px, h - 4 * dpr);
+          ctx.stroke();
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(px, midY, (isPlaying ? 3.5 + audioEnergy * 1.2 : 2.8) * dpr, 0, Math.PI * 2);
           ctx.fill();
         }
-        ctx.globalAlpha = 1;
-
-        // Fast dual-pass Luminous Vertical Playhead Needle & Specular White Core (zero expensive shadowBlur)
-        ctx.strokeStyle = pal.primary;
-        ctx.globalAlpha = isPlaying ? 0.34 : 0.18;
-        ctx.lineWidth = 5 * dpr;
-        ctx.beginPath();
-        ctx.moveTo(px, 4 * dpr);
-        ctx.lineTo(px, h - 4 * dpr);
-        ctx.stroke();
-
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = pal.needle;
-        ctx.lineWidth = 1.8 * dpr;
-        ctx.beginPath();
-        ctx.moveTo(px, 4 * dpr);
-        ctx.lineTo(px, h - 4 * dpr);
-        ctx.stroke();
-
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.arc(px, midY, (isPlaying ? 3.5 + audioEnergy * 1.2 : 2.8) * dpr, 0, Math.PI * 2);
-        ctx.fill();
       }
 
-      requestAnimationFrame(renderStudioVisualFrame);
+      scheduleVisualRaf();
     }
-    requestAnimationFrame(renderStudioVisualFrame);
+    scheduleVisualRaf();
   }
 
   if (document.readyState === 'loading') {

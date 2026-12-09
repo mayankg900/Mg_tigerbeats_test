@@ -48,6 +48,16 @@ object SealYtDlpEngine {
     @Volatile private var lastInitError: String? = null
     @Volatile private var lastFfmpegError: String? = null
     @Volatile private var activeFfmpegProcess: Process? = null
+    @Volatile private var cachedFfmpegBinName: String = ""
+    @Volatile private var cachedFfmpegLibsOk: Boolean = false
+    @Volatile private var cachedCppOk: Boolean = false
+
+    private fun refreshCachedBinaryFlags(context: Context) {
+        val appCtx = context.applicationContext
+        cachedFfmpegBinName = findBundledFfmpegBinary(appCtx)?.name.orEmpty()
+        cachedFfmpegLibsOk = hasExtractedFfmpegLibs(appCtx)
+        cachedCppOk = hasCppSharedLib(appCtx)
+    }
 
     data class SealDownloadResult(
         val file: File,
@@ -411,6 +421,7 @@ object SealYtDlpEngine {
         repairFfmpegIfNeeded(appCtx)
         verifyFfmpegExecutable(appCtx, force = true)
         updateYtDlp(appCtx, preferNightly = false)
+        refreshCachedBinaryFlags(appCtx)
         return statusJson(appCtx)
     }
 
@@ -459,9 +470,13 @@ object SealYtDlpEngine {
             if (!hasExtractedFfmpegLibs(appCtx) || !hasCppSharedLib(appCtx)) {
                 repairFfmpegIfNeeded(appCtx)
             }
-            val binOk = findBundledFfmpegBinary(appCtx) != null
+            val binFile = findBundledFfmpegBinary(appCtx)
+            val binOk = binFile != null
             val libsOk = hasExtractedFfmpegLibs(appCtx)
             val cppOk = hasCppSharedLib(appCtx)
+            cachedFfmpegBinName = binFile?.name.orEmpty()
+            cachedFfmpegLibsOk = libsOk
+            cachedCppOk = cppOk
             isFfmpegReady = binOk && libsOk && cppOk
             if (isFfmpegReady) {
                 verifyFfmpegExecutable(appCtx)
@@ -1448,17 +1463,17 @@ object SealYtDlpEngine {
     fun getLastFfmpegError(): String = lastFfmpegError.orEmpty()
 
     fun statusJson(context: Context): String {
-        val ffmpegBin = findBundledFfmpegBinary(context)
-        val libsOk = hasExtractedFfmpegLibs(context)
-        val cppOk = hasCppSharedLib(context)
+        val binName = cachedFfmpegBinName
+        val libsOk = cachedFfmpegLibsOk
+        val cppOk = cachedCppOk
         return JSONObject()
             .put("ytDlpReady", isYtDlpReady)
             .put("ytDlpVersion", ytDlpVersion)
-            .put("ffmpegReady", (isFfmpegReady || (ffmpegBin != null && libsOk && cppOk)))
+            .put("ffmpegReady", (isFfmpegReady || (binName.isNotEmpty() && libsOk && cppOk)))
             .put("ffmpegVerified", isFfmpegVerified)
             .put("ffmpegVersion", ffmpegVersion)
             .put("cppSharedReady", cppOk)
-            .put("ffmpegPath", ffmpegBin?.name.orEmpty())
+            .put("ffmpegPath", binName)
             .put("updateNote", lastUpdateNote)
             .put("lastInitError", lastInitError.orEmpty())
             .put("lastFfmpegError", lastFfmpegError.orEmpty())

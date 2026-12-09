@@ -9,7 +9,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.widget.RemoteViews
+import java.util.concurrent.Executors
 
 /**
  * ARMaco Liquid 3D Home-Screen Music Widget with live rounded artwork, dynamic Liquid theme sync
@@ -41,18 +43,22 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val prefs = context.getSharedPreferences(PREFS_WIDGET, Context.MODE_PRIVATE)
-        val title = prefs.getString("title", "TigerBeats Studio") ?: "TigerBeats Studio"
-        val artist = prefs.getString("artist", "ARMaco MG Edition") ?: "ARMaco MG Edition"
-        val status = prefs.getString("status", "Ready") ?: "Ready"
-        val isPlaying = prefs.getBoolean("is_playing", false)
-        val spec = LiquidThemePalette.forContext(context)
-
-        for (widgetId in appWidgetIds) {
-            appWidgetManager.updateAppWidget(
-                widgetId,
-                buildRemoteViews(context, title, artist, status, isPlaying, cachedArtwork, spec)
-            )
+        if (appWidgetIds.isEmpty()) return
+        val appCtx = context.applicationContext
+        val idsCopy = appWidgetIds.copyOf()
+        widgetExecutor.execute {
+            try {
+                val prefs = appCtx.getSharedPreferences(PREFS_WIDGET, Context.MODE_PRIVATE)
+                val title = prefs.getString("title", "TigerBeats Studio") ?: "TigerBeats Studio"
+                val artist = prefs.getString("artist", "ARMaco MG Edition") ?: "ARMaco MG Edition"
+                val status = prefs.getString("status", "Ready") ?: "Ready"
+                val isPlaying = prefs.getBoolean("is_playing", false)
+                val spec = LiquidThemePalette.forContext(appCtx)
+                val views = buildRemoteViews(appCtx, title, artist, status, isPlaying, cachedArtwork, spec)
+                for (widgetId in idsCopy) {
+                    appWidgetManager.updateAppWidget(widgetId, views)
+                }
+            } catch (_: Exception) {}
         }
     }
 
@@ -63,23 +69,32 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
         @Volatile
         private var cachedArtwork: Bitmap? = null
 
+        private val widgetExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread({
+                try { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) } catch (_: Throwable) {}
+                r.run()
+            }, "tb-widget-worker").apply { isDaemon = true }
+        }
+
         fun refreshAllWidgets(context: Context) {
-            try {
-                val prefs = context.getSharedPreferences(PREFS_WIDGET, Context.MODE_PRIVATE)
-                val title = prefs.getString("title", "TigerBeats Studio") ?: "TigerBeats Studio"
-                val artist = prefs.getString("artist", "ARMaco MG Edition") ?: "ARMaco MG Edition"
-                val status = prefs.getString("status", "Ready") ?: "Ready"
-                val isPlaying = prefs.getBoolean("is_playing", false)
-                val spec = LiquidThemePalette.forContext(context)
-                val mgr = AppWidgetManager.getInstance(context)
-                val ids = mgr.getAppWidgetIds(ComponentName(context, TigerBeatsStudioWidgetProvider::class.java))
-                for (id in ids) {
-                    mgr.updateAppWidget(
-                        id,
-                        buildRemoteViews(context, title, artist, status, isPlaying, cachedArtwork, spec)
-                    )
-                }
-            } catch (_: Exception) {}
+            val appCtx = context.applicationContext
+            widgetExecutor.execute {
+                try {
+                    val mgr = AppWidgetManager.getInstance(appCtx)
+                    val ids = mgr.getAppWidgetIds(ComponentName(appCtx, TigerBeatsStudioWidgetProvider::class.java))
+                    if (ids.isEmpty()) return@execute
+                    val prefs = appCtx.getSharedPreferences(PREFS_WIDGET, Context.MODE_PRIVATE)
+                    val title = prefs.getString("title", "TigerBeats Studio") ?: "TigerBeats Studio"
+                    val artist = prefs.getString("artist", "ARMaco MG Edition") ?: "ARMaco MG Edition"
+                    val status = prefs.getString("status", "Ready") ?: "Ready"
+                    val isPlaying = prefs.getBoolean("is_playing", false)
+                    val spec = LiquidThemePalette.forContext(appCtx)
+                    val views = buildRemoteViews(appCtx, title, artist, status, isPlaying, cachedArtwork, spec)
+                    for (id in ids) {
+                        mgr.updateAppWidget(id, views)
+                    }
+                } catch (_: Exception) {}
+            }
         }
 
         fun updateAllWidgets(
@@ -91,27 +106,32 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
             artwork: Bitmap? = null
         ) {
             try {
+                val appCtx = context.applicationContext
                 val safeTitle = title?.takeIf { it.isNotBlank() } ?: "TigerBeats Studio"
                 val safeArtist = artist?.takeIf { it.isNotBlank() } ?: "ARMaco MG Edition"
                 val safeStatus = status?.takeIf { it.isNotBlank() } ?: "Ready"
                 if (artwork != null || (!isPlaying && safeStatus.equals("Stopped", ignoreCase = true))) {
                     cachedArtwork = artwork
                 }
-                context.getSharedPreferences(PREFS_WIDGET, Context.MODE_PRIVATE).edit()
+                val artSnapshot = cachedArtwork
+                appCtx.getSharedPreferences(PREFS_WIDGET, Context.MODE_PRIVATE).edit()
                     .putString("title", safeTitle)
                     .putString("artist", safeArtist)
                     .putString("status", safeStatus)
                     .putBoolean("is_playing", isPlaying)
                     .apply()
 
-                val spec = LiquidThemePalette.forContext(context)
-                val mgr = AppWidgetManager.getInstance(context)
-                val ids = mgr.getAppWidgetIds(ComponentName(context, TigerBeatsStudioWidgetProvider::class.java))
-                for (id in ids) {
-                    mgr.updateAppWidget(
-                        id,
-                        buildRemoteViews(context, safeTitle, safeArtist, safeStatus, isPlaying, cachedArtwork, spec)
-                    )
+                widgetExecutor.execute {
+                    try {
+                        val mgr = AppWidgetManager.getInstance(appCtx)
+                        val ids = mgr.getAppWidgetIds(ComponentName(appCtx, TigerBeatsStudioWidgetProvider::class.java))
+                        if (ids.isEmpty()) return@execute
+                        val spec = LiquidThemePalette.forContext(appCtx)
+                        val views = buildRemoteViews(appCtx, safeTitle, safeArtist, safeStatus, isPlaying, artSnapshot, spec)
+                        for (id in ids) {
+                            mgr.updateAppWidget(id, views)
+                        }
+                    } catch (_: Exception) {}
                 }
             } catch (_: Exception) {}
         }

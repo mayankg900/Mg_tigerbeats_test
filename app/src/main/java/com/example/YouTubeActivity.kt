@@ -100,7 +100,12 @@ class YouTubeActivity : AppCompatActivity() {
     private var desktopMode = false
     private var lastReVancedVideoId: String? = null
     private val blockedAdsCount = AtomicInteger(0)
-    private val bgExecutor = Executors.newCachedThreadPool()
+    private val bgExecutor = Executors.newFixedThreadPool(2) { r ->
+        Thread({
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) } catch (_: Throwable) {}
+            r.run()
+        }, "tb-yt-bg").apply { isDaemon = true }
+    }
     private var rendererCrashCount: Int = 0
     private var lastRendererCrashMs: Long = 0L
 
@@ -129,8 +134,10 @@ class YouTubeActivity : AppCompatActivity() {
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         super.onCreate(savedInstanceState)
         YouTubeGatewayClient.bindContext(this)
-        UBlockLiteEngine.ensureLoaded(this)
         adBlockEnabled = UBlockLiteEngine.getConfig(this).enabled
+        bgExecutor.submit {
+            try { UBlockLiteEngine.ensureLoaded(applicationContext) } catch (_: Throwable) {}
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             @Suppress("DEPRECATION")
