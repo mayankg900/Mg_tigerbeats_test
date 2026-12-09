@@ -1,5 +1,6 @@
 package com.example
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -52,6 +53,7 @@ object DownloadFolderStore {
         return true
     }
 
+    @SuppressLint("Recycle")
     fun createDocumentOutput(context: Context, displayName: String, mime: String): Pair<Uri, OutputStream>? {
         val treeUri = getTreeUri(context) ?: return null
         return try {

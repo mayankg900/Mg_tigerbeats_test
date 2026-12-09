@@ -23,6 +23,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.MediaScannerConnection
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
@@ -65,6 +66,7 @@ import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -80,6 +82,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
@@ -100,6 +103,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingMic: PermissionRequest? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     @Volatile private var selectedConversionUri: String? = null
+    @Volatile private var lastConversionStartError: String = ""
     private var playbackPageReady = false
     private val bgExecutor = Executors.newCachedThreadPool()
 
@@ -114,7 +118,8 @@ class MainActivity : AppCompatActivity() {
         val payload = pendingDriveBackupPayload
         pendingGoogleAction = PendingGoogleAction.NONE
         pendingDriveBackupPayload = null
-        val parsed = GoogleDriveBackupManager.parseAuthorizationResult(this, result.data)
+        val needsDrive = action == PendingGoogleAction.DRIVE_BACKUP || action == PendingGoogleAction.DRIVE_RESTORE
+        val parsed = GoogleDriveBackupManager.parseAuthorizationResult(this, result.data, includeDriveScope = needsDrive)
         parsed.onSuccess { accessToken ->
             executeAuthorizedGoogleAction(accessToken, action, payload)
         }.onFailure { err ->
@@ -174,6 +179,7 @@ class MainActivity : AppCompatActivity() {
 
         assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/res/", WebViewAssetLoader.ResourcesPathHandler(this))
             .build()
 
         bgExecutor.submit {
@@ -239,6 +245,14 @@ class MainActivity : AppCompatActivity() {
         bgExecutor.submit {
             try {
                 SealYtDlpEngine.ensureInitialized(applicationContext)
+                SealYtDlpEngine.autoUpdateYtDlpIfStale(applicationContext)
+                val status = SealYtDlpEngine.statusJson(applicationContext)
+                webView?.post {
+                    webView?.evaluateJavascript(
+                        "if(window.onSealEngineStatusUpdated){window.onSealEngineStatusUpdated($status);}",
+                        null
+                    )
+                }
                 if (!PoTokenManager.getCached(applicationContext).hasVisitorData) {
                     PoTokenManager.fetchFreshVisitorData(YouTubeGatewayClient.defaultClient)?.let { vis ->
                         PoTokenManager.save(applicationContext, null, vis, "startup_visitor")
@@ -299,6 +313,7 @@ class MainActivity : AppCompatActivity() {
                 if (request.isForMainFrame && !trustedPage(urlStr)) {
                     return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
                 }
+                handleFastDeviceAudioRequest(request)?.let { return it }
                 CorsRangeWebViewInterceptor.handleProxyRequest(request)?.let { return it }
                 val assetResp = assetLoader.shouldInterceptRequest(request.url)
                 if (assetResp != null) {
@@ -427,59 +442,80 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildLaunchSplashOverlay(spec: LiquidThemePalette.Spec): LinearLayout {
         val isObsidianFury = spec.id == "obsidian-fury-armaco"
+        val isRoyalGold = spec.id == "gold"
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                if (isObsidianFury) {
-                    intArrayOf(Color.parseColor("#08090C"), Color.parseColor("#101115"), Color.parseColor("#08090C"))
-                } else {
-                    intArrayOf(spec.surfaceStartColor, spec.windowBgColor, spec.surfaceEndColor)
+                when {
+                    isObsidianFury -> intArrayOf(Color.parseColor("#08090C"), Color.parseColor("#101115"), Color.parseColor("#08090C"))
+                    isRoyalGold -> intArrayOf(Color.parseColor("#0B0804"), Color.parseColor("#181107"), Color.parseColor("#070502"))
+                    else -> intArrayOf(spec.surfaceStartColor, spec.windowBgColor, spec.surfaceEndColor)
                 }
             )
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
-            if (isObsidianFury) {
-                val roseView = ImageView(this@MainActivity).apply {
-                    setImageResource(R.drawable.img_crimson_rose_1796645921683)
-                    contentDescription = "Obsidian Fury Crimson Rose emblem"
+            if (isRoyalGold) {
+                val heritageFrame = FrameLayout(this@MainActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(196), dp(196)).apply {
+                        bottomMargin = dp(10)
+                    }
+                }
+                val heritageArt = ImageView(this@MainActivity).apply {
+                    setImageResource(R.drawable.img_royal_gold_heritage_1796756535640)
+                    contentDescription = getString(R.string.app_name)
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    alpha = 0.90f
-                    layoutParams = LinearLayout.LayoutParams(dp(116), dp(116)).apply {
+                    alpha = 0.94f
+                    layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                }
+                val centerLogo = ImageView(this@MainActivity).apply {
+                    setImageResource(R.drawable.ic_tigerbeats_mg_logo)
+                    contentDescription = getString(R.string.app_name)
+                    layoutParams = FrameLayout.LayoutParams(dp(58), dp(58), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                         bottomMargin = dp(8)
                     }
                 }
-                addView(roseView)
-            }
-            val logo = ImageView(this@MainActivity).apply {
-                setImageResource(R.drawable.ic_tigerbeats_mg_logo)
-                contentDescription = getString(R.string.app_name)
-                layoutParams = LinearLayout.LayoutParams(dp(if (isObsidianFury) 64 else 84), dp(if (isObsidianFury) 64 else 84))
+                heritageFrame.addView(heritageArt)
+                heritageFrame.addView(centerLogo)
+                addView(heritageFrame)
+            } else {
+                if (isObsidianFury) {
+                    val roseView = ImageView(this@MainActivity).apply {
+                        setImageResource(R.drawable.img_crimson_rose_1796645921683)
+                        contentDescription = getString(R.string.app_name)
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        alpha = 0.90f
+                        layoutParams = LinearLayout.LayoutParams(dp(116), dp(116)).apply {
+                            bottomMargin = dp(8)
+                        }
+                    }
+                    addView(roseView)
+                }
+                val logo = ImageView(this@MainActivity).apply {
+                    setImageResource(R.drawable.ic_tigerbeats_mg_logo)
+                    contentDescription = getString(R.string.app_name)
+                    layoutParams = LinearLayout.LayoutParams(dp(if (isObsidianFury) 64 else 84), dp(if (isObsidianFury) 64 else 84))
+                }
+                addView(logo)
             }
             val title = TextView(this@MainActivity).apply {
                 text = getString(R.string.app_name)
                 setTextColor(spec.titleColor)
                 textSize = 19f
                 gravity = Gravity.CENTER
-                setPadding(0, dp(12), 0, dp(4))
-            }
-            val subtitle = TextView(this@MainActivity).apply {
-                text = if (isObsidianFury) "ARMACO MG EDITION · OBSIDIAN FURY" else "ARMaco MG Edition · Fast Launch"
-                setTextColor(spec.accentColor)
-                textSize = 11.5f
-                gravity = Gravity.CENTER
-                setPadding(0, 0, 0, dp(14))
+                setPadding(0, dp(10), 0, dp(12))
             }
             val spinner = ProgressBar(this@MainActivity).apply {
                 isIndeterminate = true
                 layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
             }
-            addView(logo)
             addView(title)
-            addView(subtitle)
             addView(spinner)
         }
     }
@@ -606,8 +642,11 @@ class MainActivity : AppCompatActivity() {
             enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         } catch (_: Exception) {}
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.Q..Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
             window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             window.isNavigationBarContrastEnforced = false
         }
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -664,9 +703,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 if (writeGranted) {
                     Toast.makeText(this, "Storage permission granted. Retry export.", Toast.LENGTH_SHORT).show()
-                } else if (permissions.isNotEmpty() && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
-                    !shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                ) {
+                } else if (permissions.isNotEmpty() && !shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
                     showStoragePermissionSettingsDialog()
                 }
             }
@@ -718,7 +755,9 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences(THEME_PREFS, MODE_PRIVATE)
         val askedBefore = prefs.getBoolean(askedPrefKey, false)
         val permanentlyDenied = askedBefore && missing.any { perm ->
-            perm != Manifest.permission.POST_NOTIFICATIONS && !shouldShowRequestPermissionRationale(perm)
+            val isNotifPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                perm == Manifest.permission.POST_NOTIFICATIONS
+            !isNotifPerm && !shouldShowRequestPermissionRationale(perm)
         }
         if (permanentlyDenied) {
             showStoragePermissionSettingsDialog()
@@ -762,10 +801,19 @@ class MainActivity : AppCompatActivity() {
                 "if(window.__setBackgroundMiniPlayerActive){window.__setBackgroundMiniPlayerActive(true);}",
                 null
             )
-            val params = PictureInPictureParams.Builder()
+            val paramsBuilder = PictureInPictureParams.Builder()
                 .setAspectRatio(Rational(16, 10))
-                .build()
-            enterPictureInPictureMode(params)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                paramsBuilder.setAutoEnterEnabled(true)
+                paramsBuilder.setSeamlessResizeEnabled(true)
+                rootContainer?.let { root ->
+                    val rect = android.graphics.Rect()
+                    if (root.getGlobalVisibleRect(rect) && !rect.isEmpty) {
+                        paramsBuilder.setSourceRectHint(rect)
+                    }
+                }
+            }
+            enterPictureInPictureMode(paramsBuilder.build())
         } catch (_: Exception) {
             false
         }
@@ -823,14 +871,24 @@ class MainActivity : AppCompatActivity() {
                 filePathCallback = null
             }
             REQUEST_PICK_CONVERSION_MEDIA -> {
-                if (!playbackPageReady) return
                 val uri = if (resultCode == RESULT_OK) data?.data else null
-                selectedConversionUri = uri?.toString()?.takeIf { contentUri(it) }
-                val label = if (selectedConversionUri != null && uri != null) displayName(uri) else ""
-                webView?.evaluateJavascript(
-                    "window.onNativeMediaPicked?.(${JSONObject.quote(selectedConversionUri.orEmpty())},${JSONObject.quote(label)},'media')",
-                    null
-                )
+                if (uri != null && contentUri(uri.toString())) {
+                    try {
+                        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    } catch (_: Exception) {}
+                    selectedConversionUri = uri.toString()
+                } else {
+                    selectedConversionUri = null
+                }
+                val chosenUri = selectedConversionUri.orEmpty()
+                val label = if (chosenUri.isNotEmpty() && uri != null) displayName(uri) else ""
+                val mime = if (chosenUri.isNotEmpty() && uri != null) contentResolver.getType(uri).orEmpty().ifBlank { "media" } else ""
+                webView?.post {
+                    webView?.evaluateJavascript(
+                        "window.onNativeMediaPicked?.(${JSONObject.quote(chosenUri)},${JSONObject.quote(label)},${JSONObject.quote(mime)})",
+                        null
+                    )
+                }
             }
             REQUEST_PLAYBACK_FILE -> {
                 if (resultCode != RESULT_OK || !playbackPageReady) return
@@ -967,8 +1025,10 @@ class MainActivity : AppCompatActivity() {
     private fun startUnifiedGoogleAction(action: PendingGoogleAction, payloadJson: String?) {
         pendingGoogleAction = action
         pendingDriveBackupPayload = payloadJson
+        val needsDrive = action == PendingGoogleAction.DRIVE_BACKUP || action == PendingGoogleAction.DRIVE_RESTORE
         GoogleDriveBackupManager.requestAuthorization(
             activity = this,
+            includeDriveScope = needsDrive,
             onAuthorized = { accessToken ->
                 pendingGoogleAction = PendingGoogleAction.NONE
                 pendingDriveBackupPayload = null
@@ -1131,6 +1191,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        @SuppressLint("SetJavaScriptEnabled")
         @JavascriptInterface
         fun previewVideo(id: String?) {
             if (id == null || !id.matches(Regex("[A-Za-z0-9_-]{11}"))) return
@@ -1264,6 +1325,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun getLastConversionStartError(): String = lastConversionStartError
+
+        @JavascriptInterface
         fun startNativeConversion(input: String?, mode: String?, bitrate: Int, quality: Int, outName: String?): Boolean =
             startNativeConversionWithProxy(input, mode, bitrate, quality, outName, "")
 
@@ -1276,22 +1340,51 @@ class MainActivity : AppCompatActivity() {
             outName: String?,
             proxyUrl: String?
         ): Boolean {
-            if (input.isNullOrBlank()) return false
+            lastConversionStartError = ""
+            val trimmedInput = input?.trim().orEmpty()
+            if (trimmedInput.isEmpty()) {
+                lastConversionStartError = "Enter a YouTube link or choose a local media file first."
+                return false
+            }
             if (!hasLegacyWritePermission()) {
+                lastConversionStartError = "Storage permission is required on Android 7–9. Allow permission and retry."
                 runOnUiThread { requestLegacyWritePermissionForExport() }
                 return false
             }
-            if (ConversionService.isConversionRunning() || (outName != null && outName.length > 200)) return false
+            if (ConversionService.isConversionRunning()) {
+                lastConversionStartError = "Another conversion is currently running. Wait for it to finish or tap Cancel."
+                return false
+            }
+            if (outName != null && outName.length > 200) {
+                lastConversionStartError = "Output filename is too long (max 200 characters)."
+                return false
+            }
             val svc = Intent(this@MainActivity, ConversionService::class.java)
                 .setAction(ConversionService.ACTION_START)
-            var resolvedMode = mode ?: "yt-mp3"
-            if (resolvedMode == "audio-mp3" || resolvedMode == "video-mp4") {
-                if (input != selectedConversionUri) return false
-                svc.putExtra("source", input)
-                resolvedMode = if (resolvedMode.endsWith("mp3")) "mp3" else "mp4"
+            var resolvedMode = mode?.trim()?.lowercase(Locale.ROOT) ?: "yt-mp3"
+            val localModes = setOf("audio-mp3", "audio-m4a", "audio-wav", "audio-flac", "video-mp4")
+            val remoteModes = setOf("yt-mp3", "yt-m4a", "yt-wav", "yt-flac", "yt-mp4")
+            if (resolvedMode in localModes) {
+                val validLocal = trimmedInput == selectedConversionUri ||
+                    (contentUri(trimmedInput) && ArmacoPlaybackService.isLocalAudioUri(Uri.parse(trimmedInput)))
+                if (!validLocal) {
+                    lastConversionStartError = "Please pick a local audio or video file using the Choose Local Media button."
+                    return false
+                }
+                svc.putExtra("source", trimmedInput)
+                svc.data = Uri.parse(trimmedInput)
+                svc.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                resolvedMode = resolvedMode.substringAfter("-")
             } else {
-                val link = MediaLink.canonicalOrDirectMedia(input) ?: return false
-                if (resolvedMode != "yt-mp3" && resolvedMode != "yt-mp4") return false
+                val link = MediaLink.canonicalOrDirectMedia(trimmedInput)
+                if (link == null) {
+                    lastConversionStartError = "Unsupported URL. Paste a valid YouTube link or direct HTTPS media URL."
+                    return false
+                }
+                if (resolvedMode !in remoteModes) {
+                    lastConversionStartError = "Choose MP3, M4A, WAV, FLAC, or MP4 conversion mode."
+                    return false
+                }
                 svc.putExtra("input", link)
             }
             svc.putExtra("mode", resolvedMode)
@@ -1299,13 +1392,25 @@ class MainActivity : AppCompatActivity() {
             svc.putExtra("quality", quality)
             svc.putExtra("outName", outName.orEmpty())
             svc.putExtra("proxyUrl", proxyUrl.orEmpty())
-            ContextCompat.startForegroundService(this@MainActivity, svc)
-            return true
+            return try {
+                ContextCompat.startForegroundService(this@MainActivity, svc)
+                true
+            } catch (e: Exception) {
+                try {
+                    startService(svc)
+                    true
+                } catch (fallbackErr: Exception) {
+                    lastConversionStartError = "Android blocked background converter launch (${fallbackErr.javaClass.simpleName}). Retry while app is active."
+                    false
+                }
+            }
         }
 
         @JavascriptInterface
         fun cancelNativeConversion() {
-            startService(Intent(this@MainActivity, ConversionService::class.java).setAction(ConversionService.ACTION_CANCEL))
+            try {
+                startService(Intent(this@MainActivity, ConversionService::class.java).setAction(ConversionService.ACTION_CANCEL))
+            } catch (_: Exception) {}
         }
 
         @JavascriptInterface
@@ -1334,7 +1439,13 @@ class MainActivity : AppCompatActivity() {
         fun pickNativeMedia(mediaKind: String?) {
             val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
-                type = if ("video".equals(mediaKind, ignoreCase = true)) "video/*" else "audio/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                if ("video".equals(mediaKind, ignoreCase = true)) {
+                    type = "video/*"
+                } else {
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "video/*"))
+                }
             }
             runOnUiThread {
                 try {
@@ -1367,53 +1478,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun listDeviceSongsJson(): String {
-            val arr = JSONArray()
-            try {
-                val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-                val proj = arrayOf(
-                    MediaStore.Audio.Media._ID,
-                    MediaStore.Audio.Media.TITLE,
-                    MediaStore.Audio.Media.ARTIST,
-                    MediaStore.Audio.Media.ALBUM,
-                    MediaStore.Audio.Media.DURATION,
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.Audio.Media.RELATIVE_PATH
-                    else @Suppress("DEPRECATION") MediaStore.Audio.Media.DATA,
-                    MediaStore.Audio.Media.MIME_TYPE
-                )
-                val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} >= 5000"
-                contentResolver.query(
-                    uri,
-                    proj,
-                    selection,
-                    null,
-                    "${MediaStore.Audio.Media.DATE_ADDED} DESC"
-                )?.use { cursor ->
-                    var count = 0
-                    while (cursor.moveToNext() && count < 1000) {
-                        val id = cursor.getLong(0)
-                        val rawPath = cursor.getString(5).orEmpty()
-                        val folderName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            rawPath.trimEnd('/').substringAfterLast('/').ifBlank { "Music" }
-                        } else {
-                            File(rawPath).parentFile?.name?.ifBlank { "Music" } ?: "Music"
-                        }
-                        arr.put(
-                            JSONObject()
-                                .put("id", id.toString())
-                                .put("title", cursor.getString(1) ?: "Audio Track")
-                                .put("artist", cursor.getString(2) ?: "Unknown Artist")
-                                .put("album", cursor.getString(3) ?: "Local Album")
-                                .put("folder", folderName)
-                                .put("duration", cursor.getLong(4) / 1000.0)
-                                .put("mimeType", cursor.getString(6) ?: "audio/*")
-                                .put("uri", ContentUris.withAppendedId(uri, id).toString())
-                        )
-                        count++
-                    }
-                }
-            } catch (_: Exception) {}
-            return arr.toString()
+        fun listDeviceSongsJson(): String = queryAllDeviceAudioSongsJson()
+
+        @JavascriptInterface
+        fun scanAllDeviceSongsAsync(callbackId: String?) {
+            val cb = callbackId?.trim().orEmpty()
+            if (cb.isEmpty()) return
+            lifecycleScope.launch(Dispatchers.IO) {
+                try {
+                    triggerQuickMediaRescan()
+                } catch (_: Exception) {}
+                val json = queryAllDeviceAudioSongsJson()
+                val b64 = Base64.encodeToString(json.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+                val js = "if(window.__onNativeDeviceScanDone){window.__onNativeDeviceScanDone(" +
+                    "${JSONObject.quote(cb)},${JSONObject.quote(b64)});}"
+                webView?.post { webView?.evaluateJavascript(js, null) }
+            }
         }
 
         @JavascriptInterface
@@ -1785,6 +1865,7 @@ class MainActivity : AppCompatActivity() {
             return true
         }
 
+        @SuppressLint("SwitchIntDef")
         @JavascriptInterface
         fun getConnectedHeadphoneType(): String {
             try {
@@ -1797,6 +1878,7 @@ class MainActivity : AppCompatActivity() {
                             AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
                             AudioDeviceInfo.TYPE_WIRED_HEADSET,
                             AudioDeviceInfo.TYPE_USB_HEADSET -> return "wired"
+                            else -> Unit
                         }
                     }
                 }
@@ -1885,6 +1967,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun setManualPoTokens(gvsPoToken: String?, playerPoToken: String?, visitorData: String?): Boolean {
+            PoTokenManager.save(
+                context = this@MainActivity,
+                poToken = gvsPoToken,
+                visitorData = visitorData,
+                source = "manual_override",
+                isManual = true,
+                playerPoToken = playerPoToken
+            )
+            return PoTokenManager.getCached(this@MainActivity).hasPoToken
+        }
+
+        @JavascriptInterface
         fun clearPoToken(): Boolean {
             PoTokenManager.clear(this@MainActivity)
             return true
@@ -1892,6 +1987,35 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getSealEngineStatus(): String = SealYtDlpEngine.statusJson(this@MainActivity)
+
+        @JavascriptInterface
+        fun warmUpSealEngineAsync(): Boolean {
+            bgExecutor.submit {
+                SealYtDlpEngine.ensureInitialized(this@MainActivity)
+                val status = SealYtDlpEngine.statusJson(this@MainActivity)
+                webView?.post {
+                    webView?.evaluateJavascript(
+                        "if(window.onSealEngineStatusUpdated){window.onSealEngineStatusUpdated($status);}",
+                        null
+                    )
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun updateAndTestSealEngineAsync(): Boolean {
+            bgExecutor.submit {
+                val status = SealYtDlpEngine.runEngineUpdateAndSelfTest(this@MainActivity)
+                webView?.post {
+                    webView?.evaluateJavascript(
+                        "if(window.onSealEngineStatusUpdated){window.onSealEngineStatusUpdated($status);}",
+                        null
+                    )
+                }
+            }
+            return true
+        }
 
         @JavascriptInterface
         fun getReVancedSettingsJson(): String =
@@ -2049,6 +2173,269 @@ class MainActivity : AppCompatActivity() {
                 webView?.post { webView?.evaluateJavascript(js, null) }
             }
         }
+
+        @JavascriptInterface
+        fun requestGeminiSongUpgradeAsync(trackContextJson: String?, goal: String?, callbackId: String?) {
+            val cb = callbackId.orEmpty()
+            lifecycleScope.launch(Dispatchers.IO) {
+                val payload = when (
+                    val res = GeminiMusicEngine.adviseSongUpgrade(
+                        this@MainActivity,
+                        trackContextJson.orEmpty(),
+                        goal.orEmpty()
+                    )
+                ) {
+                    is GeminiMusicEngine.UpgradeResult.Success -> JSONObject()
+                        .put("ok", true)
+                        .put("model", res.modelUsed)
+                        .put("advice", res.adviceJson)
+                        .put("trial", res.trialStatus.toJson())
+                    is GeminiMusicEngine.UpgradeResult.Error -> JSONObject()
+                        .put("ok", false)
+                        .put("error", res.message)
+                        .put("trial", res.trialStatus.toJson())
+                }
+                val b64 = Base64.encodeToString(payload.toString().toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+                val js = "if(window.__onGeminiSongUpgradeDone){window.__onGeminiSongUpgradeDone(" +
+                    "${JSONObject.quote(cb)},${JSONObject.quote(b64)});}"
+                webView?.post { webView?.evaluateJavascript(js, null) }
+            }
+        }
+    }
+
+    private fun handleFastDeviceAudioRequest(request: WebResourceRequest): WebResourceResponse? {
+        val reqUri = request.url ?: return null
+        if (reqUri.host != "appassets.androidplatform.net" || reqUri.path != "/__device_audio__") return null
+        val rawTarget = reqUri.getQueryParameter("uri")?.trim().orEmpty()
+        if (rawTarget.isEmpty() || !contentUri(rawTarget)) {
+            return WebResourceResponse("text/plain", "UTF-8", 400, "Bad Request", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+        }
+        val targetUri = Uri.parse(rawTarget)
+        if (!ArmacoPlaybackService.isLocalAudioUri(targetUri)) {
+            return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+        }
+        return try {
+            val stream = contentResolver.openInputStream(targetUri)
+                ?: return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            val mime = contentResolver.getType(targetUri)?.takeIf { it.isNotBlank() } ?: "audio/mpeg"
+            val headers = mapOf(
+                "Access-Control-Allow-Origin" to "https://appassets.androidplatform.net",
+                "Cache-Control" to "no-store"
+            )
+            WebResourceResponse(mime, null, 200, "OK", headers, stream)
+        } catch (_: Exception) {
+            WebResourceResponse("text/plain", "UTF-8", 500, "Read Error", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+        }
+    }
+
+    private fun triggerQuickMediaRescan() {
+        val dirs = listOfNotNull(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "TigerBeatsStudio")
+        ).filter { it.exists() && it.isDirectory }.map { it.absolutePath }.toTypedArray()
+        if (dirs.isNotEmpty()) {
+            try {
+                MediaScannerConnection.scanFile(applicationContext, dirs, null, null)
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun isAudioFilename(name: String): Boolean {
+        val lower = name.lowercase(Locale.US)
+        return lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".aac") ||
+            lower.endsWith(".wav") || lower.endsWith(".flac") || lower.endsWith(".ogg") ||
+            lower.endsWith(".opus") || lower.endsWith(".wma") || lower.endsWith(".amr") ||
+            lower.endsWith(".3ga") || lower.endsWith(".mka") || lower.endsWith(".aiff") ||
+            lower.endsWith(".aif") || lower.endsWith(".alac")
+    }
+
+    private fun cleanAudioTitle(rawTitle: String?, displayName: String?): String {
+        val t = rawTitle?.trim().orEmpty()
+        if (t.isNotEmpty() && !t.equals("<unknown>", ignoreCase = true)) return t
+        val dn = displayName?.trim().orEmpty()
+        if (dn.isNotEmpty()) {
+            val dot = dn.lastIndexOf('.')
+            return if (dot > 0) dn.substring(0, dot) else dn
+        }
+        return "Audio Track"
+    }
+
+    private fun cleanMetaField(raw: String?, fallback: String): String {
+        val v = raw?.trim().orEmpty()
+        return if (v.isEmpty() || v.equals("<unknown>", ignoreCase = true)) fallback else v
+    }
+
+    private fun queryAllDeviceAudioSongsJson(): String {
+        val arr = JSONArray()
+        val seenUris = HashSet<String>(512)
+        val seenDedupKeys = HashSet<String>(512)
+        val maxTracks = 10000
+
+        // 1. Primary MediaStore.Audio.Media scan — captures ALL audio tracks across all folders without dropping uncategorized songs
+        try {
+            val audioUri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            val pathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MediaStore.Audio.Media.RELATIVE_PATH
+            } else {
+                @Suppress("DEPRECATION") MediaStore.Audio.Media.DATA
+            }
+            val proj = arrayOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.DISPLAY_NAME,
+                MediaStore.Audio.Media.ARTIST,
+                MediaStore.Audio.Media.ALBUM,
+                MediaStore.Audio.Media.DURATION,
+                pathCol,
+                MediaStore.Audio.Media.MIME_TYPE,
+                MediaStore.Audio.Media.SIZE
+            )
+            val selection = "${MediaStore.Audio.Media.SIZE} IS NULL OR ${MediaStore.Audio.Media.SIZE} > 4096"
+            contentResolver.query(
+                audioUri,
+                proj,
+                selection,
+                null,
+                "${MediaStore.Audio.Media.DATE_ADDED} DESC"
+            )?.use { cursor ->
+                while (cursor.moveToNext() && arr.length() < maxTracks) {
+                    val id = cursor.getLong(0)
+                    val displayName = cursor.getString(2).orEmpty()
+                    val mime = cursor.getString(7).orEmpty()
+                    val sizeBytes = cursor.getLong(8)
+                    val rawPath = cursor.getString(6).orEmpty()
+                    // Skip tiny OS UI sounds in /system/ or Notifications/Alarms under 25KB unless it's explicitly a music file
+                    val lowerPath = rawPath.lowercase(Locale.US)
+                    if (sizeBytes in 1..24576 && (lowerPath.contains("notifications") || lowerPath.contains("alarms") || lowerPath.contains("ui/"))) {
+                        continue
+                    }
+                    val contentUriStr = ContentUris.withAppendedId(audioUri, id).toString()
+                    if (!seenUris.add(contentUriStr)) continue
+                    val title = cleanAudioTitle(cursor.getString(1), displayName)
+                    val folderName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        rawPath.trimEnd('/').substringAfterLast('/').ifBlank { "Music" }
+                    } else {
+                        File(rawPath).parentFile?.name?.ifBlank { "Music" } ?: "Music"
+                    }
+                    seenDedupKeys.add("${displayName.lowercase(Locale.US)}:$sizeBytes")
+                    arr.put(
+                        JSONObject()
+                            .put("id", id.toString())
+                            .put("title", title)
+                            .put("artist", cleanMetaField(cursor.getString(3), "Unknown Artist"))
+                            .put("album", cleanMetaField(cursor.getString(4), "Local Album"))
+                            .put("folder", folderName)
+                            .put("duration", (cursor.getLong(5).coerceAtLeast(0L)) / 1000.0)
+                            .put("mimeType", mime.ifBlank { "audio/*" })
+                            .put("size", sizeBytes)
+                            .put("uri", contentUriStr)
+                    )
+                }
+            }
+        } catch (_: Exception) {}
+
+        // 2. Secondary MediaStore.Files sweep — picks up Downloads, WhatsApp, Telegram, Opus/FLAC/M4A files missed by MediaStore.Audio
+        try {
+            val filesUri = MediaStore.Files.getContentUri("external")
+            val pathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MediaStore.MediaColumns.RELATIVE_PATH
+            } else {
+                @Suppress("DEPRECATION") MediaStore.MediaColumns.DATA
+            }
+            val proj = arrayOf(
+                MediaStore.MediaColumns._ID,
+                MediaStore.MediaColumns.TITLE,
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.MIME_TYPE,
+                MediaStore.MediaColumns.SIZE,
+                pathCol
+            )
+            val selection = "${MediaStore.MediaColumns.MIME_TYPE} LIKE 'audio/%' OR " +
+                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE '%.mp3' OR " +
+                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE '%.m4a' OR " +
+                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE '%.wav' OR " +
+                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE '%.flac' OR " +
+                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE '%.ogg' OR " +
+                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE '%.opus' OR " +
+                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE '%.aac'"
+            contentResolver.query(
+                filesUri,
+                proj,
+                selection,
+                null,
+                "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+            )?.use { cursor ->
+                while (cursor.moveToNext() && arr.length() < maxTracks) {
+                    val id = cursor.getLong(0)
+                    val displayName = cursor.getString(2).orEmpty()
+                    val mime = cursor.getString(3).orEmpty()
+                    val sizeBytes = cursor.getLong(4)
+                    if (sizeBytes in 1..4096) continue
+                    if (!mime.startsWith("audio/", ignoreCase = true) && !isAudioFilename(displayName)) continue
+                    val dedupKey = "${displayName.lowercase(Locale.US)}:$sizeBytes"
+                    if (displayName.isNotEmpty() && !seenDedupKeys.add(dedupKey)) continue
+                    val contentUriStr = ContentUris.withAppendedId(filesUri, id).toString()
+                    if (!seenUris.add(contentUriStr)) continue
+                    val rawPath = cursor.getString(5).orEmpty()
+                    val folderName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        rawPath.trimEnd('/').substringAfterLast('/').ifBlank { "Downloads" }
+                    } else {
+                        File(rawPath).parentFile?.name?.ifBlank { "Downloads" } ?: "Downloads"
+                    }
+                    arr.put(
+                        JSONObject()
+                            .put("id", "file_$id")
+                            .put("title", cleanAudioTitle(cursor.getString(1), displayName))
+                            .put("artist", "Device Audio")
+                            .put("album", folderName)
+                            .put("folder", folderName)
+                            .put("duration", 0.0)
+                            .put("mimeType", mime.ifBlank { "audio/*" })
+                            .put("size", sizeBytes)
+                            .put("uri", contentUriStr)
+                    )
+                }
+            }
+        } catch (_: Exception) {}
+
+        // 3. App-local TigerBeats exports & downloads folders (instant visibility even before MediaStore indexes them)
+        val appDirs = listOfNotNull(
+            getExternalFilesDir(Environment.DIRECTORY_MUSIC),
+            getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
+            File(filesDir, "exports")
+        )
+        for (dir in appDirs) {
+            if (!dir.exists() || !dir.isDirectory) continue
+            try {
+                dir.walkTopDown().maxDepth(3).forEach { file ->
+                    if (arr.length() >= maxTracks) return@forEach
+                    if (!file.isFile || file.length() <= 4096L || !isAudioFilename(file.name)) return@forEach
+                    val dedupKey = "${file.name.lowercase(Locale.US)}:${file.length()}"
+                    if (!seenDedupKeys.add(dedupKey)) return@forEach
+                    val uriStr = try {
+                        FileProvider.getUriForFile(this, "${packageName}.fileprovider", file).toString()
+                    } catch (_: Exception) {
+                        Uri.fromFile(file).toString()
+                    }
+                    if (!seenUris.add(uriStr)) return@forEach
+                    arr.put(
+                        JSONObject()
+                            .put("id", "app_${file.name.hashCode()}_${file.length()}")
+                            .put("title", cleanAudioTitle(null, file.name))
+                            .put("artist", "TigerBeats Studio")
+                            .put("album", dir.name)
+                            .put("folder", dir.name)
+                            .put("duration", 0.0)
+                            .put("mimeType", "audio/*")
+                            .put("size", file.length())
+                            .put("uri", uriStr)
+                    )
+                }
+            } catch (_: Exception) {}
+        }
+
+        return arr.toString()
     }
 
     companion object {

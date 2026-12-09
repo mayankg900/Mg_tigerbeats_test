@@ -37,4 +37,7 @@
 -keep class com.yausername.ffmpeg.** {
     public <methods>;
 }
+-keep class com.yausername.youtubedl_common.** {
+    *;
+}
 

@@ -163,181 +163,55 @@
     btn.classList.toggle('is-active', Boolean(active));
   }
 
-  // 5. Permanent Seal Lightning Engine (with switchable options) + ReVanced + Background Mini-Player + Hyper FX
+  // 5. Silent Background Sync for On-Device yt-dlp + FFmpeg Engine Status (Controls moved to Settings)
   function mountSealAndReVancedCard() {
     const bridge = window.AndroidBridge;
-    const host = document.getElementById('v9NativeConverter');
-    if (!bridge || !host || document.getElementById('v10SealProCard')) return;
-
-    const card = document.createElement('div');
-    card.id = 'v10SealProCard';
-    card.className = 'v10-seal-card';
-
-    const title = document.createElement('div');
-    title.className = 'v10-seal-title';
-    title.textContent = '⚡ SEAL LIGHTNING (PERMANENT) · FFmpeg + PO TOKEN · DOLBY/REVANCED';
-    card.appendChild(title);
-
-    const statusLine = document.createElement('div');
-    statusLine.id = 'v10SealStatusLine';
-    statusLine.className = 'v10-seal-status';
-    card.appendChild(statusLine);
-
-    const row1 = document.createElement('div');
-    row1.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;';
-    card.appendChild(row1);
-
-    const row2 = document.createElement('div');
-    row2.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;';
-    card.appendChild(row2);
-
-    const engineOrder = ['seal_permanent', 'auto_hybrid', 'gateway_fast'];
-    const engineLabels = {
-      seal_permanent: '⚡ Engine: Seal Permanent',
-      auto_hybrid: '⚡ Engine: Auto Hybrid',
-      gateway_fast: '⚡ Engine: Fast Gateway'
-    };
-
-    const readSettings = () => {
-      try {
-        return JSON.parse((bridge.getReVancedSettingsJson && bridge.getReVancedSettingsJson()) || '{}');
-      } catch (_) {
-        return {};
-      }
-    };
+    const oldCard = document.getElementById('v10SealProCard');
+    if (oldCard && oldCard.parentNode) oldCard.parentNode.removeChild(oldCard);
+    if (!bridge) return;
 
     const refreshStatus = (force) => {
       if (!force && document.hidden) return;
-      const ytSec = document.getElementById('v7ScreenYoutube');
-      if (!force && ytSec && ytSec.classList.contains('hidden')) return;
       try {
-        const pot = JSON.parse((bridge.getPoTokenStatus && bridge.getPoTokenStatus()) || '{}');
         const seal = JSON.parse((bridge.getSealEngineStatus && bridge.getSealEngineStatus()) || '{}');
-        const rv = readSettings();
-        const mode = rv.downloadEngineMode || (rv.preferYtDlpEngine === false ? 'auto_hybrid' : 'seal_permanent');
-        const potTxt = pot.fresh ? `ACTIVE (${pot.source})` : (pot.hasVisitorData ? 'VisitorData Ready' : 'Auto-Mint');
-        statusLine.textContent =
-          `Engine: ${mode === 'seal_permanent' ? 'SEAL PERMANENT' : (mode === 'gateway_fast' ? 'FAST GATEWAY' : 'AUTO HYBRID')} · ` +
-          `${seal.ytDlpReady ? 'yt-dlp READY' : 'yt-dlp Standby'} · ` +
-          `${seal.ffmpegReady ? 'FFmpeg READY' : 'FFmpeg Bundled'} · PO Token: ${potTxt}`;
-        btnEngineMode.textContent = engineLabels[mode] || engineLabels.seal_permanent;
-        styleStudioToggle(btnEngineMode, mode === 'seal_permanent');
-        styleStudioToggle(btnSponsor, rv.sponsorBlockEnabled !== false);
-        styleStudioToggle(btnSilence, !!rv.skipSilenceEnabled);
-        btnBoost.textContent = `🔊 Boost +${rv.loudnessBoostDb || 0}dB`;
-        const hyperOn = document.documentElement.classList.contains('hyper-liquid-fx');
-        btnHyperFx.textContent = hyperOn ? '🌈 Hyper FX: ON' : '🌈 Hyper FX: OFF';
-        styleStudioToggle(btnHyperFx, hyperOn);
+        if (typeof window.onSealEngineStatusUpdated === 'function') {
+          window.onSealEngineStatusUpdated(seal);
+        }
       } catch (_) {}
     };
 
-    const btnEngineMode = makeStudioBtn('⚡ Engine: Seal Permanent', () => {
-      const rv = readSettings();
-      const cur = rv.downloadEngineMode || 'seal_permanent';
-      const next = engineOrder[(engineOrder.indexOf(cur) + 1) % engineOrder.length];
-      if (bridge.setReVancedOption) {
-        bridge.setReVancedOption('downloadEngineMode', next);
-        refreshStatus();
-        if (typeof window.toast === 'function') {
-          window.toast('Download Engine switched to ' + (engineLabels[next] || next));
-        }
-      }
-    });
-
-    const btnMint = makeStudioBtn('🔑 Mint PO Token', () => {
-      if (bridge.mintPoTokenAsync) {
-        statusLine.textContent = 'Minting fresh BotGuard PO Token on-device…';
-        bridge.mintPoTokenAsync();
-      }
-    });
-
-    const btnBgMini = makeStudioBtn('🎧 Background Mini', () => {
-      if (bridge.triggerBackgroundMiniPlayer) {
-        bridge.triggerBackgroundMiniPlayer();
-      } else if (typeof window.__setBackgroundMiniPlayerActive === 'function') {
-        window.__setBackgroundMiniPlayerActive(!window.__armacoBgMiniActive);
-      }
-    });
-
-    const btnSponsor = makeStudioBtn('⏭ SponsorBlock', () => {
-      const rv = readSettings();
-      if (bridge.setReVancedOption) {
-        bridge.setReVancedOption('sponsorBlockEnabled', String(!(rv.sponsorBlockEnabled !== false)));
-        refreshStatus();
-      }
-    });
-
-    const btnSilence = makeStudioBtn('🔇 Skip Silence', () => {
-      const rv = readSettings();
-      if (bridge.setReVancedOption) {
-        bridge.setReVancedOption('skipSilenceEnabled', String(!rv.skipSilenceEnabled));
-        refreshStatus();
-      }
-    });
-
-    let sleepIdx = 0;
-    const sleepSteps = [0, 15, 30, 45, 60];
-    const btnSleep = makeStudioBtn('🌙 Sleep: Off', () => {
-      sleepIdx = (sleepIdx + 1) % sleepSteps.length;
-      const mins = sleepSteps[sleepIdx];
-      if (bridge.setSleepTimerMinutes) bridge.setSleepTimerMinutes(mins);
-      btnSleep.textContent = mins > 0 ? `🌙 Sleep: ${mins}m` : '🌙 Sleep: Off';
-      styleStudioToggle(btnSleep, mins > 0);
-    });
-
-    const btnBoost = makeStudioBtn('🔊 Boost +0dB', () => {
-      const rv = readSettings();
-      const nextDb = ((rv.loudnessBoostDb || 0) + 3) % 12;
-      const clamped = nextDb > 9 ? 0 : nextDb;
-      if (bridge.setReVancedOption) {
-        bridge.setReVancedOption('loudnessBoostDb', String(clamped));
-        refreshStatus();
-      }
-    });
-
-    const btnHyperFx = makeStudioBtn('🌈 Hyper FX: ON', () => {
-      const next = !document.documentElement.classList.contains('hyper-liquid-fx');
-      document.documentElement.classList.toggle('hyper-liquid-fx', next);
-      try { localStorage.setItem('armaco_hyper_liquid_fx', next ? '1' : '0'); } catch (_) {}
-      refreshStatus();
-    });
-
-    const btnWidget = makeStudioBtn('📌 Add Home Widget', () => {
-      if (bridge.requestPinHomeWidget) {
-        bridge.requestPinHomeWidget();
-      }
-    });
-
-    row1.appendChild(btnEngineMode);
-    row1.appendChild(btnMint);
-    row1.appendChild(btnBgMini);
-    row1.appendChild(btnSponsor);
-    row2.appendChild(btnSilence);
-    row2.appendChild(btnSleep);
-    row2.appendChild(btnBoost);
-    row2.appendChild(btnHyperFx);
-    row2.appendChild(btnWidget);
-
-    host.appendChild(card);
     window.onPoTokenUpdated = () => refreshStatus(true);
     refreshStatus(true);
-    setInterval(() => refreshStatus(false), 6000);
+    setInterval(() => refreshStatus(false), 12000);
   }
 
-  // 6. Gemini AI Music Generation Trial Studio (Firebase AI Logic -> Multi-Track Web Audio Synth + Deck WAV Loader)
+  // 6. Gemini DAW Co-Producer: Make It Hit · Song Upgrade · Compose at DAW (Mounted exclusively in Studio DAW #app)
   const pendingGeminiCallbacks = new Map();
+  function decodeGeminiBase64Payload(b64) {
+    const bin = atob(String(b64 || ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const jsonText = new TextDecoder('utf-8').decode(bytes);
+    return JSON.parse(jsonText);
+  }
   window.__onGeminiMusicDone = (cbId, b64) => {
     const resolve = pendingGeminiCallbacks.get(cbId);
     if (!resolve) return;
     pendingGeminiCallbacks.delete(cbId);
     try {
-      const bin = atob(String(b64 || ''));
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      const jsonText = new TextDecoder('utf-8').decode(bytes);
-      resolve(JSON.parse(jsonText));
-    } catch (e) {
+      resolve(decodeGeminiBase64Payload(b64));
+    } catch (_) {
       resolve({ ok: false, error: 'Failed to decode Gemini composition payload.' });
+    }
+  };
+  window.__onGeminiSongUpgradeDone = (cbId, b64) => {
+    const resolve = pendingGeminiCallbacks.get(cbId);
+    if (!resolve) return;
+    pendingGeminiCallbacks.delete(cbId);
+    try {
+      resolve(decodeGeminiBase64Payload(b64));
+    } catch (_) {
+      resolve({ ok: false, error: 'Failed to decode Gemini song upgrade blueprint.' });
     }
   };
 
@@ -501,130 +375,140 @@
     }
   }
 
-  function mountGeminiMusicStudioCard() {
+  function mountGeminiDawCoProducerCard() {
+    const oldPlayerCard = document.getElementById('v10GeminiStudioCard');
+    if (oldPlayerCard && oldPlayerCard.parentNode) oldPlayerCard.parentNode.removeChild(oldPlayerCard);
+
     const bridge = window.AndroidBridge;
-    const playerHost = document.getElementById('v7ScreenPlayer');
-    if (!playerHost || document.getElementById('v10GeminiStudioCard')) return;
+    const dawHost = document.getElementById('app');
+    if (!dawHost || document.getElementById('v10GeminiDawCard')) return;
 
-    const card = document.createElement('div');
-    card.id = 'v10GeminiStudioCard';
-    card.style.cssText = [
-      'width:100%', 'max-width:560px', 'margin:14px auto 10px auto', 'padding:14px',
-      'border-radius:16px', 'display:flex', 'flex-direction:column', 'gap:10px', 'position:relative', 'z-index:2'
-    ].join(';');
+    const card = document.createElement('section');
+    card.id = 'v10GeminiDawCard';
+    card.className = 'studio-panel tb-gem-chat-card mx-2 mt-1.5 rounded-xl';
+    card.setAttribute('aria-label', 'Studio AI Chat');
 
-    const headerRow = document.createElement('div');
-    headerRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;';
-    const heading = document.createElement('div');
-    heading.className = 'v10-gemini-heading';
-    heading.textContent = '✨ GEMINI AI MUSIC STUDIO (FREE TRIAL)';
-    const trialBadge = document.createElement('span');
-    trialBadge.id = 'v10GeminiTrialBadge';
-    trialBadge.className = 'v10-gemini-badge';
-    trialBadge.textContent = '5 / 5 Free Trials';
-    headerRow.appendChild(heading);
-    headerRow.appendChild(trialBadge);
-    card.appendChild(headerRow);
+    // Compact Top Row: Title + 3 Quick Action Pills
+    const topRow = document.createElement('div');
+    topRow.className = 'tb-gem-chat-top';
 
-    // Quick Style Presets
-    const presets = [
-      { label: '🌙 Slowed + Reverb Hit', style: 'Viral Slowed + Reverb', prompt: 'Emotional midnight slowed reverb hit with lush ethereal pads and deep 808 sub bass' },
-      { label: '🔥 boAt Cyber Phonk', style: 'boAt Bass Phonk', prompt: 'Aggressive phonk beat with distorted 808 bass, cowbell lead, and punchy trap drums' },
-      { label: '🌌 Dolby Synthwave', style: 'Dolby Atmos Synthwave', prompt: 'Cinematic 80s neon synthwave anthem with wide stereo chords and driving arpeggio' },
-      { label: '☕ Midnight Lo-Fi', style: 'Lo-Fi Chill', prompt: 'Warm rainy night lo-fi hip hop with dusty jazz chords and gentle swing' }
-    ];
-    let selectedStyle = presets[0].style;
+    const titleEl = document.createElement('span');
+    titleEl.className = 'tb-gem-chat-title';
+    titleEl.textContent = '✦ Studio AI';
 
-    const chipRow = document.createElement('div');
-    chipRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;';
-    const chipBtns = [];
-    presets.forEach((p, idx) => {
-      const b = makeStudioBtn(p.label, () => {
-        selectedStyle = p.style;
-        promptInput.value = p.prompt;
-        chipBtns.forEach((btn, i) => styleStudioToggle(btn, i === idx));
-      });
-      styleStudioToggle(b, idx === 0);
-      chipBtns.push(b);
-      chipRow.appendChild(b);
-    });
-    card.appendChild(chipRow);
+    const pillsRow = document.createElement('div');
+    pillsRow.className = 'tb-gem-chat-pills';
 
-    const promptInput = document.createElement('input');
-    promptInput.type = 'text';
-    promptInput.id = 'v10GeminiPromptInput';
-    promptInput.placeholder = 'Describe your hit track (mood, bass, reverb, instruments)…';
-    promptInput.value = presets[0].prompt;
-    promptInput.className = 'v10-gemini-input';
-    card.appendChild(promptInput);
-
-    const actionRow = document.createElement('div');
-    actionRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;';
-
-    const btnGenerate = makeStudioBtn('✨ Generate Track with Gemini', () => triggerGeneration());
-    btnGenerate.classList.add('v10-gemini-cta');
-
-    const btnBgPlay = makeStudioBtn('🎧 Background Mini', () => {
-      if (bridge && bridge.triggerBackgroundMiniPlayer) {
-        bridge.triggerBackgroundMiniPlayer();
-      } else if (typeof window.__setBackgroundMiniPlayerActive === 'function') {
-        window.__setBackgroundMiniPlayerActive(!window.__armacoBgMiniActive);
+    let activeAction = 'upgrade';
+    const pillMakeHit = makeStudioBtn('Make It Hit', () => {
+      const hitBtn = document.getElementById('btnHit');
+      if (hitBtn) {
+        hitBtn.click();
+        appendChatMsg('ai', 'Running 6-Take Make It Hit on your active DAW track.');
+      } else {
+        appendChatMsg('ai', 'Load a track in DAW first, then tap Make It Hit.');
       }
     });
-
-    const btnResetTrial = makeStudioBtn('↺ Reset Trial', () => {
-      if (bridge && bridge.resetGeminiMusicTrial) {
-        try {
-          const st = JSON.parse(bridge.resetGeminiMusicTrial());
-          updateTrialBadge(st);
-          statusText.textContent = 'Free trial quota reset. Ready to compose with Gemini!';
-        } catch (_) {}
-      }
+    const pillUpgrade = makeStudioBtn('Upgrade Mix', () => {
+      activeAction = 'upgrade';
+      styleStudioToggle(pillUpgrade, true);
+      styleStudioToggle(pillCompose, false);
+      chatInput.placeholder = 'Ask to upgrade mix, vocals, bass, or vibe…';
+      chatInput.focus();
     });
-    btnResetTrial.style.display = 'none';
+    const pillCompose = makeStudioBtn('Compose Beat', () => {
+      activeAction = 'compose';
+      styleStudioToggle(pillUpgrade, false);
+      styleStudioToggle(pillCompose, true);
+      chatInput.placeholder = 'Describe beat, chords, phonk, or lo-fi layer…';
+      chatInput.focus();
+    });
+    styleStudioToggle(pillUpgrade, true);
 
-    actionRow.appendChild(btnGenerate);
-    actionRow.appendChild(btnBgPlay);
-    actionRow.appendChild(btnResetTrial);
-    card.appendChild(actionRow);
+    pillsRow.append(pillMakeHit, pillUpgrade, pillCompose);
+    topRow.append(titleEl, pillsRow);
+    card.appendChild(topRow);
 
-    const statusText = document.createElement('div');
-    statusText.id = 'v10GeminiStatusText';
-    statusText.className = 'v10-gemini-status';
-    statusText.textContent = 'Compose a real multi-track instrumental with Gemini AI, play live, or load onto the Turntable Deck.';
-    card.appendChild(statusText);
+    // Compact Chat Feed (Hidden until first interaction to keep DAW ultra-clean)
+    const feed = document.createElement('div');
+    feed.id = 'v10GeminiChatFeed';
+    feed.className = 'tb-gem-chat-feed hidden';
+    card.appendChild(feed);
 
-    // Live Sequencer Preview & Controls (shown once Gemini returns a real composition)
-    const deckBox = document.createElement('div');
-    deckBox.className = 'v10-gemini-deck';
+    // Inline Chat Input Row
+    const form = document.createElement('form');
+    form.className = 'tb-gem-chat-form';
+    const chatInput = document.createElement('input');
+    chatInput.type = 'text';
+    chatInput.id = 'v10GeminiUpgradeGoal';
+    chatInput.className = 'tb-gem-chat-input';
+    chatInput.placeholder = 'Ask to upgrade mix, vocals, bass, or compose a beat…';
+    chatInput.autocomplete = 'off';
 
-    const trackMeta = document.createElement('div');
-    trackMeta.className = 'v10-gemini-meta';
-    deckBox.appendChild(trackMeta);
+    const sendBtn = document.createElement('button');
+    sendBtn.type = 'submit';
+    sendBtn.className = 'tb-gem-chat-send';
+    sendBtn.textContent = 'Send';
 
-    const prodNote = document.createElement('div');
-    prodNote.className = 'v10-gemini-note';
-    deckBox.appendChild(prodNote);
+    form.append(chatInput, sendBtn);
+    card.appendChild(form);
 
-    const stepsBar = document.createElement('div');
-    stepsBar.className = 'v10-gem-steps';
-    const stepCells = [];
-    for (let i = 0; i < 16; i++) {
-      const cell = document.createElement('div');
-      cell.className = 'v10-gem-step';
-      stepsBar.appendChild(cell);
-      stepCells.push(cell);
+    function readDawTrackTelemetry() {
+      const txt = (id) => (document.getElementById(id)?.textContent || '').trim();
+      const title = (window.S && (window.S.trackName || window.S.fileName)) || txt('v7TrackTitle') || 'Loaded Studio Track';
+      const bpmRaw = txt('iBpm') || String((window.S && window.S.bpm) || '');
+      const keyRaw = txt('iKey') || String((window.S && window.S.key) || '');
+      const lufsRaw = txt('iLufs') || '';
+      const peakRaw = txt('iPeak') || '';
+      const variantRaw = txt('iVariant') || 'LIVE DSP';
+      const durSec = (window.S && window.S.buffer && Number.isFinite(window.S.buffer.duration))
+        ? Math.round(window.S.buffer.duration) : 0;
+      return {
+        title,
+        bpm: bpmRaw && bpmRaw !== '—' ? bpmRaw : '120',
+        musicalKey: keyRaw && keyRaw !== '—' ? keyRaw : 'C minor',
+        lufs: lufsRaw && lufsRaw !== '—' ? lufsRaw : 'Unmeasured',
+        truePeak: peakRaw && peakRaw !== '—' ? peakRaw : 'Unmeasured',
+        activeTake: variantRaw,
+        durationSeconds: durSec
+      };
     }
-    deckBox.appendChild(stepsBar);
 
-    const deckControls = document.createElement('div');
-    deckControls.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;';
+    function appendChatMsg(role, text, actions) {
+      feed.classList.remove('hidden');
+      const bubble = document.createElement('div');
+      bubble.className = role === 'user' ? 'tb-gem-msg is-user' : 'tb-gem-msg is-ai';
+      const body = document.createElement('div');
+      body.textContent = String(text || '');
+      bubble.appendChild(body);
+      if (Array.isArray(actions) && actions.length) {
+        const actBar = document.createElement('div');
+        actBar.className = 'tb-gem-msg-actions';
+        actions.forEach((a) => actBar.appendChild(a));
+        bubble.appendChild(actBar);
+      }
+      feed.appendChild(bubble);
+      while (feed.children.length > 8) feed.removeChild(feed.firstChild);
+      feed.scrollTop = feed.scrollHeight;
+      return bubble;
+    }
+
+    const presetToDawMap = {
+      tiger: 'radio_master',
+      clean: 'acoustic_air',
+      festival: 'edm_bass',
+      lofi: 'vocal_clarity',
+      bollywood: 'radio_master',
+      drill: 'edm_bass',
+      cinematic: 'acoustic_air',
+      podcast: 'podcast_polish'
+    };
 
     let currentComp = null;
     let synthCtx = null;
     let synthTimer = null;
     let synthStep = 0;
-    let synthSlowedMode = true;
+    let synthSlowedMode = false;
 
     const stopSynth = () => {
       if (synthTimer) {
@@ -632,15 +516,9 @@
         synthTimer = null;
       }
       window.__armacoGeminiSynthPlaying = false;
-      btnPlaySynth.textContent = '▶ Play Live Synth';
-      styleStudioToggle(btnPlaySynth, false);
-      stepCells.forEach(c => c.classList.remove('is-active'));
-      if (typeof window.__setTonearmState === 'function' && !(window.S && window.S.playing)) {
-        window.__setTonearmState('parked');
-      }
     };
 
-    const startSynth = () => {
+    const startSynth = (toggleBtn) => {
       if (!currentComp) return;
       stopSynth();
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -670,44 +548,27 @@
 
       synthStep = 0;
       window.__armacoGeminiSynthPlaying = true;
-      btnPlaySynth.textContent = '⏸ Stop Synth';
-      styleStudioToggle(btnPlaySynth, true);
-      if (typeof window.__setTonearmState === 'function') window.__setTonearmState('playing');
+      if (toggleBtn) toggleBtn.textContent = '⏸ Stop';
 
       const tick = () => {
         if (!currentComp || !synthCtx) return;
-        const idx = synthStep % 16;
-        stepCells.forEach((c, i) => c.classList.toggle('is-active', i === idx));
-        scheduleSynthStep(synthCtx, master, convolver, currentComp, idx, synthCtx.currentTime + 0.02, stepDur, effectiveRate);
+        scheduleSynthStep(synthCtx, master, convolver, currentComp, synthStep % 16, synthCtx.currentTime + 0.02, stepDur, effectiveRate);
         synthStep++;
       };
       tick();
       synthTimer = setInterval(tick, Math.max(70, Math.round(stepDur * 1000)));
     };
 
-    const btnPlaySynth = makeStudioBtn('▶ Play Live Synth', () => {
-      if (synthTimer) stopSynth(); else startSynth();
-    });
-
-    const btnSlowedMix = makeStudioBtn('🌙 Slowed+Reverb: ON', () => {
-      synthSlowedMode = !synthSlowedMode;
-      btnSlowedMix.textContent = synthSlowedMode ? '🌙 Slowed+Reverb: ON' : '🌙 Slowed+Reverb: OFF';
-      styleStudioToggle(btnSlowedMix, synthSlowedMode);
-      if (synthTimer) startSynth();
-    });
-    styleStudioToggle(btnSlowedMix, true);
-
-    const btnLoadDeck = makeStudioBtn('💿 Render & Load to Deck', async () => {
+    async function renderCompToDaw(btn) {
       if (!currentComp) return;
       stopSynth();
-      btnLoadDeck.disabled = true;
-      btnLoadDeck.textContent = '⏳ Rendering Studio Master…';
+      if (btn) { btn.disabled = true; btn.textContent = 'Rendering…'; }
       try {
         const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
         const rate = synthSlowedMode ? Math.min(0.85, Number(currentComp.slowedRate) || 0.84) : 1.0;
         const bpm = Math.max(65, Math.min(160, Number(currentComp.bpm) || 112)) * rate;
         const stepDur = (60 / bpm) / 4;
-        const totalSteps = 64; // 4 full loops for turntable remixing
+        const totalSteps = 64;
         const totalSec = totalSteps * stepDur + 2.2;
         const sampleRate = 44100;
         const off = new OfflineCtx(2, Math.ceil(totalSec * sampleRate), sampleRate);
@@ -731,94 +592,115 @@
           scheduleSynthStep(off, master, conv, currentComp, s % 16, 0.05 + s * stepDur, stepDur, rate);
         }
         const renderedBuf = await off.startRendering();
-        const trackTitle = (currentComp.title || 'Gemini Studio Hit') + (synthSlowedMode ? ' (Slowed+Reverb)' : '');
+        const trackTitle = (currentComp.title || 'Studio Beat') + (synthSlowedMode ? ' (Slowed)' : '');
         if (typeof window.onAudioReady === 'function') {
           window.onAudioReady(renderedBuf, trackTitle);
-          if (typeof window.switchV7Screen === 'function') window.switchV7Screen('player');
-          if (typeof window.play === 'function') window.play();
-          statusText.textContent = '✓ Loaded "' + trackTitle + '" onto TigerBeats Turntable Deck!';
+          if (typeof window.toast === 'function') window.toast('🎛️ Loaded "' + trackTitle + '" into DAW');
+          appendChatMsg('ai', 'Loaded "' + trackTitle + '" onto the DAW timeline.');
         }
       } catch (err) {
-        statusText.textContent = '⚠️ Could not render track to deck: ' + (err && err.message ? err.message : 'audio error');
+        appendChatMsg('ai', 'Could not render beat: ' + (err && err.message ? err.message : 'audio error'));
       } finally {
-        btnLoadDeck.disabled = false;
-        btnLoadDeck.textContent = '💿 Render & Load to Deck';
+        if (btn) { btn.disabled = false; btn.textContent = '🎛️ Load to DAW'; }
       }
+    }
+
+    async function handleSendPrompt(rawText) {
+      const prompt = String(rawText || '').trim();
+      if (!prompt) return;
+      const isCompose = activeAction === 'compose' || /\b(compose|beat|melody|chords|phonk|lofi|lo-fi|synthwave|808|create a track)\b/i.test(prompt);
+      appendChatMsg('user', prompt);
+      chatInput.value = '';
+      sendBtn.disabled = true;
+      sendBtn.textContent = '…';
+
+      const thinkingBubble = appendChatMsg('ai', isCompose ? 'Composing beat…' : 'Analyzing track…');
+
+      try {
+        if (isCompose) {
+          if (!bridge || !bridge.generateGeminiMusicTrialAsync) {
+            thinkingBubble.firstChild.textContent = 'Studio AI requires the installed Android app.';
+            return;
+          }
+          stopSynth();
+          const t = readDawTrackTelemetry();
+          const cbId = 'gem_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+          const result = await new Promise((resolve) => {
+            const timer = setTimeout(() => {
+              pendingGeminiCallbacks.delete(cbId);
+              resolve({ ok: false, error: 'Request timed out. Please try again.' });
+            }, 62000);
+            pendingGeminiCallbacks.set(cbId, (payload) => { clearTimeout(timer); resolve(payload); });
+            bridge.generateGeminiMusicTrialAsync(`${prompt} [Match ${t.bpm} BPM, ${t.musicalKey}]`, 'Studio Beat', cbId);
+          });
+          if (result && result.ok && result.composition) {
+            currentComp = result.composition;
+            thinkingBubble.remove();
+            const btnPlay = makeStudioBtn('▶ Play', () => {
+              if (synthTimer) { stopSynth(); btnPlay.textContent = '▶ Play'; } else { startSynth(btnPlay); }
+            });
+            const btnLoad = makeStudioBtn('🎛️ Load to DAW', () => renderCompToDaw(btnLoad));
+            const summary = `${currentComp.title || 'Studio Beat'} · ${currentComp.bpm || 112} BPM · ${currentComp.musicalKey || 'F minor'}`;
+            appendChatMsg('ai', summary, [btnPlay, btnLoad]);
+            startSynth(btnPlay);
+          } else {
+            thinkingBubble.firstChild.textContent = (result && result.error) || 'Could not compose right now.';
+          }
+        } else {
+          if (!bridge || !bridge.requestGeminiSongUpgradeAsync) {
+            thinkingBubble.firstChild.textContent = 'Studio AI requires the installed Android app.';
+            return;
+          }
+          const telemetry = readDawTrackTelemetry();
+          const cbId = 'upg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+          const result = await new Promise((resolve) => {
+            const timer = setTimeout(() => {
+              pendingGeminiCallbacks.delete(cbId);
+              resolve({ ok: false, error: 'Request timed out. Please try again.' });
+            }, 62000);
+            pendingGeminiCallbacks.set(cbId, (payload) => { clearTimeout(timer); resolve(payload); });
+            bridge.requestGeminiSongUpgradeAsync(JSON.stringify(telemetry), prompt, cbId);
+          });
+          if (result && result.ok && result.advice) {
+            const adv = result.advice;
+            thinkingBubble.remove();
+            const stepsTxt = (Array.isArray(adv.upgradeSteps) ? adv.upgradeSteps.slice(0, 2).join(' · ') : '');
+            const summary = `${adv.headline || 'Mix Upgrade'} (Score ${adv.hitScore || 86}/100)${stepsTxt ? ' — ' + stepsTxt : ''}`;
+            const btnApply = makeStudioBtn('🎛️ Apply to DAW', () => {
+              const dawPreset = presetToDawMap[adv.recommendedPreset] || 'radio_master';
+              const presetBtn = document.querySelector(`.preset-pill[data-preset="${dawPreset}"]`);
+              if (presetBtn) presetBtn.click();
+              const vibeBtn = document.querySelector(`.vibe-version-btn[data-vibe-mode="${adv.recommendedVibe || 'original'}"]`);
+              if (vibeBtn) vibeBtn.click();
+              const revSlider = document.getElementById('playerReverbSlider');
+              if (revSlider && Number.isFinite(Number(adv.reverbWet))) {
+                revSlider.value = String(Math.round(Number(adv.reverbWet) * 100));
+                revSlider.dispatchEvent(new Event('input', { bubbles: true }));
+              }
+              if (typeof window.toast === 'function') window.toast('🎛️ Applied Studio AI mix settings');
+            });
+            appendChatMsg('ai', summary, [btnApply]);
+          } else {
+            thinkingBubble.firstChild.textContent = (result && result.error) || 'Could not analyze right now.';
+          }
+        }
+      } finally {
+        sendBtn.disabled = false;
+        sendBtn.textContent = 'Send';
+      }
+    }
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      handleSendPrompt(chatInput.value);
     });
 
-    deckControls.appendChild(btnPlaySynth);
-    deckControls.appendChild(btnSlowedMix);
-    deckControls.appendChild(btnLoadDeck);
-    deckBox.appendChild(deckControls);
-    card.appendChild(deckBox);
-
-    function updateTrialBadge(st) {
-      if (!st) return;
-      const rem = Number(st.remaining ?? 5);
-      const max = Number(st.maxTrials ?? 5);
-      trialBadge.textContent = `${rem} / ${max} Free Trials`;
-      btnResetTrial.style.display = rem <= 0 ? 'inline-block' : 'none';
+    const anchor = document.getElementById('instantPlayerBar');
+    if (anchor && anchor.parentNode === dawHost) {
+      anchor.insertAdjacentElement('afterend', card);
+    } else {
+      dawHost.prepend(card);
     }
-
-    function refreshTrialBadge() {
-      if (bridge && bridge.getGeminiTrialStatusJson) {
-        try { updateTrialBadge(JSON.parse(bridge.getGeminiTrialStatusJson())); } catch (_) {}
-      }
-    }
-
-    async function triggerGeneration() {
-      if (!bridge || !bridge.generateGeminiMusicTrialAsync) {
-        statusText.textContent = '⚠️ Gemini AI Music Studio requires the Android app build.';
-        return;
-      }
-      stopSynth();
-      btnGenerate.disabled = true;
-      btnGenerate.textContent = '✨ Composing with Gemini…';
-      const activePal = typeof window.getArmacoThemePalette === 'function' ? window.getArmacoThemePalette() : null;
-      statusText.style.color = activePal ? activePal.secondary : '#FF536D';
-      statusText.textContent = 'Gemini is composing chords, melody, 808 bass & drums…';
-
-      const cbId = 'gem_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-      const result = await new Promise((resolve) => {
-        const timer = setTimeout(() => {
-          pendingGeminiCallbacks.delete(cbId);
-          resolve({ ok: false, error: 'Gemini generation timed out. Please try again.' });
-        }, 62000);
-        pendingGeminiCallbacks.set(cbId, (payload) => {
-          clearTimeout(timer);
-          resolve(payload);
-        });
-        bridge.generateGeminiMusicTrialAsync(promptInput.value.trim(), selectedStyle, cbId);
-      });
-
-      btnGenerate.disabled = false;
-      btnGenerate.textContent = '✨ Generate Track with Gemini';
-
-      if (result && result.trial) updateTrialBadge(result.trial);
-
-      if (result && result.ok && result.composition) {
-        currentComp = result.composition;
-        deckBox.style.display = 'flex';
-        statusText.style.color = '#86EFAC';
-        statusText.textContent = `✓ Composed by ${result.model || 'Gemini'} · Ready to play or load on Turntable!`;
-        trackMeta.textContent =
-          `${currentComp.title || 'Gemini Hit'} · ${currentComp.genre || selectedStyle} · ` +
-          `${currentComp.bpm || 112} BPM · ${currentComp.musicalKey || 'F minor'}`;
-        prodNote.textContent = currentComp.productionNotes || 'Ready for Dolby Atmos & Slowed+Reverb playback.';
-        const mel = Array.isArray(currentComp.melodyMidi) ? currentComp.melodyMidi : [];
-        const kicks = Array.isArray(currentComp.kickSteps) ? currentComp.kickSteps : [];
-        stepCells.forEach((cell, i) => {
-          cell.classList.toggle('has-note', (Number(mel[i]) || 0) > 0 || (Number(kicks[i]) || 0) > 0);
-        });
-        startSynth();
-      } else {
-        statusText.style.color = '#FDA4AF';
-        statusText.textContent = '⚠️ ' + ((result && result.error) || 'Gemini could not generate a track right now.');
-      }
-    }
-
-    refreshTrialBadge();
-    playerHost.appendChild(card);
   }
 
   // ---------------------------------------------------------------------------
@@ -937,30 +819,38 @@
     });
 
     strip.append(btnRew10, btnFwd10, btnSkipSil, btnBoost, btnLyrics);
-
-    // Synced Live Lyrics Drawer (Theme-Matched Frosted Card)
-    const lyricsDrawer = document.createElement('div');
-    lyricsDrawer.id = 'v12LyricsDrawer';
-    lyricsDrawer.className = 'v12-lyrics-drawer hidden relative z-10 w-full max-w-xl rounded-2xl p-3.5';
-    lyricsDrawer.innerHTML = `
-      <div class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-700/40">
-        <div class="min-w-0">
-          <div class="text-[11px] font-extrabold tracking-wider uppercase v12-lyrics-heading">🎙 Live Synced Lyrics</div>
-          <div id="v12LyricsTrackMeta" class="text-[10px] mono opacity-75 truncate">Tap any synced line to jump there</div>
-        </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" id="btnV12LyricsRefresh" class="daw-btn v11-util-pill py-1 px-2 text-[10px] rounded-full">↻ Refresh</button>
-          <button type="button" id="btnV12LyricsClose" class="daw-btn v11-util-pill py-1 px-2 text-[10px] rounded-full">✕</button>
-        </div>
-      </div>
-      <div id="v12LyricsBody" class="v12-lyrics-body max-h-56 overflow-y-auto pr-1 text-center space-y-1.5"></div>
-    `;
-
     utilDock.parentNode.insertBefore(strip, utilDock.nextSibling);
-    strip.parentNode.insertBefore(lyricsDrawer, strip.nextSibling);
 
-    const lyricsBody = lyricsDrawer.querySelector('#v12LyricsBody');
-    const lyricsMeta = lyricsDrawer.querySelector('#v12LyricsTrackMeta');
+    // Unified Modern Player Stage Controller: Deck | Lyrics | Up Next
+    const CUSTOM_LRC_KEY = 'tb_custom_lrc_v1';
+    const deckEl = document.getElementById('v7Deck');
+    const lyricsStage = document.getElementById('tbLyricsStage');
+    const lyricsBody = document.getElementById('tbLyricsStageBody');
+    const lyricsMeta = document.getElementById('tbLyricsStageMeta');
+    const editorPane = document.getElementById('tbLyricsEditorPane');
+    const editorArea = document.getElementById('tbLyricsTextarea');
+    const upNextStage = document.getElementById('tbUpNextStage');
+    const upNextList = document.getElementById('tbUpNextList');
+    const upNextCount = document.getElementById('tbUpNextCount');
+    const stageTabs = Array.from(document.querySelectorAll('#tbPlayerStageTabs [data-stage-tab]'));
+    let activeStage = 'deck';
+
+    function readCustomLrcMap() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(CUSTOM_LRC_KEY) || '{}');
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function writeCustomLrc(trackKey, rawText) {
+      if (!trackKey) return;
+      const map = readCustomLrcMap();
+      if (rawText && rawText.trim()) map[trackKey] = rawText.trim();
+      else delete map[trackKey];
+      try { localStorage.setItem(CUSTOM_LRC_KEY, JSON.stringify(map)); } catch (_) {}
+    }
 
     function cleanTrackQuery(rawTitle) {
       return String(rawTitle || '')
@@ -970,21 +860,71 @@
         .trim();
     }
 
+    function renderLyricsText(rawText, subtitleLabel) {
+      if (!lyricsBody || !lyricsMeta) return;
+      lyricsBody.innerHTML = '';
+      syncedLines = [];
+      activeLineIndex = -1;
+      lyricsMeta.textContent = subtitleLabel || 'Lyrics';
+
+      const parsed = parseLrcText(rawText);
+      if (parsed.length > 0) {
+        syncedLines = parsed;
+        syncedLines.forEach((line, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'tb-lyric-line';
+          btn.dataset.lyricIdx = String(idx);
+          btn.textContent = line.text;
+          btn.addEventListener('click', () => {
+            if (typeof window.seek === 'function') window.seek(line.time);
+            else if (window.AndroidBridge && typeof window.AndroidBridge.seekDeviceSong === 'function') {
+              window.AndroidBridge.seekDeviceSong(Math.round(line.time * 1000));
+            }
+          });
+          lyricsBody.appendChild(btn);
+        });
+        syncActiveLyricLine();
+        return;
+      }
+
+      const plainLines = String(rawText || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      if (plainLines.length > 0) {
+        plainLines.forEach((txt) => {
+          const p = document.createElement('p');
+          p.className = 'tb-lyric-plain';
+          p.textContent = txt;
+          lyricsBody.appendChild(p);
+        });
+      } else {
+        lyricsBody.innerHTML = '<p class="tb-lyric-empty">No lyrics yet. Tap ✎ or 📂 to add.</p>';
+      }
+    }
+
     async function fetchLiveLyrics(forceReload) {
+      if (!lyricsBody || !lyricsMeta) return;
       const titleEl = document.getElementById('v7PlayerTitle');
       const rawTitle = (titleEl ? titleEl.textContent : '').trim();
       const cleaned = cleanTrackQuery(rawTitle);
       if (!cleaned) {
-        lyricsMeta.textContent = 'Play any song to load live synced lyrics';
-        lyricsBody.innerHTML = '<p class="text-xs opacity-70 py-6">Load a song or stream from YouTube Hub first.</p>';
+        lyricsMeta.textContent = 'Lyrics';
+        lyricsBody.innerHTML = '<p class="tb-lyric-empty">Select a song to view lyrics.</p>';
         return;
       }
       if (!forceReload && cleaned === loadedLyricsTrack && lyricsBody.children.length > 0) return;
       loadedLyricsTrack = cleaned;
       syncedLines = [];
       activeLineIndex = -1;
-      lyricsMeta.textContent = 'Searching lyrics for "' + cleaned + '"…';
-      lyricsBody.innerHTML = '<p class="text-xs mono opacity-75 py-5">⏳ Fetching synced lyrics from LRCLIB…</p>';
+
+      // Prefer user-saved custom LRC / lyrics first unless force-reloading from LRCLIB
+      const customMap = readCustomLrcMap();
+      if (!forceReload && customMap[cleaned]) {
+        renderLyricsText(customMap[cleaned], cleaned);
+        return;
+      }
+
+      lyricsMeta.textContent = cleaned;
+      lyricsBody.innerHTML = '<p class="tb-lyric-empty mono">Loading…</p>';
 
       const apiUrl = 'https://lrclib.net/api/search?q=' + encodeURIComponent(cleaned);
       const isAndroid = !!(window.AndroidBridge && typeof window.AndroidBridge.isAndroidApp === 'function');
@@ -995,48 +935,21 @@
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const list = await res.json();
         if (!Array.isArray(list) || list.length === 0) {
-          lyricsMeta.textContent = cleaned;
-          lyricsBody.innerHTML = '<p class="text-xs opacity-70 py-5">No synced lyrics found for this track yet.</p>';
+          lyricsBody.innerHTML = '<p class="tb-lyric-empty">No synced lyrics found. Tap ✎ or 📂 to add.</p>';
           return;
         }
         const best = list.find((x) => x && x.syncedLyrics) || list.find((x) => x && x.plainLyrics) || list[0];
-        lyricsMeta.textContent = `${best.trackName || cleaned}${best.artistName ? ' · ' + best.artistName : ''}${best.syncedLyrics ? ' · Synced (tap line to seek)' : ' · Plain Lyrics'}`;
-        lyricsBody.innerHTML = '';
-
-        if (best.syncedLyrics) {
-          syncedLines = parseLrcText(best.syncedLyrics);
-          syncedLines.forEach((line, idx) => {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'v12-lyric-line block w-full text-center px-2.5 py-1.5 rounded-xl text-xs transition-all';
-            btn.dataset.lyricIdx = String(idx);
-            btn.textContent = line.text;
-            btn.addEventListener('click', () => {
-              if (typeof window.seek === 'function') window.seek(line.time);
-              else if (window.AndroidBridge && typeof window.AndroidBridge.seekDeviceSong === 'function') {
-                window.AndroidBridge.seekDeviceSong(Math.round(line.time * 1000));
-              }
-            });
-            lyricsBody.appendChild(btn);
-          });
-        } else if (best.plainLyrics) {
-          String(best.plainLyrics).split(/\r?\n/).forEach((txt) => {
-            const p = document.createElement('p');
-            p.className = 'text-xs opacity-85 py-0.5';
-            p.textContent = txt.trim() || '♪';
-            lyricsBody.appendChild(p);
-          });
-        } else {
-          lyricsBody.innerHTML = '<p class="text-xs opacity-70 py-5">Instrumental track or lyrics unavailable.</p>';
-        }
+        const metaTxt = `${best.trackName || cleaned}${best.artistName ? ' · ' + best.artistName : ''}`;
+        if (best.syncedLyrics) renderLyricsText(best.syncedLyrics, metaTxt);
+        else if (best.plainLyrics) renderLyricsText(best.plainLyrics, metaTxt);
+        else lyricsBody.innerHTML = '<p class="tb-lyric-empty">Instrumental</p>';
       } catch (_) {
-        lyricsMeta.textContent = cleaned;
-        lyricsBody.innerHTML = '<p class="text-xs opacity-70 py-5">Could not reach LRCLIB right now. Tap Refresh to retry.</p>';
+        lyricsBody.innerHTML = '<p class="tb-lyric-empty">Tap ↻ to retry or ✎ to paste LRC.</p>';
       }
     }
 
     function syncActiveLyricLine() {
-      if (!lyricsOpen || !syncedLines.length) return;
+      if (!lyricsOpen || !syncedLines.length || !lyricsBody) return;
       const curEl = document.getElementById('v7TimeCur');
       const curSec = parseTimeToSec(curEl ? curEl.textContent : '0:00');
       let found = -1;
@@ -1046,42 +959,282 @@
       }
       if (found === activeLineIndex) return;
       activeLineIndex = found;
-      const nodes = lyricsBody.querySelectorAll('.v12-lyric-line');
+      const nodes = lyricsBody.querySelectorAll('.tb-lyric-line');
       nodes.forEach((el, idx) => {
         const isCur = idx === found;
+        const isPast = found >= 0 && idx < found;
         el.classList.toggle('is-current-lyric', isCur);
+        el.classList.toggle('is-past-lyric', isPast);
         if (isCur) {
           try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
         }
       });
     }
 
-    function setLyricsVisible(open) {
-      lyricsOpen = open;
-      btnLyrics.classList.toggle('is-active-pill', open);
-      lyricsDrawer.classList.toggle('hidden', !open);
-      if (open) {
-        fetchLiveLyrics(false);
-        if (!lyricsTicker) lyricsTicker = setInterval(() => {
-          const t = cleanTrackQuery(document.getElementById('v7PlayerTitle')?.textContent || '');
-          if (t && t !== loadedLyricsTrack) fetchLiveLyrics(false);
-          syncActiveLyricLine();
-        }, 450);
-      } else if (lyricsTicker) {
-        clearInterval(lyricsTicker);
-        lyricsTicker = null;
+    function renderUpNextStage() {
+      if (!upNextList) return;
+      upNextList.replaceChildren();
+      const allItems = typeof window.getV7LibraryItems === 'function' ? window.getV7LibraryItems() : [];
+      const byId = new Map(allItems.map((it) => [it.id, it]));
+      let queueIds = [];
+      try { queueIds = JSON.parse(localStorage.getItem('mg_tigerbeats_playback_queue_v1') || '[]'); } catch (_) {}
+      if (!Array.isArray(queueIds) || !queueIds.length) {
+        queueIds = allItems.slice(0, 30).map((it) => it.id);
       }
+      const items = queueIds.map((id) => byId.get(id)).filter(Boolean);
+      if (upNextCount) upNextCount.textContent = `Up Next · ${items.length}`;
+      if (!items.length) {
+        upNextList.innerHTML = '<p class="tb-lyric-empty">Queue is empty.</p>';
+        return;
+      }
+      const curId = window.S && window.S.currentCrateId;
+      const isPlaying = Boolean(window.S && window.S.playing);
+      items.slice(0, 60).forEach((track) => {
+        const isCur = track.id === curId;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tb-upnext-item' + (isCur ? ' is-current' : '');
+        const badge = document.createElement('span');
+        badge.className = 'tb-upnext-badge';
+        if (isCur && isPlaying) {
+          badge.innerHTML = '<span class="tb-eq-mini" aria-hidden="true"><i></i><i></i><i></i></span>';
+        } else {
+          badge.textContent = isCur ? '▶' : '♪';
+        }
+        const metaWrap = document.createElement('span');
+        metaWrap.className = 'min-w-0 flex-1 text-left';
+        const tEl = document.createElement('span');
+        tEl.className = 'block text-xs font-bold truncate';
+        tEl.textContent = track.title;
+        const aEl = document.createElement('span');
+        aEl.className = 'block text-[10px] mono opacity-70 truncate';
+        aEl.textContent = track.artist || 'Local Audio';
+        metaWrap.append(tEl, aEl);
+        btn.append(badge, metaWrap);
+        btn.addEventListener('click', async () => {
+          if (typeof window.selectSongFromCrate === 'function') {
+            await window.selectSongFromCrate(track.id);
+            if (window.S && !window.S.nativeDevicePlayback && !window.S.playing && typeof window.play === 'function') {
+              window.play();
+            }
+            renderUpNextStage();
+          }
+        });
+        upNextList.appendChild(btn);
+      });
     }
+    window.__tbRefreshUpNext = renderUpNextStage;
 
-    btnLyrics.addEventListener('click', () => setLyricsVisible(!lyricsOpen));
-    lyricsDrawer.querySelector('#btnV12LyricsClose')?.addEventListener('click', () => setLyricsVisible(false));
-    lyricsDrawer.querySelector('#btnV12LyricsRefresh')?.addEventListener('click', () => fetchLiveLyrics(true));
+    function setPlayerStage(stage) {
+      const next = (stage === 'lyrics' || stage === 'queue') ? stage : 'deck';
+      activeStage = next;
+      lyricsOpen = next === 'lyrics';
+      stageTabs.forEach((tab) => {
+        const on = tab.dataset.stageTab === next;
+        tab.classList.toggle('is-active', on);
+        tab.setAttribute('aria-selected', String(on));
+      });
+      if (deckEl) deckEl.classList.toggle('hidden', next !== 'deck');
+      if (lyricsStage) lyricsStage.classList.toggle('hidden', next !== 'lyrics');
+      if (upNextStage) upNextStage.classList.toggle('hidden', next !== 'queue');
+      btnLyrics.classList.toggle('is-active-pill', lyricsOpen);
+
+      if (next === 'lyrics') {
+        fetchLiveLyrics(false);
+        if (!lyricsTicker) {
+          lyricsTicker = setInterval(() => {
+            const t = cleanTrackQuery(document.getElementById('v7PlayerTitle')?.textContent || '');
+            if (t && t !== loadedLyricsTrack) fetchLiveLyrics(false);
+            syncActiveLyricLine();
+          }, 300);
+        }
+      } else {
+        if (lyricsTicker) {
+          clearInterval(lyricsTicker);
+          lyricsTicker = null;
+        }
+        if (editorPane) editorPane.classList.add('hidden');
+      }
+      if (next === 'queue') renderUpNextStage();
+    }
+    window.__tbSetPlayerStage = setPlayerStage;
+
+    stageTabs.forEach((tab) => {
+      tab.addEventListener('click', () => setPlayerStage(tab.dataset.stageTab));
+    });
+    btnLyrics.addEventListener('click', () => setPlayerStage(activeStage === 'lyrics' ? 'deck' : 'lyrics'));
+
+    document.getElementById('btnTbLyricsRefresh')?.addEventListener('click', () => fetchLiveLyrics(true));
+    document.getElementById('btnTbLyricsEdit')?.addEventListener('click', () => {
+      if (!editorPane || !editorArea) return;
+      const cleaned = cleanTrackQuery(document.getElementById('v7PlayerTitle')?.textContent || '');
+      const customMap = readCustomLrcMap();
+      editorArea.value = customMap[cleaned] || syncedLines.map((l) => {
+        const mm = String(Math.floor(l.time / 60)).padStart(2, '0');
+        const ss = (l.time % 60).toFixed(2).padStart(5, '0');
+        return `[${mm}:${ss}] ${l.text}`;
+      }).join('\n');
+      editorPane.classList.toggle('hidden');
+    });
+    document.getElementById('btnTbLyricsCancel')?.addEventListener('click', () => {
+      if (editorPane) editorPane.classList.add('hidden');
+    });
+    document.getElementById('btnTbLyricsClear')?.addEventListener('click', () => {
+      const cleaned = cleanTrackQuery(document.getElementById('v7PlayerTitle')?.textContent || '');
+      writeCustomLrc(cleaned, '');
+      if (editorArea) editorArea.value = '';
+      if (editorPane) editorPane.classList.add('hidden');
+      fetchLiveLyrics(true);
+    });
+    document.getElementById('btnTbLyricsSave')?.addEventListener('click', () => {
+      const cleaned = cleanTrackQuery(document.getElementById('v7PlayerTitle')?.textContent || '');
+      const text = (editorArea ? editorArea.value : '').trim();
+      writeCustomLrc(cleaned, text);
+      if (editorPane) editorPane.classList.add('hidden');
+      renderLyricsText(text, cleaned || 'Lyrics');
+    });
+    const lrcFileInput = document.getElementById('tbLyricsFileInput');
+    document.getElementById('btnTbLyricsImport')?.addEventListener('click', () => {
+      if (lrcFileInput) lrcFileInput.click();
+    });
+    if (lrcFileInput) {
+      lrcFileInput.addEventListener('change', async () => {
+        const file = lrcFileInput.files && lrcFileInput.files[0];
+        if (!file) return;
+        try {
+          const content = await file.text();
+          const cleaned = cleanTrackQuery(document.getElementById('v7PlayerTitle')?.textContent || '');
+          writeCustomLrc(cleaned, content);
+          renderLyricsText(content, cleaned || file.name);
+        } catch (_) {}
+        lrcFileInput.value = '';
+      });
+    }
+    document.getElementById('btnTbUpNextLibrary')?.addEventListener('click', () => {
+      if (typeof window.switchV7Screen === 'function') window.switchV7Screen('library');
+    });
+
+    // Wire Transparent Studio Volume Leveler Segmented Control
+    const lvlButtons = Array.from(document.querySelectorAll('#tbVolLevelerBar [data-leveler-mode]'));
+    function syncLevelerButtons(mode) {
+      lvlButtons.forEach((btn) => {
+        const active = btn.dataset.levelerMode === mode;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-checked', String(active));
+      });
+    }
+    if (window.ArmacoVolumeLeveler) {
+      syncLevelerButtons(window.ArmacoVolumeLeveler.getMode());
+      window.ArmacoVolumeLeveler.updateMeterUi(true);
+    }
+    lvlButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextMode = btn.dataset.levelerMode || 'off';
+        if (window.ArmacoVolumeLeveler) {
+          window.ArmacoVolumeLeveler.setMode(nextMode);
+        }
+        syncLevelerButtons(nextMode);
+      });
+    });
   }
 
   // ---------------------------------------------------------------------------
-  // 8. YOUTUBE HUB ENHANCEMENTS (Inbuilt uBlock Origin Lite Shield + Discovery Chips + Recent Searches)
+  // 8. YOUTUBE HUB ENHANCEMENTS (Clean Discovery Chips + Recent Searches + Settings Ad Shield)
   // ---------------------------------------------------------------------------
+  function wireSettingsYouTubeShield() {
+    const bridge = window.AndroidBridge;
+    const badge = document.getElementById('settingsUbolBadge');
+    const stats = document.getElementById('settingsUbolStats');
+    const modeBtns = document.querySelectorAll('[data-settings-ubol]');
+    const btnSponsor = document.getElementById('btnSettingsSponsorBlock');
+    const btnSilence = document.getElementById('btnSettingsSkipSilence');
+
+    const readRv = () => {
+      try {
+        return JSON.parse((bridge && bridge.getReVancedSettingsJson && bridge.getReVancedSettingsJson()) || '{}');
+      } catch (_) {
+        return {};
+      }
+    };
+
+    function refreshSettingsShield(statusObj) {
+      let st = statusObj;
+      if (!st && bridge && typeof bridge.getUBlockLiteStatusJson === 'function') {
+        try { st = JSON.parse(bridge.getUBlockLiteStatusJson() || '{}'); } catch (_) {}
+      }
+      if (st && typeof st === 'object') {
+        const mode = String(st.mode || 'optimal').toLowerCase();
+        const enabled = st.enabled !== false;
+        if (badge) badge.textContent = enabled ? String(st.modeLabel || mode).toUpperCase() : 'PAUSED';
+        if (stats) {
+          const sess = Number(st.sessionBlocked) || 0;
+          const life = Number(st.lifetimeBlocked) || 0;
+          stats.textContent = `${sess} blocked now · ${life} total filtered`;
+        }
+        modeBtns.forEach((b) => {
+          b.classList.toggle('is-active', enabled && b.dataset.settingsUbol === mode);
+        });
+      }
+      const rv = readRv();
+      if (btnSponsor) {
+        const on = rv.sponsorBlockEnabled !== false;
+        btnSponsor.textContent = on ? '⏭ SponsorBlock: ON' : '⏭ SponsorBlock: OFF';
+        btnSponsor.classList.toggle('is-active', on);
+      }
+      if (btnSilence) {
+        const on = !!rv.skipSilenceEnabled;
+        btnSilence.textContent = on ? '🔇 Skip Silence: ON' : '🔇 Skip Silence: OFF';
+        btnSilence.classList.toggle('is-active', on);
+      }
+    }
+
+    modeBtns.forEach((b) => {
+      b.addEventListener('click', () => {
+        const mode = b.dataset.settingsUbol;
+        if (bridge && typeof bridge.setUBlockLiteOption === 'function') {
+          try {
+            const next = JSON.parse(bridge.setUBlockLiteOption('mode', mode) || '{}');
+            refreshSettingsShield(next);
+            if (typeof window.toast === 'function') window.toast(`🛡 Ad Shield: ${next.modeLabel || mode}`);
+            return;
+          } catch (_) {}
+        }
+        refreshSettingsShield({ enabled: true, mode, modeLabel: mode });
+      });
+    });
+
+    if (btnSponsor) {
+      btnSponsor.addEventListener('click', () => {
+        const rv = readRv();
+        const next = !(rv.sponsorBlockEnabled !== false);
+        if (bridge && typeof bridge.setReVancedOption === 'function') {
+          bridge.setReVancedOption('sponsorBlockEnabled', String(next));
+        }
+        refreshSettingsShield();
+      });
+    }
+
+    if (btnSilence) {
+      btnSilence.addEventListener('click', () => {
+        const rv = readRv();
+        const next = !rv.skipSilenceEnabled;
+        if (bridge && typeof bridge.setReVancedOption === 'function') {
+          bridge.setReVancedOption('skipSilenceEnabled', String(next));
+        }
+        refreshSettingsShield();
+      });
+    }
+
+    window.__tbRefreshSettingsYouTubeShield = refreshSettingsShield;
+    refreshSettingsShield();
+  }
+
   function mountYouTubeHubEnhancements() {
+    wireSettingsYouTubeShield();
+
+    const oldUbol = document.getElementById('v12UbolBar');
+    if (oldUbol && oldUbol.parentNode) oldUbol.parentNode.removeChild(oldUbol);
+
     if (document.getElementById('v12YtHubExtras')) return;
     const statusBanner = document.getElementById('v7YtStatusBanner');
     if (!statusBanner || !statusBanner.parentNode) return;
@@ -1100,32 +1253,8 @@
 
     const wrap = document.createElement('div');
     wrap.id = 'v12YtHubExtras';
-    wrap.className = 'v12-yt-hub-extras flex flex-col gap-2.5';
+    wrap.className = 'v12-yt-hub-extras flex flex-col gap-2';
 
-    // A) Inbuilt uBlock Origin Lite Shield Control Strip (Zero Yandex Required)
-    const ubolBar = document.createElement('div');
-    ubolBar.id = 'v12UbolBar';
-    ubolBar.className = 'v12-ubol-bar rounded-xl px-3 py-2.5 flex flex-wrap items-center justify-between gap-2';
-    ubolBar.innerHTML = `
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="v12-ubol-shield-dot" aria-hidden="true">🛡</span>
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="text-[11px] font-extrabold tracking-wide v12-ubol-title">uBlock Origin Lite · Inbuilt</span>
-            <span id="v12UbolBadge" class="v12-ubol-badge mono text-[9.5px] font-bold px-2 py-0.5 rounded-full">OPTIMAL</span>
-          </div>
-          <div id="v12UbolStats" class="text-[10px] mono opacity-75 truncate">Built-in ad &amp; tracker shield · No Yandex browser needed</div>
-        </div>
-      </div>
-      <div class="flex items-center gap-1.5 flex-wrap">
-        <button type="button" data-ubol-mode="basic" class="v12-ubol-mode-btn text-[10px] font-bold px-2 py-1 rounded-lg">Basic</button>
-        <button type="button" data-ubol-mode="optimal" class="v12-ubol-mode-btn text-[10px] font-bold px-2 py-1 rounded-lg">Optimal</button>
-        <button type="button" data-ubol-mode="complete" class="v12-ubol-mode-btn text-[10px] font-bold px-2 py-1 rounded-lg">Complete</button>
-        <button type="button" id="btnV12OpenYtApp" class="daw-btn daw-btn-blue py-1 px-2.5 text-[10.5px] font-bold rounded-lg">▶ Ad-Free YT</button>
-      </div>
-    `;
-
-    // B) Instant Discovery Mood/Genre Chips Row
     const moodRow = document.createElement('div');
     moodRow.id = 'v12YtMoodRow';
     moodRow.className = 'v12-yt-chip-scroll flex items-center gap-1.5 overflow-x-auto pb-1';
@@ -1143,58 +1272,12 @@
       moodRow.appendChild(btn);
     });
 
-    // C) Recent Searches Chips Row (persisted in localStorage)
     const recentRow = document.createElement('div');
     recentRow.id = 'v12YtRecentRow';
     recentRow.className = 'hidden flex items-center gap-1.5 flex-wrap';
 
-    wrap.append(ubolBar, moodRow, recentRow);
+    wrap.append(moodRow, recentRow);
     statusBanner.parentNode.insertBefore(wrap, statusBanner);
-
-    function refreshUbolUi(statusObj) {
-      let st = statusObj;
-      if (!st && window.AndroidBridge && typeof window.AndroidBridge.getUBlockLiteStatusJson === 'function') {
-        try { st = JSON.parse(window.AndroidBridge.getUBlockLiteStatusJson() || '{}'); } catch (_) {}
-      }
-      if (!st || typeof st !== 'object') return;
-      const mode = String(st.mode || 'optimal').toLowerCase();
-      const enabled = st.enabled !== false;
-      const badge = ubolBar.querySelector('#v12UbolBadge');
-      const stats = ubolBar.querySelector('#v12UbolStats');
-      if (badge) badge.textContent = enabled ? String(st.modeLabel || mode).toUpperCase() : 'PAUSED';
-      if (stats) {
-        const sess = Number(st.sessionBlocked) || 0;
-        const life = Number(st.lifetimeBlocked) || 0;
-        const rules = Number(st.activeRuleCount) || 0;
-        stats.textContent = `${rules} rules active · ${sess} blocked now · ${life} total · No external browser needed`;
-      }
-      ubolBar.querySelectorAll('[data-ubol-mode]').forEach((b) => {
-        b.classList.toggle('is-active-mode', enabled && b.dataset.ubolMode === mode);
-      });
-    }
-
-    ubolBar.querySelectorAll('[data-ubol-mode]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const mode = b.dataset.ubolMode;
-        if (window.AndroidBridge && typeof window.AndroidBridge.setUBlockLiteOption === 'function') {
-          try {
-            const next = JSON.parse(window.AndroidBridge.setUBlockLiteOption('mode', mode) || '{}');
-            refreshUbolUi(next);
-            if (typeof window.toast === 'function') window.toast(`🛡 uBlock Origin Lite: ${next.modeLabel || mode} Mode`);
-            return;
-          } catch (_) {}
-        }
-        refreshUbolUi({ enabled: true, mode, modeLabel: mode });
-      });
-    });
-
-    ubolBar.querySelector('#btnV12OpenYtApp')?.addEventListener('click', () => {
-      if (window.AndroidBridge && typeof window.AndroidBridge.openYouTubeVideoInApp === 'function') {
-        window.AndroidBridge.openYouTubeVideoInApp('');
-      } else if (window.AndroidBridge && typeof window.AndroidBridge.openYouTubeBrowser === 'function') {
-        window.AndroidBridge.openYouTubeBrowser();
-      }
-    });
 
     function loadRecentSearches() {
       try {
@@ -1265,12 +1348,10 @@
       }
     };
 
-    // Auto-hydrate live YouTube Discovery results once when user first visits YouTube Hub
     let autoHydrated = false;
     const ytTabBtn = document.querySelector('[data-v7-tab="youtube"]');
     if (ytTabBtn) {
       ytTabBtn.addEventListener('click', () => {
-        refreshUbolUi();
         if (autoHydrated) return;
         autoHydrated = true;
         const input = document.getElementById('v7YtInput');
@@ -1284,7 +1365,6 @@
       });
     }
 
-    refreshUbolUi();
     renderRecentSearches();
   }
 
@@ -1293,7 +1373,7 @@
     wireMiniPlayerProgressRail();
     wireShortcuts();
     mountSealAndReVancedCard();
-    mountGeminiMusicStudioCard();
+    mountGeminiDawCoProducerCard();
     mountPlayerListeningEnhancements();
     mountYouTubeHubEnhancements();
   };

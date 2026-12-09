@@ -181,6 +181,7 @@ class ListeningEffects {
 
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
+    @Suppress("DEPRECATION")
     private var virtualizer: Virtualizer? = null
     private var reverb: PresetReverb? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
@@ -198,6 +199,7 @@ class ListeningEffects {
         private set
 
     @OptIn(UnstableApi::class)
+    @Suppress("DEPRECATION")
     fun apply(
         player: ExoPlayer,
         profile: Profile,

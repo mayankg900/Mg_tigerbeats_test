@@ -263,7 +263,7 @@ html.light-theme #btnV7PlayPause.v11-play-orb-modern {
 }
 
 html.light-theme #v10SealProCard,
-html.light-theme #v10GeminiStudioCard {
+html.light-theme #v10GeminiDawCard {
   background: linear-gradient(145deg, rgba(255, 246, 249, 0.86), rgba(252, 226, 238, 0.82)) !important;
   border-color: rgba(225, 29, 116, 0.36) !important;
   color: #3b0a22 !important;
@@ -335,14 +335,14 @@ html.light-theme #v94MainBottomNav .v7-nav-tab.active {
 #v7ScreenPlayer .studio-panel,
 #ytAndroidHub .studio-panel,
 #v10SealProCard,
-#v10GeminiStudioCard,
+#v10GeminiDawCard,
 #v7YtResultsGrid > * {
   position: relative;
   transition: transform 150ms cubic-bezier(0.2, 0.0, 0.0, 1.0), border-color 160ms ease, box-shadow 200ms ease;
 }
 
 html:not(.light-theme) #v10SealProCard,
-html:not(.light-theme) #v10GeminiStudioCard {
+html:not(.light-theme) #v10GeminiDawCard {
   background: linear-gradient(145deg, var(--liquid-panel-1), var(--liquid-panel-2)) !important;
   border: 1px solid rgba(var(--liquid-rim), 0.42) !important;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48), 0 0 20px rgba(var(--liquid-rim), 0.14), inset 0 1px 0 var(--liquid-specular);
@@ -363,7 +363,7 @@ html.hyper-liquid-fx #v7DiscCanvas {
   filter: drop-shadow(0 0 16px rgba(var(--liquid-rim), 0.34));
 }
 
-html.hyper-liquid-fx #v10GeminiStudioCard,
+html.hyper-liquid-fx #v10GeminiDawCard,
 html.hyper-liquid-fx #v10SealProCard {
   border-color: rgba(var(--liquid-rim), 0.72) !important;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52), 0 0 24px rgba(var(--liquid-rim), 0.28) !important;
@@ -1068,92 +1068,10 @@ html.obsidian-fury-armaco .obsidian-rose-hero {
   display: block;
 }
 
-html.obsidian-fury-armaco #splash {
-  background:
-    radial-gradient(ellipse at 50% 24%, rgba(168, 13, 37, 0.24), transparent 56%),
-    radial-gradient(ellipse at 50% 88%, rgba(229, 29, 54, 0.12), transparent 52%),
-    #08090C !important;
-}
-
-html.obsidian-fury-armaco #splash .splash-glass-card {
-  background: linear-gradient(165deg, rgba(23, 25, 31, 0.94) 0%, rgba(16, 17, 21, 0.97) 58%, rgba(8, 9, 12, 0.99) 100%) !important;
-  border: 1px solid rgba(195, 198, 205, 0.16) !important;
-  border-top: 2px solid #E51D36 !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 83, 109, 0.22),
-    0 28px 64px rgba(0, 0, 0, 0.95),
-    0 0 40px rgba(168, 13, 37, 0.24) !important;
-}
-
-html.obsidian-fury-armaco #splashTitle {
-  background: linear-gradient(95deg, #F5F5F7 0%, #FF536D 54%, #E51D36 100%) !important;
-  -webkit-background-clip: text !important;
-  background-clip: text !important;
-  color: transparent !important;
-}
-
-html.obsidian-fury-armaco #splashCta {
-  background: linear-gradient(135deg, #E51D36 0%, #A80D25 100%) !important;
-  border: 1px solid rgba(255, 83, 109, 0.72) !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 10px 28px rgba(229, 29, 54, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
-}
-
-html.obsidian-fury-armaco #splashAutoBar {
-  background: linear-gradient(90deg, #FF536D 0%, #FFFFFF 65%, #C3C6CD 100%);
-}
-
 #v94MainBottomNav .v7-nav-tab {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
-html.obsidian-fury-armaco #v10ThemeDock {
-  background: rgba(16, 17, 21, 0.92);
-  border-color: rgba(229, 29, 54, 0.42);
-}
-
-html.obsidian-fury-armaco #v10ThemeDock .v10-theme-chip.active {
-  background: linear-gradient(135deg, rgba(229, 29, 54, 0.34), rgba(168, 13, 37, 0.24));
-  border-color: #E51D36;
-  color: #F5F5F7;
-  box-shadow: 0 0 14px rgba(229, 29, 54, 0.42), inset 0 1px 0 rgba(255, 83, 109, 0.32);
-}
-
-html.obsidian-fury-armaco #v11ModernGlassCard {
-  background: linear-gradient(160deg, rgba(32, 35, 43, 0.76), rgba(16, 17, 21, 0.90));
-  border: 1px solid rgba(195, 198, 205, 0.16);
-  border-top: 1px solid rgba(229, 29, 54, 0.46);
-  box-shadow: inset 0 1px 0 rgba(255, 83, 109, 0.16), 0 14px 32px -16px rgba(0, 0, 0, 0.88);
-}
-
-html.obsidian-fury-armaco #v7PlayerTitle {
-  color: #F5F5F7 !important;
-}
-
-html.obsidian-fury-armaco #v7PlayerSub,
-html.obsidian-fury-armaco #v7TimeCur {
-  color: #FF536D !important;
-}
-
-html.obsidian-fury-armaco #v7TimeDur {
-  color: #9B9FA9 !important;
-}
-
-html.obsidian-fury-armaco #v7SeekSlider {
-  accent-color: #E51D36;
-}
-
-html.obsidian-fury-armaco #v94MainBottomNav {
-  border-top: 1px solid rgba(229, 29, 54, 0.44) !important;
-}
-
-html.obsidian-fury-armaco #v94MainBottomNav .v7-nav-tab[aria-selected="true"],
-html.obsidian-fury-armaco #v94MainBottomNav .v7-nav-tab.active {
-  background: linear-gradient(135deg, rgba(229, 29, 54, 0.28), rgba(168, 13, 37, 0.20)) !important;
-  border-color: rgba(255, 83, 109, 0.65) !important;
-  color: #F5F5F7 !important;
-  box-shadow: inset 0 1px 0 rgba(255, 83, 109, 0.28), 0 0 14px rgba(229, 29, 54, 0.30) !important;
-}
 
 

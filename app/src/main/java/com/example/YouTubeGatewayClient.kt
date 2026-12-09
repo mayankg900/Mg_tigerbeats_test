@@ -47,15 +47,15 @@ object YouTubeGatewayClient {
     }
 
     const val UA_CHROME_MOBILE =
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
     private const val UA_BROWSER =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
     private const val UA_IOS_YT =
-        "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+        "com.google.ios.youtube/21.02.3 (iPhone17,1; U; CPU iOS 18_7 like Mac OS X;)"
     private const val UA_ANDROID_VR =
-        "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+        "com.google.android.apps.youtube.vr.oculus/1.71.26 (Linux; U; Android 14; eureka-user Build/UP1A.231005.007) gzip"
     private const val UA_ANDROID_MUSIC =
-        "com.google.android.apps.youtube.music/7.29.52 (Linux; U; Android 14) gzip"
+        "com.google.android.apps.youtube.music/8.42.54 (Linux; U; Android 15) gzip"
     private const val UA_TV_EMBED =
         "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version"
 
@@ -434,13 +434,21 @@ object YouTubeGatewayClient {
             }
         }
 
-        // Fast direct InnerTube clients first (IOS, ANDROID_VR, ANDROID_MUSIC, TV_EMBEDDED)
+        // Fast direct InnerTube clients first (ANDROID_VR, WEB_EMBEDDED, TV, IOS, ANDROID_MUSIC, TV_EMBEDDED)
         val profiles = if (wantVideo) {
-            listOf(InnerTubeClientProfile.IOS, InnerTubeClientProfile.ANDROID_VR, InnerTubeClientProfile.TV_EMBEDDED)
+            listOf(
+                InnerTubeClientProfile.ANDROID_VR,
+                InnerTubeClientProfile.WEB_EMBEDDED,
+                InnerTubeClientProfile.TV_SIMPLY,
+                InnerTubeClientProfile.IOS,
+                InnerTubeClientProfile.TV_EMBEDDED
+            )
         } else {
             listOf(
-                InnerTubeClientProfile.IOS,
                 InnerTubeClientProfile.ANDROID_VR,
+                InnerTubeClientProfile.WEB_EMBEDDED,
+                InnerTubeClientProfile.TV_SIMPLY,
+                InnerTubeClientProfile.IOS,
                 InnerTubeClientProfile.ANDROID_MUSIC,
                 InnerTubeClientProfile.TV_EMBEDDED
             )
@@ -533,12 +541,12 @@ object YouTubeGatewayClient {
             }
         }
 
-        // Wave 1: Fastest primary InnerTube clients in parallel (IOS + ANDROID_VR)
-        collectParallelWave(listOf(InnerTubeClientProfile.IOS, InnerTubeClientProfile.ANDROID_VR))
+        // Wave 1: Fastest primary InnerTube clients in parallel (ANDROID_VR + WEB_EMBEDDED)
+        collectParallelWave(listOf(InnerTubeClientProfile.ANDROID_VR, InnerTubeClientProfile.WEB_EMBEDDED))
 
-        // Wave 2: Only if Wave 1 found 0 verified streams, race ANDROID_MUSIC + TV_EMBEDDED in parallel
+        // Wave 2: Only if Wave 1 found 0 verified streams, race TV_SIMPLY + IOS + ANDROID_MUSIC in parallel
         if (results.isEmpty()) {
-            collectParallelWave(listOf(InnerTubeClientProfile.ANDROID_MUSIC, InnerTubeClientProfile.TV_EMBEDDED))
+            collectParallelWave(listOf(InnerTubeClientProfile.TV_SIMPLY, InnerTubeClientProfile.IOS, InnerTubeClientProfile.ANDROID_MUSIC))
         }
 
         if (results.isEmpty()) {
@@ -557,7 +565,7 @@ object YouTubeGatewayClient {
             }
         }
         if (results.isEmpty() && unverifiedFallback != null) {
-            results.add(unverifiedFallback!!)
+            results.add(unverifiedFallback)
         }
 
         if (results.isNotEmpty() && proxyUrl.isNullOrBlank()) {
@@ -676,35 +684,56 @@ object YouTubeGatewayClient {
         val clientName: String,
         val clientIdHeader: String,
         val clientVersion: String,
-        val userAgent: String
+        val userAgent: String,
+        val acceptsWebPoToken: Boolean
     ) {
-        IOS(
-            label = "InnerTube iOS",
-            clientName = "IOS",
-            clientIdHeader = "5",
-            clientVersion = "20.10.4",
-            userAgent = UA_IOS_YT
-        ),
         ANDROID_VR(
             label = "InnerTube VR",
             clientName = "ANDROID_VR",
             clientIdHeader = "28",
-            clientVersion = "1.61.48",
-            userAgent = UA_ANDROID_VR
+            clientVersion = "1.71.26",
+            userAgent = UA_ANDROID_VR,
+            acceptsWebPoToken = false
+        ),
+        WEB_EMBEDDED(
+            label = "InnerTube Embed",
+            clientName = "WEB_EMBEDDED_PLAYER",
+            clientIdHeader = "56",
+            clientVersion = "1.20260401.01.00",
+            userAgent = UA_CHROME_MOBILE,
+            acceptsWebPoToken = true
+        ),
+        TV_SIMPLY(
+            label = "InnerTube TV",
+            clientName = "TVHTML5",
+            clientIdHeader = "7",
+            clientVersion = "7.20260401.12.00",
+            userAgent = UA_TV_EMBED,
+            acceptsWebPoToken = true
+        ),
+        IOS(
+            label = "InnerTube iOS",
+            clientName = "IOS",
+            clientIdHeader = "5",
+            clientVersion = "21.02.3",
+            userAgent = UA_IOS_YT,
+            acceptsWebPoToken = false
         ),
         ANDROID_MUSIC(
             label = "InnerTube Music",
             clientName = "ANDROID_MUSIC",
             clientIdHeader = "21",
-            clientVersion = "7.29.52",
-            userAgent = UA_ANDROID_MUSIC
+            clientVersion = "8.42.54",
+            userAgent = UA_ANDROID_MUSIC,
+            acceptsWebPoToken = false
         ),
         TV_EMBEDDED(
-            label = "InnerTube TV",
+            label = "InnerTube TV Embed",
             clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
             clientIdHeader = "85",
             clientVersion = "2.0",
-            userAgent = UA_TV_EMBED
+            userAgent = UA_TV_EMBED,
+            acceptsWebPoToken = true
         )
     }
 
@@ -725,34 +754,38 @@ object YouTubeGatewayClient {
             when (profile) {
                 InnerTubeClientProfile.IOS -> {
                     clientObj.put("deviceMake", "Apple")
-                        .put("deviceModel", "iPhone16,2")
+                        .put("deviceModel", "iPhone17,1")
                         .put("osName", "iPhone")
-                        .put("osVersion", "18.3.2.22D82")
+                        .put("osVersion", "18.7.0.22H12")
                 }
                 InnerTubeClientProfile.ANDROID_VR -> {
                     clientObj.put("deviceMake", "Oculus")
                         .put("deviceModel", "Quest 3")
                         .put("osName", "Android")
-                        .put("osVersion", "12L")
-                        .put("androidSdkVersion", 32)
-                }
-                InnerTubeClientProfile.ANDROID_MUSIC -> {
-                    clientObj.put("osName", "Android")
                         .put("osVersion", "14")
                         .put("androidSdkVersion", 34)
                 }
+                InnerTubeClientProfile.ANDROID_MUSIC -> {
+                    clientObj.put("osName", "Android")
+                        .put("osVersion", "15")
+                        .put("androidSdkVersion", 35)
+                }
+                InnerTubeClientProfile.WEB_EMBEDDED,
                 InnerTubeClientProfile.TV_EMBEDDED -> {
                     clientObj.put("clientScreen", "EMBED")
+                }
+                InnerTubeClientProfile.TV_SIMPLY -> {
+                    clientObj.put("clientScreen", "WATCH")
                 }
             }
 
             val tokenBundle = appContext?.let { PoTokenManager.getCached(it) }
-            if (tokenBundle != null && tokenBundle.hasVisitorData) {
+            if (tokenBundle != null && tokenBundle.hasVisitorData && profile.acceptsWebPoToken) {
                 clientObj.put("visitorData", tokenBundle.visitorData)
             }
 
             val contextObj = JSONObject().put("client", clientObj)
-            if (profile == InnerTubeClientProfile.TV_EMBEDDED) {
+            if (profile == InnerTubeClientProfile.TV_EMBEDDED || profile == InnerTubeClientProfile.WEB_EMBEDDED) {
                 contextObj.put("thirdParty", JSONObject().put("embedUrl", "https://www.youtube.com/"))
             }
 
@@ -762,7 +795,8 @@ object YouTubeGatewayClient {
                 .put("racyCheckOk", true)
                 .put("context", contextObj)
 
-            if (tokenBundle != null && tokenBundle.isFresh() && !tokenBundle.poToken.isNullOrBlank()) {
+            // Only attach Web BotGuard PO Token to Web-family InnerTube clients; native Android/iOS clients reject Web PO tokens with 403.
+            if (profile.acceptsWebPoToken && tokenBundle != null && tokenBundle.isFresh() && !tokenBundle.poToken.isNullOrBlank()) {
                 payload.put(
                     "serviceIntegrityDimensions",
                     JSONObject().put("poToken", tokenBundle.poToken)
@@ -783,8 +817,13 @@ object YouTubeGatewayClient {
                 .header("Origin", if (profile == InnerTubeClientProfile.ANDROID_MUSIC) "https://music.youtube.com" else "https://www.youtube.com")
                 .header("Content-Type", "application/json")
                 .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            if (tokenBundle != null && tokenBundle.hasVisitorData) {
+            if (profile.acceptsWebPoToken && tokenBundle != null && tokenBundle.hasVisitorData) {
                 reqBuilder.header("X-Goog-Visitor-Id", tokenBundle.visitorData!!)
+            }
+            if (profile.acceptsWebPoToken) {
+                PoTokenManager.getYouTubeCookieHeader()?.let { cookie ->
+                    reqBuilder.header("Cookie", cookie)
+                }
             }
             val req = reqBuilder.build()
 
@@ -949,7 +988,7 @@ object YouTubeGatewayClient {
 
                 when {
                     preferAdaptive -> ResolvedStream(
-                        streamUrl = bestAdaptiveVidUrl!!,
+                        streamUrl = bestAdaptiveVidUrl,
                         title = title,
                         author = author,
                         mimeType = "video/mp4",
@@ -1091,7 +1130,7 @@ object YouTubeGatewayClient {
                         )
                     when {
                         preferAdaptive -> ResolvedStream(
-                            streamUrl = bestVidOnlyUrl!!,
+                            streamUrl = bestVidOnlyUrl,
                             title = title,
                             author = author,
                             mimeType = "video/mp4",
@@ -1251,7 +1290,7 @@ object YouTubeGatewayClient {
                         )
                     when {
                         preferAdaptive -> ResolvedStream(
-                            streamUrl = bestAdaptiveVidUrl!!,
+                            streamUrl = bestAdaptiveVidUrl,
                             title = title,
                             author = author,
                             mimeType = "video/mp4",

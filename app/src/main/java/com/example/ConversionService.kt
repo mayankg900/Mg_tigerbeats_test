@@ -68,6 +68,17 @@ class ConversionService : Service() {
             cancelCurrent()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_SAVE_PO_TOKEN) {
+            PoTokenManager.save(
+                context = this,
+                poToken = intent.getStringExtra("gvs_po_token"),
+                visitorData = intent.getStringExtra("visitor_data"),
+                source = "manual_override",
+                isManual = true,
+                playerPoToken = intent.getStringExtra("player_po_token")
+            )
+            return START_NOT_STICKY
+        }
         if (intent == null || intent.action != ACTION_START) return START_NOT_STICKY
         if (running) return START_NOT_STICKY
         running = true
@@ -86,24 +97,54 @@ class ConversionService : Service() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             else -> 0
         }
-        ServiceCompat.startForeground(
-            this,
-            NOTIFICATION_ID,
-            notification("Preparing download…", 0),
-            fgsType
-        )
+        try {
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                notification("Preparing download…", 0),
+                fgsType
+            )
+        } catch (fgsErr: Exception) {
+            Log.w("TigerBeats", "Primary FGS start fallback: ${fgsErr.message}")
+            try {
+                val fallbackType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                } else {
+                    0
+                }
+                ServiceCompat.startForeground(
+                    this,
+                    NOTIFICATION_ID,
+                    notification("Preparing download…", 0),
+                    fallbackType
+                )
+            } catch (_: Exception) {}
+        }
 
         val input = intent.getStringExtra("input")
         val source = intent.getStringExtra("source")
         val mode = intent.getStringExtra("mode")
         val rawQuality = intent.getIntExtra("quality", 0)
         val rawBitrate = intent.getIntExtra("bitrate", -1)
-        val isMp3 = (mode ?: "mp3").replace("yt-", "").equals("mp3", ignoreCase = true)
-        val quality = if (isMp3 && rawBitrate in 64..320) rawBitrate else rawQuality
+        val normalizedFormat = (mode ?: "mp3").replace("yt-", "").replace("audio-", "").replace("video-", "").lowercase(Locale.ROOT)
+        val isAudioOutput = normalizedFormat in setOf("mp3", "m4a", "wav", "flac")
+        val quality = if (isAudioOutput && rawBitrate in 64..320) rawBitrate else rawQuality
         val outName = intent.getStringExtra("outName")
         val proxyUrl = intent.getStringExtra("proxyUrl")
+        val reqGvsPoToken = intent.getStringExtra("poToken")
+        val reqPlayerPoToken = intent.getStringExtra("playerPoToken")
+        val reqVisitorData = intent.getStringExtra("visitorData")
+        val eqLow = intent.getFloatExtra("eqLow", 0f)
+        val eqMid = intent.getFloatExtra("eqMid", 0f)
+        val eqHigh = intent.getFloatExtra("eqHigh", 0f)
 
-        executor.execute { process(input, source, mode, quality, outName, proxyUrl) }
+        executor.execute {
+            process(
+                input, source, mode, quality, outName, proxyUrl,
+                reqGvsPoToken, reqPlayerPoToken, reqVisitorData,
+                eqLow, eqMid, eqHigh
+            )
+        }
         return START_NOT_STICKY
     }
 
@@ -113,12 +154,19 @@ class ConversionService : Service() {
         mode: String?,
         quality: Int,
         outputName: String?,
-        proxyUrl: String?
+        proxyUrl: String?,
+        reqGvsPoToken: String? = null,
+        reqPlayerPoToken: String? = null,
+        reqVisitorData: String? = null,
+        eqLow: Float = 0f,
+        eqMid: Float = 0f,
+        eqHigh: Float = 0f
     ) {
         try {
-            val format = (mode ?: "mp3").replace("yt-", "").lowercase(Locale.ROOT)
-            if (format != "mp3" && format != "mp4") {
-                throw IllegalArgumentException("Choose MP3 or MP4 output.")
+            val format = (mode ?: "mp3").replace("yt-", "").replace("audio-", "").replace("video-", "").lowercase(Locale.ROOT)
+            val supportedAudioFormats = setOf("mp3", "m4a", "wav", "flac")
+            if (format !in supportedAudioFormats && format != "mp4") {
+                throw IllegalArgumentException("Choose MP3, M4A, WAV, FLAC, or MP4 output.")
             }
             if (source != null && Uri.parse(source).scheme != "content") {
                 throw IllegalArgumentException("Choose a local file.")
@@ -152,48 +200,106 @@ class ConversionService : Service() {
                 copyInput(uri, rawCopy)
                 checkCancelled()
 
-                val targetExt = if (format == "mp4") "mp4" else "mp3"
+                val targetExt = format
                 val transcoded = File(dir, "transcoded.$targetExt")
-                val bitrate = if (format == "mp3" && quality in 64..320) quality else 320
-                update("FFmpeg converting to ${targetExt.uppercase(Locale.ROOT)}…", 48, "running", null, null)
-                val didTranscode = SealYtDlpEngine.transcodeWithBundledFfmpeg(
+                val bitrate = if (format in supportedAudioFormats && quality in 64..320) quality else 320
+                update("FFmpeg converting to ${targetExt.uppercase(Locale.ROOT)}…", 28, "running", null, null)
+                val didTranscode = SealYtDlpEngine.transcodeFormatWithBundledFfmpeg(
                     context = this,
                     inputFile = rawCopy,
                     outputFile = transcoded,
-                    toMp3 = (format == "mp3"),
+                    targetFormat = format,
                     bitrateKbps = bitrate,
-                    title = stripExtension(title)
+                    title = stripExtension(title),
+                    eqLow = eqLow,
+                    eqMid = eqMid,
+                    eqHigh = eqHigh,
+                    maxHeight = if (format == "mp4") quality else 0,
+                    onProgress = { ffPct, ffMsg ->
+                        if (!cancelled.get()) {
+                            val mapped = (28 + (ffPct * 0.65f).toInt()).coerceIn(28, 93)
+                            update(ffMsg, mapped, "running", null, null)
+                        }
+                    }
                 )
                 if (didTranscode) {
                     outputFile = transcoded
                     outExt = targetExt
-                    outMime = if (format == "mp4") "video/mp4" else "audio/mpeg"
-                } else {
+                    outMime = mimeForExtension(targetExt)
+                } else if (format in supportedAudioFormats) {
+                    // Fallback: extract native AAC/M4A audio track via Android MediaExtractor + MediaMuxer if input is video/container
+                    val extractedM4a = File(dir, "extracted_audio.m4a")
+                    if (extractAudioTrackNative(rawCopy, extractedM4a)) {
+                        outputFile = extractedM4a
+                        outExt = "m4a"
+                        outMime = "audio/mp4"
+                    } else if (srcExt.equals(format, ignoreCase = true)) {
+                        outputFile = rawCopy
+                        outExt = format
+                        outMime = mimeForExtension(format)
+                    } else {
+                        val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder unavailable" }
+                        throw IllegalStateException("FFmpeg could not convert this media to ${format.uppercase(Locale.ROOT)} ($ffErr).")
+                    }
+                } else if (srcExt.equals("mp4", ignoreCase = true)) {
                     outputFile = rawCopy
-                    outExt = srcExt
-                    outMime = if (format == "mp4") "video/mp4" else "audio/mpeg"
+                    outExt = "mp4"
+                    outMime = "video/mp4"
+                } else {
+                    val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder unavailable" }
+                    throw IllegalStateException("FFmpeg could not convert this video to MP4 ($ffErr).")
                 }
             } else {
                 val videoId = MediaLink.extractVideoId(targetUrl)
                 val wantVideo = format == "mp4"
                 val rvSettings = ReVancedEngine.getSettings(this)
                 val useSealFirst = rvSettings.downloadEngineMode == ReVancedEngine.ENGINE_SEAL_PERMANENT || rvSettings.preferYtDlpEngine
+                val needsAudioTranscode: (DownloadedMedia) -> Boolean = { media ->
+                    !wantVideo && (
+                        !media.extension.equals(format, ignoreCase = true) ||
+                            SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null
+                        )
+                }
+                val finalizeMedia: (DownloadedMedia) -> DownloadedMedia = { media ->
+                    when {
+                        needsAudioTranscode(media) -> maybeTranscodeAudioFormat(media, format, quality, dir, eqLow, eqMid, eqHigh)
+                        wantVideo && !media.extension.equals("mp4", ignoreCase = true) ->
+                            maybeTranscodeVideoToMp4(media, quality, dir)
+                        else -> media
+                    }
+                }
                 val downloaded = if (useSealFirst) {
                     try {
-                        runSealBackupDownload(targetUrl!!, wantVideo, quality, proxyUrl, dir, reason = "Seal Permanent Engine")
+                        val sealRes = runSealBackupDownload(
+                            targetUrl!!, wantVideo, quality, proxyUrl, dir,
+                            reason = "Seal Permanent Engine",
+                            reqGvsPoToken = reqGvsPoToken,
+                            reqPlayerPoToken = reqPlayerPoToken,
+                            reqVisitorData = reqVisitorData
+                        )
+                        finalizeMedia(sealRes)
                     } catch (e: CancelledException) {
                         throw e
                     } catch (sealErr: Exception) {
                         Log.w("TigerBeats", "Seal primary failed (${sealErr.message}); falling back to fast gateway path")
-                        val fast = if (videoId != null) {
-                            downloadFromYouTube(videoId, wantVideo, quality, proxyUrl, dir)
-                        } else {
-                            downloadFromDirectOrHls(targetUrl!!, wantVideo, quality, proxyUrl, dir)
-                        }
-                        if (!wantVideo && fast.extension != "mp3") {
-                            maybeTranscodeAudioToMp3(fast, quality, dir)
-                        } else {
-                            fast
+                        try {
+                            val fast = if (videoId != null) {
+                                downloadFromYouTube(videoId, wantVideo, quality, proxyUrl, dir)
+                            } else {
+                                downloadFromDirectOrHls(targetUrl!!, wantVideo, quality, proxyUrl, dir)
+                            }
+                            finalizeMedia(fast)
+                        } catch (e: CancelledException) {
+                            throw e
+                        } catch (fastErr: Exception) {
+                            val sealReason = sealErr.message?.trim().orEmpty().take(160)
+                            val fastReason = fastErr.message?.trim().orEmpty().take(120)
+                            val combined = if (sealReason.isNotEmpty()) {
+                                "yt-dlp: $sealReason | Gateway: $fastReason"
+                            } else {
+                                fastReason.ifEmpty { "Conversion failed" }
+                            }
+                            throw IllegalStateException(combined, sealErr)
                         }
                     }
                 } else {
@@ -203,17 +309,19 @@ class ConversionService : Service() {
                         } else {
                             downloadFromDirectOrHls(targetUrl!!, wantVideo, quality, proxyUrl, dir)
                         }
-                        // If user requested MP3 and fast download produced M4A/WebM, encode real MP3 via bundled FFmpeg
-                        if (!wantVideo && fast.extension != "mp3") {
-                            maybeTranscodeAudioToMp3(fast, quality, dir)
-                        } else {
-                            fast
-                        }
+                        finalizeMedia(fast)
                     } catch (e: CancelledException) {
                         throw e
                     } catch (fastErr: Exception) {
                         Log.w("TigerBeats", "Fast path failed (${fastErr.message}); activating Seal yt-dlp + FFmpeg + PO Token backup")
-                        runSealBackupDownload(targetUrl!!, wantVideo, quality, proxyUrl, dir, reason = "Backup yt-dlp")
+                        val sealRes = runSealBackupDownload(
+                            targetUrl!!, wantVideo, quality, proxyUrl, dir,
+                            reason = "Backup yt-dlp",
+                            reqGvsPoToken = reqGvsPoToken,
+                            reqPlayerPoToken = reqPlayerPoToken,
+                            reqVisitorData = reqVisitorData
+                        )
+                        finalizeMedia(sealRes)
                     }
                 }
                 title = downloaded.title
@@ -244,7 +352,7 @@ class ConversionService : Service() {
             if (cancelled.get()) {
                 update("Conversion cancelled.", 0, "cancelled", null, null)
             } else {
-                update(ConversionFailure.classify(e).diagnostic(), 0, "error", null, null)
+                update(ConversionFailure.formatDetailedError(e), 0, "error", null, null)
             }
         } finally {
             activeYtDlpProcessId = null
@@ -259,23 +367,105 @@ class ConversionService : Service() {
         }
     }
 
-    private fun maybeTranscodeAudioToMp3(raw: DownloadedMedia, quality: Int, dir: File): DownloadedMedia {
+    private fun mimeForExtension(ext: String): String = when (ext.lowercase(Locale.ROOT)) {
+        "mp3" -> "audio/mpeg"
+        "m4a" -> "audio/mp4"
+        "wav" -> "audio/wav"
+        "flac" -> "audio/flac"
+        "mp4" -> "video/mp4"
+        else -> "audio/mpeg"
+    }
+
+    private fun maybeTranscodeAudioFormat(
+        raw: DownloadedMedia,
+        targetFormat: String,
+        quality: Int,
+        dir: File,
+        eqLow: Float = 0f,
+        eqMid: Float = 0f,
+        eqHigh: Float = 0f
+    ): DownloadedMedia {
         checkCancelled()
-        val mp3Dest = File(dir, "encoded_track.mp3")
+        val fmt = targetFormat.lowercase(Locale.ROOT)
+        val dest = File(dir, "encoded_track.$fmt")
         val bitrate = if (quality in 64..320) quality else 320
-        update("FFmpeg encoding ${bitrate}k MP3…", 88, "running", null, null)
-        val ok = SealYtDlpEngine.transcodeWithBundledFfmpeg(
+        val eqSuffix = if (SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null) " + EQ" else ""
+        val rateLabel = if (fmt == "wav" || fmt == "flac") fmt.uppercase(Locale.ROOT) else "${bitrate}k ${fmt.uppercase(Locale.ROOT)}"
+        update("FFmpeg encoding $rateLabel$eqSuffix…", 74, "running", null, null)
+        var ok = SealYtDlpEngine.transcodeFormatWithBundledFfmpeg(
             context = this,
             inputFile = raw.file,
-            outputFile = mp3Dest,
-            toMp3 = true,
+            outputFile = dest,
+            targetFormat = fmt,
             bitrateKbps = bitrate,
-            title = raw.title
+            title = raw.title,
+            eqLow = eqLow,
+            eqMid = eqMid,
+            eqHigh = eqHigh,
+            onProgress = { ffPct, ffMsg ->
+                if (!cancelled.get()) {
+                    val mapped = (74 + (ffPct * 0.20f).toInt()).coerceIn(74, 94)
+                    update(ffMsg, mapped, "running", null, null)
+                }
+            }
+        )
+        if (!ok && !cancelled.get() && SealYtDlpEngine.repairFfmpegIfNeeded(this)) {
+            dest.delete()
+            ok = SealYtDlpEngine.transcodeFormatWithBundledFfmpeg(
+                context = this,
+                inputFile = raw.file,
+                outputFile = dest,
+                targetFormat = fmt,
+                bitrateKbps = bitrate,
+                title = raw.title,
+                eqLow = eqLow,
+                eqMid = eqMid,
+                eqHigh = eqHigh,
+                onProgress = { ffPct, ffMsg ->
+                    if (!cancelled.get()) {
+                        val mapped = (74 + (ffPct * 0.20f).toInt()).coerceIn(74, 94)
+                        update(ffMsg, mapped, "running", null, null)
+                    }
+                }
+            )
+        }
+        return if (ok) {
+            raw.file.delete()
+            DownloadedMedia(dest, raw.title, mimeForExtension(fmt), fmt)
+        } else {
+            // Preserve playable M4A/MP3 raw download if FFmpeg binary is unavailable on an exotic ABI
+            Log.w("TigerBeats", "FFmpeg stage skipped (${SealYtDlpEngine.getLastFfmpegError()}); keeping ${raw.extension}")
+            raw
+        }
+    }
+
+    private fun maybeTranscodeVideoToMp4(
+        raw: DownloadedMedia,
+        maxHeight: Int,
+        dir: File
+    ): DownloadedMedia {
+        checkCancelled()
+        val dest = File(dir, "encoded_video.mp4")
+        update("FFmpeg converting video to MP4…", 82, "running", null, null)
+        val ok = SealYtDlpEngine.transcodeFormatWithBundledFfmpeg(
+            context = this,
+            inputFile = raw.file,
+            outputFile = dest,
+            targetFormat = "mp4",
+            title = raw.title,
+            maxHeight = maxHeight,
+            onProgress = { ffPct, ffMsg ->
+                if (!cancelled.get()) {
+                    val mapped = (82 + (ffPct * 0.12f).toInt()).coerceIn(82, 94)
+                    update(ffMsg, mapped, "running", null, null)
+                }
+            }
         )
         return if (ok) {
             raw.file.delete()
-            DownloadedMedia(mp3Dest, raw.title, "audio/mpeg", "mp3")
+            DownloadedMedia(dest, raw.title, "video/mp4", "mp4")
         } else {
+            Log.w("TigerBeats", "FFmpeg MP4 remux skipped (${SealYtDlpEngine.getLastFfmpegError()}); keeping ${raw.extension}")
             raw
         }
     }
@@ -286,18 +476,26 @@ class ConversionService : Service() {
         quality: Int,
         proxyUrl: String?,
         dir: File,
-        reason: String
+        reason: String,
+        reqGvsPoToken: String? = null,
+        reqPlayerPoToken: String? = null,
+        reqVisitorData: String? = null
     ): DownloadedMedia {
         checkCancelled()
         val isYt = MediaLink.extractVideoId(url) != null
-        val client = YouTubeGatewayClient.buildClient(proxyUrl)
+        val cached = if (isYt) PoTokenManager.getCached(this) else null
+        // Never block cookieless android_vr for 4.5s waiting on headless WebView PO minting;
+        // use any cached token immediately and warm a fresh token asynchronously in the background.
+        if (isYt && cached != null && !cached.isFresh() && reqGvsPoToken.isNullOrBlank() && reqPlayerPoToken.isNullOrBlank()) {
+            PoTokenManager.mintPoTokenAsync(this)
+        }
         val tokenBundle = if (isYt) {
-            update("$reason · Minting PO Token…", 6, "running", null, null)
-            PoTokenManager.ensureTokenBundleBlocking(this, client, timeoutMs = 6500L)
+            PoTokenManager.mergeOverrides(cached, reqGvsPoToken, reqPlayerPoToken, reqVisitorData)
         } else {
             null
         }
         checkCancelled()
+        update("$reason · Starting yt-dlp…", 6, "running", null, null)
         val result = SealYtDlpEngine.downloadWithYtDlp(
             context = this,
             url = url,
@@ -333,15 +531,22 @@ class ConversionService : Service() {
     ): DownloadedMedia {
         update("Resolving verified media streams…", 4, "running", null, null)
         val client = YouTubeGatewayClient.buildClient(proxyUrl)
-        val candidates = YouTubeGatewayClient.resolveStreamCandidates(videoId, wantVideo, quality, proxyUrl)
+        val candidates = ArrayList(YouTubeGatewayClient.resolveStreamCandidates(videoId, wantVideo, quality, proxyUrl))
+        if (candidates.isEmpty()) {
+            update("Resolving via built-in YouTube engine…", 7, "running", null, null)
+            PoTokenManager.resolveStreamViaWebViewBlocking(this, videoId, wantVideo)?.let { candidates.add(it) }
+        }
         if (candidates.isEmpty()) {
             throw IllegalStateException("The site did not provide a compatible ${if (wantVideo) "MP4" else "audio"} stream.")
         }
 
         var lastError: Exception? = null
         val triedHls = HashSet<String>()
+        var triedWebViewHarvester = candidates.any { it.gatewayName.startsWith("WebView Live") }
 
-        for ((index, candidate) in candidates.withIndex()) {
+        var index = 0
+        while (index < candidates.size) {
+            val candidate = candidates[index]
             checkCancelled()
             val candidateFile = File(dir, "cand_$index.tmp")
             try {
@@ -350,6 +555,7 @@ class ConversionService : Service() {
                     if (triedHls.add(candidate.streamUrl)) {
                         return downloadHlsPlaylist(client, candidate.streamUrl, candidate.userAgent, candidate.title, quality, dir)
                     }
+                    index++
                     continue
                 }
 
@@ -375,14 +581,14 @@ class ConversionService : Service() {
                         )
                         if (vidWritten >= MIN_VALID_MEDIA_BYTES && audWritten >= MIN_VALID_MEDIA_BYTES) {
                             val muxedFile = File(dir, "verified_hd.mp4")
-                            update("FFmpeg muxing HD video + audio…", 90, "running", null, null)
+                            update("Muxing HD video + audio…", 90, "running", null, null)
                             val ok = SealYtDlpEngine.muxVideoAndAudioWithFfmpeg(
                                 context = this,
                                 videoFile = vidTmp,
                                 audioFile = audTmp,
                                 outputFile = muxedFile,
                                 title = candidate.title
-                            )
+                            ) || muxVideoAndAudioNative(vidTmp, audTmp, muxedFile)
                             if (ok) {
                                 vidTmp.delete()
                                 audTmp.delete()
@@ -438,6 +644,13 @@ class ConversionService : Service() {
                         Log.w("TigerBeats", "HLS fallback failed: ${hlsErr.message}")
                     }
                 }
+            }
+            index++
+            if (index >= candidates.size && !triedWebViewHarvester) {
+                triedWebViewHarvester = true
+                checkCancelled()
+                update("Verifying stream via built-in browser…", 11, "running", null, null)
+                PoTokenManager.resolveStreamViaWebViewBlocking(this, videoId, wantVideo)?.let { candidates.add(it) }
             }
         }
 
@@ -535,12 +748,13 @@ class ConversionService : Service() {
         var offset = 0L
         var lastPct = 8
         var chunkIndex = 0
+        var forceDirectStream = false
         val buf = ByteArray(65536)
 
         FileOutputStream(dest).use { out ->
             while (true) {
                 checkCancelled()
-                val useChunked = isGoogleVideo || totalExpected > CHUNK_SIZE_BYTES
+                val useChunked = !forceDirectStream && (isGoogleVideo || totalExpected > CHUNK_SIZE_BYTES)
                 val chunkEnd = if (totalExpected > 0L) {
                     minOf(offset + CHUNK_SIZE_BYTES - 1L, totalExpected - 1L)
                 } else {
@@ -558,6 +772,11 @@ class ConversionService : Service() {
                     .header("User-Agent", userAgent)
                     .header("Accept", "*/*")
 
+                if (isGoogleVideo) {
+                    reqBuilder.header("Origin", "https://www.youtube.com")
+                    reqBuilder.header("Referer", "https://www.youtube.com/")
+                }
+
                 if (!isGoogleVideo && useChunked) {
                     reqBuilder.header("Range", "bytes=$offset-$chunkEnd")
                 }
@@ -568,10 +787,15 @@ class ConversionService : Service() {
                 var responseCode: Int
                 var isPartial = false
                 var upstreamTotal = -1L
+                var retryDirectWithoutRange = false
 
                 call.execute().use { resp ->
                     responseCode = resp.code
                     if (!resp.isSuccessful) {
+                        if (responseCode == 403 && isGoogleVideo && useChunked && offset == 0L && !forceDirectStream) {
+                            retryDirectWithoutRange = true
+                            return@use
+                        }
                         throw IllegalStateException("HTTP error $responseCode")
                     }
                     val rawMime = resp.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT).orEmpty()
@@ -623,6 +847,10 @@ class ConversionService : Service() {
                     }
                 }
                 activeCall = null
+                if (retryDirectWithoutRange) {
+                    forceDirectStream = true
+                    continue
+                }
                 chunkIndex++
 
                 if (!useChunked || (!isPartial && responseCode == 200)) break
@@ -812,7 +1040,16 @@ class ConversionService : Service() {
             "TigerBeatsStudio"
         )
         if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("Could not create the Downloads folder.")
-        val dest = File(dir, name)
+        var dest = File(dir, name)
+        if (dest.exists()) {
+            val base = stripExtension(name)
+            val ext = extensionNoDot(name)
+            var suffix = 1
+            while (dest.exists() && suffix < 100) {
+                dest = File(dir, if (ext.isNotEmpty()) "${base}_$suffix.$ext" else "${base}_$suffix")
+                suffix++
+            }
+        }
         if (!dest.createNewFile()) throw IllegalStateException("Output already exists.")
         var saved = false
         try {
@@ -843,6 +1080,131 @@ class ConversionService : Service() {
             return result
         } finally {
             if (!saved) dest.delete()
+        }
+    }
+
+    /**
+     * Native Android zero-FFmpeg fallback muxer for adaptive H.264/HEVC MP4 video + AAC M4A audio
+     * so HD MP4 downloads still succeed even if the bundled FFmpeg binary fails on a device.
+     */
+    private fun muxVideoAndAudioNative(videoFile: File, audioFile: File, outputFile: File): Boolean {
+        val vidExtractor = android.media.MediaExtractor()
+        val audExtractor = android.media.MediaExtractor()
+        var muxer: android.media.MediaMuxer? = null
+        return try {
+            vidExtractor.setDataSource(videoFile.absolutePath)
+            audExtractor.setDataSource(audioFile.absolutePath)
+            var vidIdx = -1
+            var vidFormat: android.media.MediaFormat? = null
+            for (i in 0 until vidExtractor.trackCount) {
+                val fmt = vidExtractor.getTrackFormat(i)
+                if (fmt.getString(android.media.MediaFormat.KEY_MIME).orEmpty().startsWith("video/")) {
+                    vidIdx = i
+                    vidFormat = fmt
+                    break
+                }
+            }
+            var audIdx = -1
+            var audFormat: android.media.MediaFormat? = null
+            for (i in 0 until audExtractor.trackCount) {
+                val fmt = audExtractor.getTrackFormat(i)
+                if (fmt.getString(android.media.MediaFormat.KEY_MIME).orEmpty().startsWith("audio/")) {
+                    audIdx = i
+                    audFormat = fmt
+                    break
+                }
+            }
+            if (vidIdx < 0 || vidFormat == null || audIdx < 0 || audFormat == null) return false
+
+            vidExtractor.selectTrack(vidIdx)
+            audExtractor.selectTrack(audIdx)
+            outputFile.delete()
+            muxer = android.media.MediaMuxer(outputFile.absolutePath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val muxVidTrack = muxer.addTrack(vidFormat)
+            val muxAudTrack = muxer.addTrack(audFormat)
+            muxer.start()
+
+            val buf = java.nio.ByteBuffer.allocate(512 * 1024)
+            val info = android.media.MediaCodec.BufferInfo()
+
+            fun copyTrack(ext: android.media.MediaExtractor, muxTrack: Int) {
+                while (true) {
+                    checkCancelled()
+                    val size = ext.readSampleData(buf, 0)
+                    if (size < 0) break
+                    info.offset = 0
+                    info.size = size
+                    info.presentationTimeUs = ext.sampleTime.coerceAtLeast(0L)
+                    info.flags = if ((ext.sampleFlags and android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                        android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME
+                    } else {
+                        0
+                    }
+                    muxer.writeSampleData(muxTrack, buf, info)
+                    ext.advance()
+                }
+            }
+            copyTrack(vidExtractor, muxVidTrack)
+            copyTrack(audExtractor, muxAudTrack)
+            muxer.stop()
+            outputFile.isFile && outputFile.length() >= MIN_VALID_MEDIA_BYTES
+        } catch (e: Exception) {
+            Log.w("TigerBeats", "Native MediaMuxer HD fallback failed: ${e.message}")
+            outputFile.delete()
+            false
+        } finally {
+            try { muxer?.release() } catch (_: Exception) {}
+            try { vidExtractor.release() } catch (_: Exception) {}
+            try { audExtractor.release() } catch (_: Exception) {}
+        }
+    }
+
+    private fun extractAudioTrackNative(inputFile: File, outputFile: File): Boolean {
+        val extractor = android.media.MediaExtractor()
+        var muxer: android.media.MediaMuxer? = null
+        return try {
+            extractor.setDataSource(inputFile.absolutePath)
+            var audioTrackIdx = -1
+            var audioFormat: android.media.MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val fmt = extractor.getTrackFormat(i)
+                val mime = fmt.getString(android.media.MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("audio/")) {
+                    audioTrackIdx = i
+                    audioFormat = fmt
+                    break
+                }
+            }
+            if (audioTrackIdx < 0 || audioFormat == null) return false
+            extractor.selectTrack(audioTrackIdx)
+            muxer = android.media.MediaMuxer(outputFile.absolutePath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val muxTrack = muxer.addTrack(audioFormat)
+            muxer.start()
+            val buf = java.nio.ByteBuffer.allocate(256 * 1024)
+            val info = android.media.MediaCodec.BufferInfo()
+            while (true) {
+                checkCancelled()
+                val size = extractor.readSampleData(buf, 0)
+                if (size < 0) break
+                info.offset = 0
+                info.size = size
+                info.presentationTimeUs = extractor.sampleTime.coerceAtLeast(0L)
+                info.flags = if ((extractor.sampleFlags and android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                    android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME
+                } else {
+                    0
+                }
+                muxer.writeSampleData(muxTrack, buf, info)
+                extractor.advance()
+            }
+            muxer.stop()
+            outputFile.isFile && outputFile.length() >= MIN_VALID_MEDIA_BYTES
+        } catch (_: Exception) {
+            outputFile.delete()
+            false
+        } finally {
+            try { muxer?.release() } catch (_: Exception) {}
+            try { extractor.release() } catch (_: Exception) {}
         }
     }
 
@@ -1038,6 +1400,7 @@ class ConversionService : Service() {
     companion object {
         const val ACTION_START = "com.example.ACTION_START_CONVERSION"
         const val ACTION_CANCEL = "com.example.ACTION_CANCEL_CONVERSION"
+        const val ACTION_SAVE_PO_TOKEN = "com.example.ACTION_SAVE_PO_TOKEN"
         const val ACTION_BROADCAST_UPDATE = "com.example.CONVERSION_UPDATE"
         const val PREFS_NAME = "conversion_service_prefs"
         private const val CHANNEL_ID = "conversion_channel"

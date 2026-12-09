@@ -1,211 +1,448 @@
 /*
- * ARMaco Liquid 3D Cohesive Surface System
- * Respects and elevates all 5 original TigerBeats Studio themes:
- *   1. Obsidian 3D (Default Midnight Cyan/Emerald)
- *   2. Creamy Pink (Warm Rose-Silk Anti-Glare Light + Floating Flowers)
- *   3. Royal Gold 3D (Warm Amber-Bronze Obsidian + Champagne Specular)
- *   4. Cyber Violet 3D (Translucent Amethyst Glass + Glowing Green Jugnu Fireflies)
- *   5. Obsidian Fury — Armaco Edition (Carbon Black + Crimson Reactor Glow)
+ * TigerBeats Studio — Bespoke Multi-Architecture Theme Token System
+ * Each of the 6 flagship themes defines its own physical material, geometry,
+ * translucency, lighting, and surface tokens (no homogenized color-swaps):
+ *   1. Obsidian 3D     (:root)                      — RESTORED 3D Liquid Glass: Electric Cyan, Emerald & Midnight Navy
+ *   2. Lambo Aurora    (:root.obsidian-fury-armaco) — Forged Carbon Cockpit: Crimson, Rose, Aurora Violet, Electric Blue
+ *   3. Rose Edition    (:root.armaco-rose-theme)    — Haute Couture Velvet & Pearl Crystal: Wine, Rose Pink, Soft Silver
+ *   4. Azure Chrome    (:root.armaco-azure-theme)   — Brushed Aerospace Titanium: Electric Blue, Slate & Ice Silver
+ *   5. Aurora Sakura   (:root.armaco-violet-theme)  — Smoked Aurora Crystal Glass: Sakura Pink, Violet & Sky Blue
+ *   6. Royal Gold      (:root.armaco-gold-theme)    — Imperial Rajasthan Filigree & Matte Onyx: 24K Gold & Amber
  */
 
 :root {
+  /* 6. DEFAULT: OBSIDIAN 3D — RESTORED & ELEVATED 3D Liquid Glass (Electric Cyan × Emerald × Deep Midnight Navy) */
+  --tb-bg-deep: #040812;
+  --tb-bg-carbon: #081326;
+  --tb-surface-1: rgba(10, 22, 44, 0.66);
+  --tb-surface-2: rgba(5, 11, 24, 0.78);
+  --tb-surface-glass: rgba(8, 19, 38, 0.64);
+  --tb-chrome: #A5F3FC;
+  --tb-chrome-dim: rgba(67, 232, 210, 0.24);
+  --tb-accent: #00F2FE;
+  --tb-accent-rgb: 0, 242, 254;
+  --tb-accent-deep: #0E7490;
+  --tb-accent-2: #10B981;
+  --tb-accent-2-rgb: 16, 185, 129;
+  --tb-accent-3: #43E8D2;
+  --tb-accent-aurora: #38BDF8;
+  --tb-text: #ECFEFF;
+  --tb-text-muted: #8BB8CC;
+  --tb-play-bg: linear-gradient(145deg, #67F9E8 0%, #00F2FE 46%, #10B981 100%);
+  --tb-play-text: #03131A;
+  --tb-slider-grad: linear-gradient(90deg, #10B981 0%, #43E8D2 48%, #00F2FE 100%);
+
+  /* Bespoke Geometry Tokens — Obsidian 3D: Sculpted 3D Liquid Spheres & Deep Floating Glass */
+  --tb-radius-stage: 30px;
+  --tb-radius-card: 24px;
+  --tb-radius-deck: 44px;
+  --tb-radius-play: 999px;
+  --tb-radius-btn: 16px;
+  --tb-radius-chip: 999px;
+  --tb-radius-nav: 28px;
+  --tb-radius-nav-tab: 18px;
+  --tb-radius-dock: 26px;
+  --tb-stage-blur: 14px;
+  --tb-brand-tracking: 0.14em;
+
+  /* Legacy --liquid-* compatibility bridge */
   --liquid-rim: 0, 242, 254;
   --liquid-rim-2: 16, 185, 129;
-  --liquid-light: #d4fffa;
-  --liquid-specular: rgba(255, 255, 255, 0.24);
-  --liquid-panel-1: rgba(14, 23, 44, 0.84);
-  --liquid-panel-2: rgba(8, 14, 28, 0.90);
-  --liquid-panel-3: rgba(15, 25, 48, 0.86);
-  --liquid-deck-core: rgba(6, 12, 26, 0.92);
-  --liquid-nav-1: rgba(12, 20, 38, 0.88);
-  --liquid-nav-2: rgba(6, 11, 24, 0.94);
-  --liquid-card-1: rgba(20, 34, 58, 0.62);
-  --liquid-card-2: rgba(10, 18, 34, 0.78);
-  --liquid-card-3: rgba(7, 13, 26, 0.86);
-  --liquid-card-safe-1: rgba(18, 32, 54, 0.92);
-  --liquid-card-safe-2: rgba(9, 16, 30, 0.96);
-  --liquid-orb-1: rgba(0, 242, 254, 0.94);
-  --liquid-orb-2: rgba(16, 185, 129, 0.92);
-  --liquid-orb-text: #041016;
-  --liquid-pill-bg: rgba(12, 22, 40, 0.68);
+  --liquid-light: #ECFEFF;
+  --liquid-specular: rgba(165, 243, 252, 0.34);
+  --liquid-panel-1: rgba(10, 22, 44, 0.66);
+  --liquid-panel-2: rgba(5, 11, 24, 0.78);
+  --liquid-panel-3: rgba(8, 19, 38, 0.74);
+  --liquid-deck-core: rgba(5, 13, 28, 0.84);
+  --liquid-nav-1: rgba(9, 21, 42, 0.78);
+  --liquid-nav-2: rgba(4, 10, 22, 0.88);
+  --liquid-card-1: rgba(11, 26, 52, 0.68);
+  --liquid-card-2: rgba(6, 15, 32, 0.78);
+  --liquid-card-3: rgba(4, 10, 22, 0.86);
+  --liquid-card-safe-1: rgba(10, 24, 48, 0.90);
+  --liquid-card-safe-2: rgba(5, 12, 26, 0.95);
+  --liquid-orb-1: #00F2FE;
+  --liquid-orb-2: #10B981;
+  --liquid-orb-text: #03131A;
+  --liquid-pill-bg: rgba(8, 20, 40, 0.72);
 }
 
-/* Royal Gold 3D — Rajasthan Heritage Royal Palace Gold & Sandstone Obsidian */
-:root.armaco-gold-theme {
-  --liquid-rim: 245, 185, 66;
-  --liquid-rim-2: 234, 88, 12;
-  --liquid-light: #fef3c7;
-  --liquid-specular: rgba(253, 224, 71, 0.32);
-  --liquid-panel-1: rgba(34, 21, 9, 0.80);
-  --liquid-panel-2: rgba(18, 11, 5, 0.89);
-  --liquid-panel-3: rgba(29, 17, 7, 0.84);
-  --liquid-deck-core: rgba(20, 12, 5, 0.90);
-  --liquid-nav-1: rgba(30, 18, 8, 0.88);
-  --liquid-nav-2: rgba(15, 9, 4, 0.94);
-  --liquid-card-1: rgba(52, 32, 12, 0.66);
-  --liquid-card-2: rgba(26, 16, 6, 0.80);
-  --liquid-card-3: rgba(16, 10, 4, 0.88);
-  --liquid-card-safe-1: rgba(42, 26, 10, 0.92);
-  --liquid-card-safe-2: rgba(20, 12, 5, 0.96);
-  --liquid-orb-1: #fde047;
-  --liquid-orb-2: #d97706;
-  --liquid-orb-text: #1c1104;
-  --liquid-pill-bg: rgba(32, 19, 8, 0.72);
-}
-
-/* Cyber Violet 3D — Translucent Twilight Forest Amethyst Glass for Natural Jugnu Fireflies */
-:root.armaco-violet-theme {
-  --liquid-rim: 192, 132, 252;
-  --liquid-rim-2: 163, 230, 53;
-  --liquid-light: #f3e8ff;
-  --liquid-specular: rgba(163, 230, 53, 0.28);
-  --liquid-panel-1: rgba(18, 13, 40, 0.56);
-  --liquid-panel-2: rgba(8, 9, 24, 0.68);
-  --liquid-panel-3: rgba(14, 12, 34, 0.60);
-  --liquid-deck-core: rgba(11, 9, 28, 0.78);
-  --liquid-nav-1: rgba(20, 13, 42, 0.80);
-  --liquid-nav-2: rgba(9, 7, 22, 0.88);
-  --liquid-card-1: rgba(34, 20, 68, 0.56);
-  --liquid-card-2: rgba(14, 10, 34, 0.72);
-  --liquid-card-3: rgba(9, 8, 24, 0.80);
-  --liquid-card-safe-1: rgba(28, 16, 56, 0.88);
-  --liquid-card-safe-2: rgba(12, 8, 28, 0.93);
-  --liquid-orb-1: #e879f9;
-  --liquid-orb-2: #7c3aed;
-  --liquid-orb-text: #ffffff;
-  --liquid-pill-bg: rgba(20, 14, 44, 0.66);
-}
-
-/* Obsidian Fury — Armaco MG Edition (Obsidian Black × Blood Red × Crimson Rose × Metallic Graphite) */
+/* 1. LAMBO AURORA — Forged Carbon Supercar Cockpit × Liquid Chrome */
 :root.obsidian-fury-armaco {
-  --bg-deep: #08090C;
-  --bg-secondary: #101115;
-  --panel-primary: #17191F;
-  --panel-elevated: #20232B;
-  --graphite: #292D36;
-  --crimson: #E51D36;
-  --blood-red: #A80D25;
-  --rose-highlight: #FF536D;
-  --metallic-silver: #C3C6CD;
-  --text-primary: #F5F5F7;
-  --text-secondary: #9B9FA9;
-  --success: #20C997;
-  --warning: #F4B942;
-  --danger: #FF435A;
+  --bg-deep: #07080D;
+  --bg-secondary: #0F1119;
+  --panel-primary: #141621;
+  --panel-elevated: #1C1F2E;
+  --graphite: #262C3D;
+  --crimson: #D71935;
+  --blood-red: #650D20;
+  --rose-highlight: #FF5C9A;
+  --aurora-violet: #A855F7;
+  --electric-blue: #258FFF;
+  --metallic-silver: #D4DCE8;
+  --text-primary: #F3F6FB;
+  --text-secondary: #9EA8BC;
+  --success: #22C55E;
+  --warning: #E5B84B;
+  --danger: #D71935;
 
-  --liquid-rim: 229, 29, 54;
-  --liquid-rim-2: 255, 83, 109;
-  --liquid-light: #F5F5F7;
-  --liquid-specular: rgba(195, 198, 205, 0.22);
-  --liquid-panel-1: rgba(23, 25, 31, 0.94);
-  --liquid-panel-2: rgba(16, 17, 21, 0.97);
-  --liquid-panel-3: rgba(20, 22, 28, 0.95);
-  --liquid-deck-core: rgba(10, 11, 15, 0.96);
-  --liquid-nav-1: rgba(23, 25, 31, 0.95);
-  --liquid-nav-2: rgba(10, 11, 15, 0.98);
-  --liquid-card-1: rgba(32, 35, 43, 0.88);
-  --liquid-card-2: rgba(23, 25, 31, 0.94);
-  --liquid-card-3: rgba(16, 17, 21, 0.97);
-  --liquid-card-safe-1: rgba(32, 35, 43, 0.96);
-  --liquid-card-safe-2: rgba(16, 17, 21, 0.98);
-  --liquid-orb-1: #FF536D;
-  --liquid-orb-2: #A80D25;
+  --tb-bg-deep: #07080D;
+  --tb-bg-carbon: #0F111A;
+  --tb-surface-1: rgba(20, 21, 31, 0.92);
+  --tb-surface-2: rgba(9, 10, 16, 0.97);
+  --tb-surface-glass: rgba(14, 15, 24, 0.86);
+  --tb-chrome: #D4DCE8;
+  --tb-chrome-dim: rgba(212, 220, 232, 0.20);
+  --tb-accent: #D71935;
+  --tb-accent-rgb: 215, 25, 53;
+  --tb-accent-deep: #650D20;
+  --tb-accent-2: #258FFF;
+  --tb-accent-2-rgb: 37, 143, 255;
+  --tb-accent-3: #FF5C9A;
+  --tb-accent-3-rgb: 255, 92, 154;
+  --tb-accent-aurora: #A855F7;
+  --tb-accent-aurora-rgb: 168, 85, 247;
+  --tb-chrome-blade: linear-gradient(90deg, rgba(255, 92, 154, 0) 0%, rgba(255, 92, 154, 0.68) 16%, rgba(215, 25, 53, 0.92) 36%, rgba(226, 232, 240, 0.98) 52%, rgba(168, 85, 247, 0.82) 70%, rgba(37, 143, 255, 0.86) 86%, rgba(37, 143, 255, 0) 100%);
+  --tb-text: #F3F6FB;
+  --tb-text-muted: #9EA8BC;
+  --tb-play-bg: linear-gradient(145deg, #FF476F 0%, #D71935 46%, #650D20 100%);
+  --tb-play-text: #FFFFFF;
+  --tb-slider-grad: linear-gradient(90deg, #650D20 0%, #D71935 38%, #FF5C9A 70%, #258FFF 100%);
+
+  /* Bespoke Geometry Tokens — Lambo Aurora: Sharp Angular Supercar Cockpit */
+  --tb-radius-stage: 16px;
+  --tb-radius-card: 14px;
+  --tb-radius-deck: 18px;
+  --tb-radius-play: 14px;
+  --tb-radius-btn: 8px;
+  --tb-radius-chip: 8px;
+  --tb-radius-nav: 14px;
+  --tb-radius-nav-tab: 9px;
+  --tb-radius-dock: 12px;
+  --tb-stage-blur: 10px;
+  --tb-brand-tracking: 0.22em;
+
+  --liquid-rim: 215, 25, 53;
+  --liquid-rim-2: 37, 143, 255;
+  --liquid-light: #F3F6FB;
+  --liquid-specular: rgba(212, 220, 232, 0.28);
+  --liquid-panel-1: rgba(20, 21, 31, 0.92);
+  --liquid-panel-2: rgba(9, 10, 16, 0.97);
+  --liquid-panel-3: rgba(15, 16, 25, 0.95);
+  --liquid-deck-core: rgba(7, 8, 13, 0.96);
+  --liquid-nav-1: rgba(18, 19, 29, 0.94);
+  --liquid-nav-2: rgba(8, 9, 15, 0.98);
+  --liquid-card-1: rgba(22, 23, 35, 0.86);
+  --liquid-card-2: rgba(12, 13, 21, 0.94);
+  --liquid-card-3: rgba(8, 9, 15, 0.97);
+  --liquid-card-safe-1: rgba(22, 23, 35, 0.96);
+  --liquid-card-safe-2: rgba(9, 10, 16, 0.99);
+  --liquid-orb-1: #FF5C9A;
+  --liquid-orb-2: #258FFF;
   --liquid-orb-text: #FFFFFF;
-  --liquid-pill-bg: rgba(23, 25, 31, 0.88);
+  --liquid-pill-bg: rgba(16, 17, 27, 0.88);
 }
 
-/* Creamy Pink Glow (Light) — Warm Rose-Silk Anti-Glare + Floating Blossoms */
+/* 2. ROSE EDITION — Haute Couture Velvet Plum & Pearl Crystal Glass */
+:root.armaco-rose-theme {
+  --tb-bg-deep: #0B060B;
+  --tb-bg-carbon: #190D18;
+  --tb-surface-1: rgba(40, 18, 34, 0.64);
+  --tb-surface-2: rgba(18, 8, 17, 0.78);
+  --tb-surface-glass: rgba(34, 15, 30, 0.62);
+  --tb-chrome: #F5DCE8;
+  --tb-chrome-dim: rgba(251, 207, 232, 0.22);
+  --tb-accent: #FF5C9A;
+  --tb-accent-rgb: 255, 92, 154;
+  --tb-accent-deep: #650D20;
+  --tb-accent-2: #F472B6;
+  --tb-accent-2-rgb: 244, 114, 182;
+  --tb-accent-3: #FBCFE8;
+  --tb-accent-aurora: #D71935;
+  --tb-text: #FFF5FA;
+  --tb-text-muted: #CFA8BC;
+  --tb-play-bg: radial-gradient(circle at 30% 25%, #FFE4F0 0%, #FF5C9A 45%, #831843 100%);
+  --tb-play-text: #FFFFFF;
+  --tb-slider-grad: linear-gradient(90deg, #650D20 0%, #FF5C9A 62%, #FBCFE8 100%);
+
+  /* Bespoke Geometry Tokens — Rose Edition: Soft Organic Haute Couture Curves & Circular Vinyl */
+  --tb-radius-stage: 34px;
+  --tb-radius-card: 28px;
+  --tb-radius-deck: 50%;
+  --tb-radius-play: 999px;
+  --tb-radius-btn: 999px;
+  --tb-radius-chip: 999px;
+  --tb-radius-nav: 32px;
+  --tb-radius-nav-tab: 999px;
+  --tb-radius-dock: 999px;
+  --tb-stage-blur: 16px;
+  --tb-brand-tracking: 0.12em;
+
+  --liquid-rim: 255, 92, 154;
+  --liquid-rim-2: 251, 207, 232;
+  --liquid-light: #FFE4F0;
+  --liquid-specular: rgba(255, 228, 240, 0.34);
+  --liquid-panel-1: rgba(40, 18, 34, 0.66);
+  --liquid-panel-2: rgba(18, 8, 17, 0.78);
+  --liquid-panel-3: rgba(30, 14, 27, 0.74);
+  --liquid-deck-core: rgba(20, 8, 18, 0.84);
+  --liquid-nav-1: rgba(36, 15, 31, 0.80);
+  --liquid-nav-2: rgba(16, 7, 15, 0.90);
+  --liquid-card-1: rgba(42, 19, 36, 0.66);
+  --liquid-card-2: rgba(22, 10, 20, 0.78);
+  --liquid-card-3: rgba(14, 7, 14, 0.86);
+  --liquid-card-safe-1: rgba(38, 17, 33, 0.92);
+  --liquid-card-safe-2: rgba(16, 8, 15, 0.97);
+  --liquid-orb-1: #FF7EB3;
+  --liquid-orb-2: #650D20;
+  --liquid-orb-text: #FFFFFF;
+  --liquid-pill-bg: rgba(34, 15, 30, 0.74);
+}
+
+/* 3. AZURE CHROME — Precision Brushed Aerospace Titanium & Ice Liquid Metal */
+:root.armaco-azure-theme {
+  --tb-bg-deep: #060910;
+  --tb-bg-carbon: #0E1624;
+  --tb-surface-1: rgba(18, 29, 46, 0.86);
+  --tb-surface-2: rgba(10, 16, 28, 0.94);
+  --tb-surface-glass: rgba(15, 24, 40, 0.82);
+  --tb-chrome: #E2ECF8;
+  --tb-chrome-dim: rgba(226, 236, 248, 0.22);
+  --tb-accent: #258FFF;
+  --tb-accent-rgb: 37, 143, 255;
+  --tb-accent-deep: #0D3A75;
+  --tb-accent-2: #7DD3FC;
+  --tb-accent-2-rgb: 125, 211, 252;
+  --tb-accent-3: #E0F2FE;
+  --tb-accent-aurora: #60A5FA;
+  --tb-text: #F0F7FF;
+  --tb-text-muted: #93ACC9;
+  --tb-play-bg: linear-gradient(180deg, #7DD3FC 0%, #258FFF 46%, #0D47A1 100%);
+  --tb-play-text: #FFFFFF;
+  --tb-slider-grad: linear-gradient(90deg, #0D3A75 0%, #258FFF 58%, #E0F2FE 100%);
+
+  /* Bespoke Geometry Tokens — Azure Chrome: Razor-Machined Horology Titanium */
+  --tb-radius-stage: 12px;
+  --tb-radius-card: 10px;
+  --tb-radius-deck: 16px;
+  --tb-radius-play: 12px;
+  --tb-radius-btn: 7px;
+  --tb-radius-chip: 6px;
+  --tb-radius-nav: 12px;
+  --tb-radius-nav-tab: 8px;
+  --tb-radius-dock: 10px;
+  --tb-stage-blur: 10px;
+  --tb-brand-tracking: 0.20em;
+
+  --liquid-rim: 37, 143, 255;
+  --liquid-rim-2: 186, 230, 253;
+  --liquid-light: #E0F2FE;
+  --liquid-specular: rgba(226, 236, 248, 0.34);
+  --liquid-panel-1: rgba(18, 29, 46, 0.86);
+  --liquid-panel-2: rgba(10, 16, 28, 0.94);
+  --liquid-panel-3: rgba(14, 23, 38, 0.90);
+  --liquid-deck-core: rgba(8, 13, 22, 0.94);
+  --liquid-nav-1: rgba(15, 25, 42, 0.90);
+  --liquid-nav-2: rgba(8, 13, 22, 0.96);
+  --liquid-card-1: rgba(20, 32, 52, 0.84);
+  --liquid-card-2: rgba(11, 18, 32, 0.92);
+  --liquid-card-3: rgba(7, 12, 21, 0.96);
+  --liquid-card-safe-1: rgba(20, 32, 52, 0.95);
+  --liquid-card-safe-2: rgba(9, 14, 24, 0.98);
+  --liquid-orb-1: #7DD3FC;
+  --liquid-orb-2: #0D3A75;
+  --liquid-orb-text: #FFFFFF;
+  --liquid-pill-bg: rgba(15, 25, 42, 0.84);
+}
+
+/* 4. AURORA SAKURA — Ethereal Smoked Crystal Glass & Floating Sakura Blossoms */
+:root.armaco-violet-theme {
+  --tb-bg-deep: #070412;
+  --tb-bg-carbon: #130A29;
+  --tb-surface-1: rgba(26, 14, 52, 0.54);
+  --tb-surface-2: rgba(12, 7, 26, 0.66);
+  --tb-surface-glass: rgba(22, 12, 44, 0.52);
+  --tb-chrome: #F5E6FF;
+  --tb-chrome-dim: rgba(245, 214, 248, 0.24);
+  --tb-accent: #C084FC;
+  --tb-accent-rgb: 192, 132, 252;
+  --tb-accent-deep: #581C87;
+  --tb-accent-2: #38BDF8;
+  --tb-accent-2-rgb: 56, 189, 248;
+  --tb-accent-3: #FF5C9A;
+  --tb-accent-aurora: #EC4899;
+  --tb-text: #FDF7FF;
+  --tb-text-muted: #C4B0E0;
+  --tb-play-bg: linear-gradient(135deg, #FF66A8 0%, #A855F7 50%, #38BDF8 100%);
+  --tb-play-text: #FFFFFF;
+  --tb-slider-grad: linear-gradient(90deg, #FF5C9A 0%, #A855F7 54%, #38BDF8 100%);
+
+  /* Bespoke Geometry Tokens — Aurora Sakura: Airy Dreamlike Smoked Crystal */
+  --tb-radius-stage: 28px;
+  --tb-radius-card: 24px;
+  --tb-radius-deck: 38px;
+  --tb-radius-play: 999px;
+  --tb-radius-btn: 18px;
+  --tb-radius-chip: 999px;
+  --tb-radius-nav: 26px;
+  --tb-radius-nav-tab: 16px;
+  --tb-radius-dock: 24px;
+  --tb-stage-blur: 14px;
+  --tb-brand-tracking: 0.14em;
+
+  --liquid-rim: 192, 132, 252;
+  --liquid-rim-2: 255, 92, 154;
+  --liquid-light: #FCE7F3;
+  --liquid-specular: rgba(255, 188, 228, 0.34);
+  --liquid-panel-1: rgba(26, 14, 52, 0.54);
+  --liquid-panel-2: rgba(12, 7, 26, 0.66);
+  --liquid-panel-3: rgba(19, 10, 38, 0.62);
+  --liquid-deck-core: rgba(12, 7, 28, 0.72);
+  --liquid-nav-1: rgba(22, 12, 44, 0.68);
+  --liquid-nav-2: rgba(10, 6, 24, 0.80);
+  --liquid-card-1: rgba(28, 16, 56, 0.56);
+  --liquid-card-2: rgba(14, 8, 32, 0.68);
+  --liquid-card-3: rgba(9, 5, 22, 0.76);
+  --liquid-card-safe-1: rgba(26, 15, 50, 0.90);
+  --liquid-card-safe-2: rgba(11, 7, 24, 0.96);
+  --liquid-orb-1: #FF5C9A;
+  --liquid-orb-2: #5B21B6;
+  --liquid-orb-text: #FFFFFF;
+  --liquid-pill-bg: rgba(22, 12, 44, 0.62);
+}
+
+/* 5. ROYAL GOLD — Metallic Shining Liquid Black Obsidian & 24K Luminous Gold Aura */
+:root.armaco-gold-theme {
+  --tb-bg-deep: #030305;
+  --tb-bg-carbon: #0B0C11;
+  --tb-surface-1: rgba(14, 15, 22, 0.84);
+  --tb-surface-2: rgba(5, 6, 9, 0.92);
+  --tb-surface-glass: rgba(12, 13, 18, 0.80);
+  --tb-chrome: #FFF3CC;
+  --tb-chrome-dim: rgba(229, 184, 75, 0.34);
+  --tb-accent: #E5B84B;
+  --tb-accent-rgb: 229, 184, 75;
+  --tb-accent-deep: #8C6214;
+  --tb-accent-2: #F7D774;
+  --tb-accent-2-rgb: 247, 215, 116;
+  --tb-accent-3: #FFF6D6;
+  --tb-accent-aurora: #D97706;
+  --tb-text: #FDF9EE;
+  --tb-text-muted: #CFC19E;
+  --tb-play-bg: radial-gradient(circle at 28% 22%, #FFF9E2 0%, #F2C962 46%, #8F6010 100%);
+  --tb-play-text: #070604;
+  --tb-slider-grad: linear-gradient(90deg, #7A520D 0%, #E5B84B 54%, #FFF4CC 100%);
+
+  /* Bespoke Geometry Tokens — Royal Gold: Liquid Obsidian Frame & 24K Sovereign Medallion Deck */
+  --tb-radius-stage: 22px;
+  --tb-radius-card: 18px;
+  --tb-radius-deck: 50%;
+  --tb-radius-play: 999px;
+  --tb-radius-btn: 11px;
+  --tb-radius-chip: 11px;
+  --tb-radius-nav: 18px;
+  --tb-radius-nav-tab: 11px;
+  --tb-radius-dock: 16px;
+  --tb-stage-blur: 14px;
+  --tb-brand-tracking: 0.18em;
+
+  --liquid-rim: 235, 194, 88;
+  --liquid-rim-2: 255, 240, 184;
+  --liquid-light: #FFF6D6;
+  --liquid-specular: rgba(255, 244, 204, 0.42);
+  --liquid-panel-1: rgba(15, 16, 22, 0.84);
+  --liquid-panel-2: rgba(5, 6, 9, 0.93);
+  --liquid-panel-3: rgba(10, 11, 16, 0.88);
+  --liquid-deck-core: rgba(6, 7, 10, 0.94);
+  --liquid-nav-1: rgba(14, 15, 21, 0.90);
+  --liquid-nav-2: rgba(4, 5, 8, 0.96);
+  --liquid-card-1: rgba(16, 17, 24, 0.86);
+  --liquid-card-2: rgba(8, 9, 13, 0.92);
+  --liquid-card-3: rgba(4, 5, 7, 0.96);
+  --liquid-card-safe-1: rgba(15, 16, 22, 0.96);
+  --liquid-card-safe-2: rgba(5, 6, 9, 0.99);
+  --liquid-orb-1: #FFF4CC;
+  --liquid-orb-2: #8C6214;
+  --liquid-orb-text: #070604;
+  --liquid-pill-bg: rgba(13, 14, 20, 0.86);
+}
+
+/* Legacy Light Theme Compatibility (Creamy Rose) */
 :root.light-theme {
+  --tb-bg-deep: #FFF5F8;
+  --tb-bg-carbon: #FCE7F0;
+  --tb-surface-1: rgba(255, 248, 250, 0.88);
+  --tb-surface-2: rgba(253, 232, 241, 0.88);
+  --tb-chrome: #9D174D;
+  --tb-accent: #D71935;
+  --tb-accent-rgb: 215, 25, 53;
+  --tb-accent-2: #FF5C9A;
+  --tb-accent-2-rgb: 255, 92, 154;
+  --tb-text: #2C0A18;
+  --tb-text-muted: #7C2D50;
   --liquid-rim: 225, 29, 116;
   --liquid-rim-2: 251, 113, 133;
   --liquid-light: #831843;
   --liquid-specular: rgba(255, 255, 255, 0.92);
 }
 
-/* Unified Theme-Faithful Liquid 3D Panels for all 4 Dark Themes */
+/* Token-Driven Dark Foundations (No Homogenized Texture or Forced Radii!) */
+html:not(.light-theme) body {
+  background:
+    radial-gradient(640px circle at 50% 4%, rgba(var(--tb-accent-rgb), 0.16), transparent 56%),
+    radial-gradient(480px circle at 88% 18%, rgba(var(--tb-accent-2-rgb), 0.10), transparent 52%),
+    linear-gradient(180deg, var(--tb-bg-deep) 0%, var(--tb-bg-carbon) 52%, var(--tb-bg-deep) 100%);
+  color: var(--tb-text);
+}
+
 html:not(.light-theme) body .studio-panel,
 html:not(.light-theme) body #settingsModal section {
   background:
-    radial-gradient(ellipse at 14% 0%, rgba(var(--liquid-rim), 0.14), transparent 52%),
-    radial-gradient(ellipse at 86% 100%, rgba(var(--liquid-rim-2), 0.08), transparent 50%),
-    linear-gradient(155deg, var(--liquid-panel-1), var(--liquid-panel-2) 54%, var(--liquid-panel-3)) !important;
-  border: 1.25px solid rgba(var(--liquid-rim), 0.34) !important;
+    linear-gradient(165deg, var(--tb-surface-1) 0%, var(--tb-surface-2) 100%);
+  border: 1px solid var(--tb-chrome-dim);
+  border-top: 1px solid rgba(var(--tb-accent-rgb), 0.44);
+  border-radius: var(--tb-radius-card);
   box-shadow:
     inset 0 1px 0 var(--liquid-specular),
-    0 16px 36px -18px rgba(0, 0, 0, 0.86),
-    0 0 20px rgba(var(--liquid-rim), 0.10) !important;
+    0 18px 42px -18px rgba(0, 0, 0, 0.82);
 }
 
-/* Obsidian Fury Precision Machined Graphite Architecture (Supercar Cockpit Cleanliness) */
-html.obsidian-fury-armaco body {
-  background:
-    radial-gradient(640px circle at 50% 6%, rgba(168, 13, 37, 0.16), transparent 54%),
-    linear-gradient(180deg, var(--bg-deep) 0%, var(--bg-secondary) 52%, var(--bg-deep) 100%) !important;
-  color: var(--text-primary) !important;
-}
-
-html.obsidian-fury-armaco body .studio-panel,
-html.obsidian-fury-armaco body #settingsModal section {
-  background:
-    linear-gradient(165deg, rgba(32, 35, 43, 0.92) 0%, rgba(23, 25, 31, 0.96) 38%, rgba(16, 17, 21, 0.98) 100%) !important;
-  border: 1px solid rgba(195, 198, 205, 0.14) !important;
-  border-top: 1.5px solid rgba(229, 29, 54, 0.58) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 83, 109, 0.18),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.72),
-    0 18px 42px -18px rgba(0, 0, 0, 0.94) !important;
-}
-
-/* Keep Studio DAW (#app) Graphite-Dominant & Uncluttered in Obsidian Fury */
-html.obsidian-fury-armaco #app {
-  background: var(--bg-deep);
-}
-html.obsidian-fury-armaco #app .studio-panel {
-  border-top-color: rgba(229, 29, 54, 0.36) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(195, 198, 205, 0.10),
-    0 12px 28px -14px rgba(0, 0, 0, 0.88) !important;
-}
-
-/* Rajasthan Heritage Gold Subtle Palace Filigree Trim */
-html.armaco-gold-theme body #v7ScreenPlayer > .studio-panel {
-  border-color: rgba(245, 185, 66, 0.52) !important;
-  box-shadow:
-    inset 0 0 0 3px rgba(245, 185, 66, 0.08),
-    inset 0 1px 0 rgba(254, 240, 138, 0.36),
-    0 18px 42px -16px rgba(0, 0, 0, 0.88),
-    0 0 24px rgba(245, 185, 66, 0.14) !important;
+html:not(.light-theme) #app {
+  background: var(--tb-bg-deep);
 }
 
 html:not(.light-theme) body #v7Deck {
   background:
-    radial-gradient(circle at 36% 24%, rgba(var(--liquid-rim), 0.16), transparent 58%),
-    radial-gradient(circle at 74% 82%, rgba(var(--liquid-rim-2), 0.10), transparent 54%),
-    var(--liquid-deck-core) !important;
-  border-color: rgba(var(--liquid-rim), 0.44) !important;
+    radial-gradient(circle at 30% 20%, rgba(var(--tb-accent-rgb), 0.18), transparent 56%),
+    radial-gradient(circle at 78% 82%, rgba(var(--tb-accent-2-rgb), 0.12), transparent 54%),
+    var(--liquid-deck-core);
+  border: 1px solid var(--tb-chrome-dim);
+  border-radius: var(--tb-radius-deck);
   box-shadow:
-    inset 0 1.5px 1.5px var(--liquid-specular),
-    0 20px 44px -18px rgba(0, 0, 0, 0.90),
-    0 0 24px rgba(var(--liquid-rim), 0.14) !important;
+    inset 0 1px 0 var(--liquid-specular),
+    0 22px 48px -18px rgba(0, 0, 0, 0.88),
+    0 0 28px rgba(var(--tb-accent-rgb), 0.18);
 }
 
 html:not(.light-theme) body #v7Profiles {
-  background: linear-gradient(160deg, var(--liquid-panel-1), var(--liquid-panel-2)) !important;
-  border-color: rgba(var(--liquid-rim), 0.28) !important;
+  background: linear-gradient(165deg, var(--tb-surface-1), var(--tb-surface-2));
+  border: 1px solid var(--tb-chrome-dim);
+  border-radius: var(--tb-radius-card);
 }
 
 html:not(.light-theme) body #v94MainBottomNav {
-  background: linear-gradient(178deg, var(--liquid-nav-1), var(--liquid-nav-2)) !important;
-  border-color: rgba(var(--liquid-rim), 0.34) !important;
+  background: linear-gradient(180deg, var(--liquid-nav-1), var(--liquid-nav-2));
+  border: 1px solid var(--tb-chrome-dim);
+  border-top: 1px solid rgba(var(--tb-accent-rgb), 0.40);
+  border-radius: var(--tb-radius-nav);
   box-shadow:
-    inset 0 1px 1px var(--liquid-specular),
-    0 14px 32px rgba(0, 0, 0, 0.72),
-    0 0 18px rgba(var(--liquid-rim), 0.12) !important;
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+    inset 0 1px 0 var(--liquid-specular),
+    0 14px 34px rgba(0, 0, 0, 0.78);
+  -webkit-backdrop-filter: blur(var(--tb-stage-blur));
+  backdrop-filter: blur(var(--tb-stage-blur));
 }
 
-/* Screen containment for fast tab switching and scrolling */
+/* Screen containment for fast tab switching and smooth scrolling */
 #v7ScreenPlayer,
 #v7ScreenLibrary,
 #v7ScreenYoutube,
@@ -218,28 +455,29 @@ body .vibe-version-btn {
   padding-inline: 0.75rem;
 }
 
-html:not(.light-theme) body .vibe-version-btn[aria-pressed=true] {
-  color: var(--liquid-light) !important;
-  background: linear-gradient(155deg, rgba(var(--liquid-rim), 0.34), rgba(var(--liquid-rim-2), 0.20)) !important;
-  border-color: rgba(var(--liquid-rim), 0.72) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 0 14px rgba(var(--liquid-rim), 0.24) !important;
+html:not(.light-theme) body .vibe-version-btn[aria-pressed=true],
+html:not(.light-theme) body .vibe-version-btn.active {
+  color: #FFFFFF;
+  background: linear-gradient(145deg, rgba(var(--tb-accent-rgb), 0.28), rgba(var(--tb-accent-2-rgb), 0.14));
+  border-color: rgba(var(--tb-accent-rgb), 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 14px rgba(var(--tb-accent-rgb), 0.24);
 }
 
 body .vibe-version-btn:disabled { opacity: 0.52; }
 body :is(.daw-btn, .vibe-version-btn, .v7-nav-tab):focus-visible {
-  outline: 2px solid rgb(var(--liquid-rim)) !important;
-  outline-offset: 3px;
+  outline: 2px solid var(--tb-accent) !important;
+  outline-offset: 2px;
 }
 
 @media (pointer: coarse) {
-  body .vibe-version-btn { min-height: 44px; }
+  body .vibe-version-btn { min-height: 40px; }
 }
 
 html.low-ram-guard #v7MeshBackdrop,
 body.audio-load-guard #v7MeshBackdrop,
 body.v94-pip-mode #v7MeshBackdrop {
   animation: none !important;
-  opacity: 0.18 !important;
+  opacity: 0.16 !important;
 }
 
 html.low-ram-guard :is(#bgfx, #nova),
@@ -249,30 +487,4 @@ body.v94-pip-mode :is(#bgfx, #nova) { visibility: hidden !important; }
 html.low-ram-guard :is(.v94-wf-bar, .armaco-vinyl-spin),
 body.audio-load-guard :is(.v94-wf-bar, .armaco-vinyl-spin) {
   animation: none !important;
-  will-change: auto !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  body :is(.v94-wf-bar, #v7MeshBackdrop, .armaco-vinyl-spin) {
-    animation: none !important;
-  }
-}
-
-@media (max-width: 540px) {
-  body #v7PlayerBrandRow,
-  body #v7PlayerActions { flex-wrap: wrap; min-width: 0; max-width: 100%; }
-  body #v7PlayerBrandRow > div:last-child { min-width: 0; }
-  body #v7DolbyStatusText { white-space: normal !important; }
-  body #v94MainBottomNav {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 2px;
-    padding-inline: 4px;
-  }
-  body #v94MainBottomNav .v7-nav-tab {
-    min-width: 0;
-    padding-inline: 3px !important;
-    white-space: normal;
-    text-align: center;
-  }
 }

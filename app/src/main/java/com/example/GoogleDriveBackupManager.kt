@@ -49,6 +49,9 @@ object GoogleDriveBackupManager {
     private var memoryAccessToken: String? = null
 
     @Volatile
+    private var memoryHasDriveScope: Boolean = false
+
+    @Volatile
     private var memoryTokenObtainedAtMs: Long = 0L
 
     private val httpClient: OkHttpClient by lazy {
@@ -96,12 +99,12 @@ object GoogleDriveBackupManager {
         val modifiedTime: String = ""
     )
 
-    private fun requestedScopes(): List<Scope> = listOf(
-        Scope("openid"),
-        Scope("email"),
-        Scope("profile"),
-        Scope(DRIVE_FILE_SCOPE)
-    )
+    private fun requestedScopes(includeDrive: Boolean): List<Scope> = buildList {
+        add(Scope("openid"))
+        add(Scope("email"))
+        add(Scope("profile"))
+        if (includeDrive) add(Scope(DRIVE_FILE_SCOPE))
+    }
 
     fun getCachedAccount(context: Context): AccountSnapshot {
         val p = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -118,14 +121,16 @@ object GoogleDriveBackupManager {
         )
     }
 
-    fun getValidMemoryToken(): String? {
+    fun getValidMemoryToken(requireDriveScope: Boolean = false): String? {
         val tok = memoryAccessToken
         if (tok.isNullOrBlank()) return null
+        if (requireDriveScope && !memoryHasDriveScope) return null
         return if (System.currentTimeMillis() - memoryTokenObtainedAtMs < TOKEN_MEMORY_TTL_MS) tok else null
     }
 
-    private fun storeMemoryToken(token: String) {
+    private fun storeMemoryToken(token: String, hasDriveScope: Boolean) {
         memoryAccessToken = token
+        memoryHasDriveScope = hasDriveScope
         memoryTokenObtainedAtMs = System.currentTimeMillis()
     }
 
@@ -154,6 +159,7 @@ object GoogleDriveBackupManager {
 
     fun signOut(context: Context) {
         memoryAccessToken = null
+        memoryHasDriveScope = false
         memoryTokenObtainedAtMs = 0L
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -163,24 +169,23 @@ object GoogleDriveBackupManager {
     }
 
     /**
-     * Initiates unified Google Sign-In + Drive authorization via Play Services AuthorizationClient.
-     * - If already authorized, returns an access token silently with zero UI friction.
-     * - If user consent/account pick is required, returns a PendingIntent for StartIntentSenderForResult.
+     * Initiates Google Sign-In (profile-only when [includeDriveScope] is false, or Drive-enabled when true).
      */
     fun requestAuthorization(
         activity: Activity,
+        includeDriveScope: Boolean = true,
         onAuthorized: (accessToken: String) -> Unit,
         onNeedsResolution: (pendingIntent: PendingIntent) -> Unit,
         onError: (message: String) -> Unit
     ) {
-        val cachedToken = getValidMemoryToken()
+        val cachedToken = getValidMemoryToken(requireDriveScope = includeDriveScope)
         if (cachedToken != null && getCachedAccount(activity).signedIn) {
             onAuthorized(cachedToken)
             return
         }
         try {
             val request = AuthorizationRequest.builder()
-                .setRequestedScopes(requestedScopes())
+                .setRequestedScopes(requestedScopes(includeDriveScope))
                 .build()
             Identity.getAuthorizationClient(activity)
                 .authorize(request)
@@ -195,7 +200,7 @@ object GoogleDriveBackupManager {
                     } else {
                         val token = result.accessToken
                         if (!token.isNullOrBlank()) {
-                            storeMemoryToken(token)
+                            storeMemoryToken(token, includeDriveScope)
                             onAuthorized(token)
                         } else {
                             onError("Google sign-in did not return an access token.")
@@ -210,15 +215,19 @@ object GoogleDriveBackupManager {
         }
     }
 
-    fun parseAuthorizationResult(context: Context, data: Intent?): Result<String> {
+    fun parseAuthorizationResult(
+        context: Context,
+        data: Intent?,
+        includeDriveScope: Boolean = true
+    ): Result<String> {
         return try {
             val authResult = Identity.getAuthorizationClient(context)
                 .getAuthorizationResultFromIntent(data)
             val token = authResult.accessToken
             if (token.isNullOrBlank()) {
-                Result.failure(IllegalStateException("Google sign-in was cancelled or returned no token."))
+                Result.failure(IllegalStateException("Google sign-in was cancelled or blocked (add your Google email as a Test User in Google Cloud Console OAuth Consent Screen, or use Local Backup)."))
             } else {
-                storeMemoryToken(token)
+                storeMemoryToken(token, includeDriveScope)
                 Result.success(token)
             }
         } catch (e: ApiException) {

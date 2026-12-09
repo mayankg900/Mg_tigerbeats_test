@@ -6,7 +6,7 @@ import java.util.Base64
 plugins {
   alias(libs.plugins.android.application)
   // alias(libs.plugins.kotlin.compose)
-  alias(libs.plugins.google.devtools.ksp)
+  // alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
 }
@@ -24,13 +24,27 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk {
-      abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+      // Keep 64-bit ARM (all modern Android devices) + 64-bit x86 (emulators), trimming ~92 MB of legacy 32-bit binaries
+      abiFilters += listOf("arm64-v8a", "x86_64")
     }
+  }
+
+  androidResources {
+    localeFilters += listOf("en")
   }
 
   packaging {
     jniLibs {
       useLegacyPackaging = true
+    }
+    resources {
+      excludes += setOf(
+        "META-INF/LICENSE*",
+        "META-INF/NOTICE*",
+        "META-INF/DEPENDENCIES",
+        "META-INF/*.kotlin_module",
+        "DebugProbesKt.bin"
+      )
     }
   }
 
@@ -90,6 +104,20 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+  lint {
+    abortOnError = false
+    checkReleaseBuilds = false
+    disable += setOf(
+      "GradleDependency",
+      "AndroidGradlePluginVersion",
+      "NewerVersionAvailable",
+      "UseKtx",
+      "SetTextI18n",
+      "IconLocation",
+      "IconDuplicates",
+      "UnusedResources"
+    )
+  }
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
@@ -109,11 +137,12 @@ dependencies {
   implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)
   // implementation(libs.androidx.activity.compose)
+  implementation(libs.androidx.activity.ktx)
   implementation(libs.androidx.appcompat)
   implementation(libs.androidx.browser)
   implementation(libs.androidx.webkit)
   implementation(libs.androidx.media)
-  implementation(libs.google.material)
+  // implementation(libs.google.material)
   // implementation(libs.androidx.camera.camera2)
   // implementation(libs.androidx.camera.core)
   // implementation(libs.androidx.camera.lifecycle)

@@ -31,7 +31,7 @@ class LiquidWidgetAndNotificationTest {
         assertTrue(LiquidThemePalette.forTheme("light").isLightSystemBars)
         assertFalse(LiquidThemePalette.forTheme("dark").isLightSystemBars)
         assertEquals("gold", LiquidThemePalette.forTheme("diwali").id)
-        assertEquals("dark", LiquidThemePalette.forTheme("unknown_theme").id)
+        assertEquals("obsidian-fury-armaco", LiquidThemePalette.forTheme("unknown_theme").id)
     }
 
     @Test
@@ -55,7 +55,7 @@ class LiquidWidgetAndNotificationTest {
     fun widgetRemoteViewsInflatesAndSyncsLiquidThemesCleanly() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val parent = FrameLayout(ctx)
-        val themes = listOf("dark", "light", "gold", "violet", "obsidian-fury-armaco")
+        val themes = listOf("dark", "light", "gold", "violet", "rose", "azure", "obsidian-fury-armaco")
 
         for (themeId in themes) {
             val spec = LiquidThemePalette.forTheme(themeId)
@@ -78,6 +78,23 @@ class LiquidWidgetAndNotificationTest {
             assertTrue(brandView.text.toString().contains(spec.displayLabel.uppercase()))
             assertEquals(spec.titleColor, titleView.currentTextColor)
         }
+    }
+
+    @Test
+    fun fiveCuratedThemesResolveWithDistinctAccentsAndLegacyAliases() {
+        val curatedIds = listOf("obsidian-fury-armaco", "dark", "violet", "gold", "light")
+        val specs = curatedIds.map { LiquidThemePalette.forTheme(it) }
+        assertEquals(5, specs.map { it.id }.toSet().size)
+        assertEquals(5, specs.map { it.accentColor }.toSet().size)
+        assertEquals("Lambo Aurora", LiquidThemePalette.forTheme("obsidian-fury-armaco").displayLabel)
+        assertEquals("Obsidian 3D", LiquidThemePalette.forTheme("dark").displayLabel)
+        assertEquals(Color.parseColor("#00F2FE"), LiquidThemePalette.forTheme("dark").accentColor)
+        assertEquals("Aurora Sakura", LiquidThemePalette.forTheme("violet").displayLabel)
+        assertEquals("Royal Gold", LiquidThemePalette.forTheme("gold").displayLabel)
+        assertEquals("Creamy Rose", LiquidThemePalette.forTheme("light").displayLabel)
+        // Legacy aliases normalize cleanly into the 5 curated themes
+        assertEquals("light", LiquidThemePalette.forTheme("rose").id)
+        assertEquals("obsidian-fury-armaco", LiquidThemePalette.forTheme("azure").id)
     }
 
     @Test

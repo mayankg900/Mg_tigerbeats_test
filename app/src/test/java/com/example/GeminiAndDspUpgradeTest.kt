@@ -129,4 +129,35 @@ class GeminiAndDspUpgradeTest {
         assertFalse(CorsRangeWebViewInterceptor.isBlockedAdUrl("https://rr1---sn-4g5e6nsr.googlevideo.com/videoplayback?itag=140"))
         assertFalse(CorsRangeWebViewInterceptor.isBlockedAdUrl("https://jnn-pa.googleapis.com/\$rpc/google.internal.waa.v1.Waa/Create"))
     }
+
+    @Test
+    fun `GeminiMusicEngine sanitizes DAW Song Upgrade advice JSON bounds and presets`() {
+        val raw = """
+            {
+              "headline": "Club Anthem Master",
+              "hitScore": 140,
+              "diagnosis": "Low-end mud around 180 Hz masks vocal hook.",
+              "upgradeSteps": ["Carve 2dB at 180Hz", "Add +3dB air shelf", "Limit at -1dBTP", "Extra 4", "Ignored 5"],
+              "recommendedPreset": "invalid_preset",
+              "recommendedVibe": "unknown_vibe",
+              "bassBoostDb": 18.0,
+              "presenceDb": -10.0,
+              "reverbWet": 1.4,
+              "stereoWidth": 3.5,
+              "composeLayerPrompt": "Syncopated top lead hook"
+            }
+        """.trimIndent()
+
+        val clean = GeminiMusicEngine.sanitizeUpgradeAdviceJson(raw)
+        assertEquals("Club Anthem Master", clean.getString("headline"))
+        assertEquals(99, clean.getInt("hitScore"))
+        assertEquals(4, clean.getJSONArray("upgradeSteps").length())
+        assertEquals("tiger", clean.getString("recommendedPreset"))
+        assertEquals("original", clean.getString("recommendedVibe"))
+        assertEquals(7.0, clean.getDouble("bassBoostDb"), 0.001)
+        assertEquals(-3.0, clean.getDouble("presenceDb"), 0.001)
+        assertEquals(0.65, clean.getDouble("reverbWet"), 0.001)
+        assertEquals(1.6, clean.getDouble("stereoWidth"), 0.001)
+        assertEquals("Syncopated top lead hook", clean.getString("composeLayerPrompt"))
+    }
 }

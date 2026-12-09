@@ -39,7 +39,8 @@ class SealReVancedPoTokenTest {
 
         val extractorArgs = PoTokenManager.buildYtDlpExtractorArgs(cached)
         assertTrue(extractorArgs.startsWith("youtube:"))
-        assertTrue(extractorArgs.contains("po_token=web+$samplePot,mweb+$samplePot"))
+        assertTrue(extractorArgs.contains("mweb.gvs+$samplePot"))
+        assertTrue(extractorArgs.contains("web+$samplePot,mweb+$samplePot"))
         assertTrue(extractorArgs.contains("visitor_data=CgtCUSTOMVISITOR12345"))
 
         // Expired token falls back to client cascade without stale po_token
@@ -69,7 +70,9 @@ class SealReVancedPoTokenTest {
             ffmpegAvailable = true
         )
         assertNotNull(mp3Spec.extractorArgs)
-        assertTrue(mp3Spec.extractorArgs!!.contains("po_token=web+MnQ_VALID_PO_TOKEN_STRING_99999999999999"))
+        val mp3Args = requireNotNull(mp3Spec.extractorArgs)
+        assertTrue(mp3Args.contains("mweb.gvs+MnQ_VALID_PO_TOKEN_STRING_99999999999999"))
+        assertTrue(mp3Args.contains("web+MnQ_VALID_PO_TOKEN_STRING_99999999999999"))
         assertTrue(mp3Spec.options.any { it.first == "--audio-format" && it.second == "mp3" })
         assertTrue(mp3Spec.options.any { it.first == "--audio-quality" && it.second == "320K" })
         assertTrue(mp3Spec.options.any { it.first == "--proxy" && it.second == "http://127.0.0.1:8080" })
@@ -196,21 +199,52 @@ class SealReVancedPoTokenTest {
 
         assertTrue(SealYtDlpEngine.isRetryableFormatOrClientError(IllegalStateException("ERROR: Requested format is not available")))
         assertTrue(SealYtDlpEngine.isRetryableFormatOrClientError(IllegalStateException("HTTP Error 403: Forbidden")))
+        assertTrue(SealYtDlpEngine.isRetryableFormatOrClientError(IllegalStateException("ERROR: Postprocessing: ffprobe and ffmpeg not found")))
+        assertTrue(SealYtDlpEngine.isRetryableFormatOrClientError(IllegalStateException("Sign in to confirm you're not a bot")))
         assertFalse(SealYtDlpEngine.isRetryableFormatOrClientError(InterruptedException("cancelled")))
+        assertFalse(SealYtDlpEngine.isRetryableFormatOrClientError(IllegalStateException("No space left on device (ENOSPC)")))
+
+        // 2-stage raw audio extraction omits -x so yt-dlp downloads raw audio cleanly before dedicated FFmpeg MP3 stage
+        val rawAudioSpec = SealYtDlpEngine.buildCommandSpec(
+            url = "https://www.youtube.com/watch?v=K4DyBUG242c",
+            wantVideo = false,
+            quality = 320,
+            outputTemplate = "/tmp/%(title)s.%(ext)s",
+            tokenBundle = null,
+            ffmpegAvailable = true,
+            rawExtractOnly = true
+        )
+        assertFalse(rawAudioSpec.options.any { it.first == "-x" })
+        assertEquals("bestaudio[ext=m4a]/bestaudio/best", rawAudioSpec.formatSelector)
+        assertTrue(rawAudioSpec.options.any { it.first == "--newline" })
+
+        // 3-band FFmpeg EQ filter builder
+        assertNull(SealYtDlpEngine.buildThreeBandEqFilter(0f, 0f, 0f))
+        val eqFilter = SealYtDlpEngine.buildThreeBandEqFilter(4.5f, -1.5f, 3.0f)
+        assertNotNull(eqFilter)
+        assertTrue(eqFilter!!.contains("equalizer=f=100"))
+        assertTrue(eqFilter.contains("equalizer=f=1000"))
+        assertTrue(eqFilter.contains("equalizer=f=8000"))
     }
 
     @Test
-    fun `PoTokenManager prioritizes non-JS-challenge clients before web even with fresh PO Token`() {
+    fun `PoTokenManager binds dual GVS and Player PO Tokens with default mweb android_vr client chain`() {
         val bundle = PoTokenManager.TokenBundle(
-            poToken = "MnQ_TEST_POT_TOKEN_1234567890",
+            poToken = "MnQ_TEST_GVS_TOKEN_1234567890",
             visitorData = "CgtTESTVISITOR",
             source = "test",
             updatedAtMs = System.currentTimeMillis(),
-            isManual = false
+            isManual = false,
+            playerPoToken = "MnQ_TEST_PLAYER_TOKEN_0987654321"
         )
         val args = PoTokenManager.buildYtDlpExtractorArgs(bundle)
-        assertTrue(args.contains("player_client=android_vr,tv_embedded,web_safari"))
-        assertTrue(args.contains("po_token=web+MnQ_TEST_POT_TOKEN_1234567890,mweb+MnQ_TEST_POT_TOKEN_1234567890"))
+        assertTrue(args.contains("player_client=default,mweb,android_vr"))
+        assertTrue(args.contains("mweb.gvs+MnQ_TEST_GVS_TOKEN_1234567890"))
+        assertTrue(args.contains("mweb.player+MnQ_TEST_PLAYER_TOKEN_0987654321"))
+        assertTrue(args.contains("visitor_data=CgtTESTVISITOR"))
+
+        val noPotArgs = PoTokenManager.buildYtDlpExtractorArgs(null)
+        assertTrue(noPotArgs.contains("player_client=android_vr,web_safari,default"))
     }
 
     @Test
@@ -269,5 +303,91 @@ class SealReVancedPoTokenTest {
             "https://example.com/1440.m3u8"
         )
         assertEquals("https://example.com/1440.m3u8", ConversionService.selectBestHlsVariant(hlsLines, 0))
+    }
+
+    @Test
+    fun `SealYtDlpEngine parses live FFmpeg stderr timestamps and validates ELF executables`() {
+        val dur = SealYtDlpEngine.parseFfmpegTimestampSeconds(
+            "  Duration: 00:03:45.50, start: 0.000000, bitrate: 320 kb/s",
+            isDuration = true
+        )
+        assertNotNull(dur)
+        assertEquals(225.5, dur!!, 0.01)
+
+        val cur = SealYtDlpEngine.parseFfmpegTimestampSeconds(
+            "size=    2048kB time=00:01:12.25 bitrate= 320.0kbits/s speed=14.2x",
+            isDuration = false
+        )
+        assertNotNull(cur)
+        assertEquals(72.25, cur!!, 0.01)
+
+        assertNull(SealYtDlpEngine.parseFfmpegTimestampSeconds("frame=0 fps=0.0 q=0.0", isDuration = false))
+
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val elfFile = java.io.File(ctx.cacheDir, "test_ffmpeg_elf.bin")
+        val zipFile = java.io.File(ctx.cacheDir, "test_ffmpeg_zip.bin")
+        try {
+            elfFile.writeBytes(byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 2, 1, 1, 0))
+            zipFile.writeBytes(byteArrayOf('P'.code.toByte(), 'K'.code.toByte(), 3, 4, 0, 0, 0, 0))
+            assertTrue(SealYtDlpEngine.isRunnableBinaryFile(elfFile))
+            assertFalse(SealYtDlpEngine.isRunnableBinaryFile(zipFile))
+        } finally {
+            elfFile.delete()
+            zipFile.delete()
+        }
+    }
+
+    @Test
+    fun `SealYtDlpEngine emits remote EJS solver, ASCII-safe title capture, and verifies extracted FFmpeg libs`() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val titleFile = java.io.File(ctx.cacheDir, "tb_title.txt")
+        val spec = SealYtDlpEngine.buildCommandSpec(
+            url = "https://www.youtube.com/watch?v=K4DyBUG242c",
+            wantVideo = false,
+            quality = 320,
+            outputTemplate = "/tmp/tb_media.%(ext)s",
+            tokenBundle = null,
+            ffmpegAvailable = true,
+            rawExtractOnly = true,
+            enableRemoteEjs = true,
+            titleOutputFile = titleFile
+        )
+        assertTrue(spec.options.any { it.first == "--remote-components" && it.second == "ejs:github" })
+        assertTrue(spec.options.any { it.first == "--no-simulate" })
+        assertTrue(spec.options.any { it.first == "--print-to-file" && it.second == "before_dl:title" })
+        assertTrue(spec.options.any { it.first == titleFile.absolutePath })
+
+        // Extracted FFmpeg shared library verifier returns false when libs are absent and true when libavcodec + libavformat exist
+        val ffLibDir = java.io.File(ctx.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
+        val pyLibDir = java.io.File(ctx.noBackupFilesDir, "youtubedl-android/packages/python/usr/lib")
+        ffLibDir.deleteRecursively()
+        pyLibDir.deleteRecursively()
+        assertFalse(SealYtDlpEngine.hasExtractedFfmpegLibs(ctx))
+        assertFalse(SealYtDlpEngine.hasCppSharedLib(ctx))
+        ffLibDir.mkdirs()
+        pyLibDir.mkdirs()
+        try {
+            java.io.File(ffLibDir, "libavcodec.so.61").writeBytes(byteArrayOf(1, 2, 3, 4))
+            java.io.File(ffLibDir, "libavformat.so.61").writeBytes(byteArrayOf(1, 2, 3, 4))
+            assertTrue(SealYtDlpEngine.hasExtractedFfmpegLibs(ctx))
+            assertFalse(SealYtDlpEngine.hasCppSharedLib(ctx))
+
+            // Mirror libc++_shared.so from python/usr/lib into ffmpeg/usr/lib (GitHub Issue #369 fix)
+            val pyCpp = java.io.File(pyLibDir, "libc++_shared.so")
+            pyCpp.writeBytes(ByteArray(32_768) { 0x7f })
+            assertTrue(SealYtDlpEngine.ensureCppSharedLib(ctx))
+            assertTrue(SealYtDlpEngine.hasCppSharedLib(ctx))
+            assertTrue(java.io.File(ffLibDir, "libc++_shared.so").length() == 32_768L)
+        } finally {
+            ffLibDir.deleteRecursively()
+            pyLibDir.deleteRecursively()
+        }
+
+        val detailed = ConversionFailure.formatDetailedError(
+            IllegalStateException("CANNOT LINK /data/app/libffmpeg.so: missing libc++_shared.so")
+        )
+        assertTrue(detailed.contains("[FFMPEG]"))
+        assertTrue(detailed.contains("libc++_shared.so"))
+        assertFalse(detailed.contains("/data/app"))
     }
 }

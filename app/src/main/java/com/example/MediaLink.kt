@@ -20,11 +20,16 @@ object MediaLink {
      * Accepts canonical YouTube links OR safe public HTTPS multi-site / HLS (.m3u8) / DASH (.mpd)
      * / direct audio & video URLs (strictly rejecting private, loopback, and link-local hosts).
      */
+    private val embeddedHttpsUrlRegex = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
+
     fun canonicalOrDirectMedia(input: String?): String? {
         canonical(input)?.let { return it }
         if (input == null || input.length > 2048) return null
+        val candidate = embeddedHttpsUrlRegex.find(input.trim())?.value
+            ?.trimEnd('.', ',', ')', ']', '"', '\'')
+            ?: input.trim()
         return try {
-            val uri = URI(input.trim())
+            val uri = URI(candidate)
             if (!"https".equals(uri.scheme, ignoreCase = true) || uri.rawUserInfo != null) {
                 return null
             }
@@ -54,27 +59,34 @@ object MediaLink {
         if (input == null || input.length > 2048) return null
         val trimmed = input.trim()
         if (videoIdRegex.matches(trimmed)) return trimmed
+        val extractedUrl = embeddedHttpsUrlRegex.find(trimmed)?.value
+            ?.trimEnd('.', ',', ')', ']', '"', '\'')
+            ?: trimmed
+        val normalizedUrl = if (extractedUrl.startsWith("http://", ignoreCase = true) &&
+            (extractedUrl.contains("youtube.com", ignoreCase = true) || extractedUrl.contains("youtu.be", ignoreCase = true))
+        ) {
+            "https://" + extractedUrl.substring(7)
+        } else {
+            extractedUrl
+        }
         return try {
-            val uri = URI(trimmed)
+            val uri = URI(normalizedUrl)
             if (!"https".equals(uri.scheme, ignoreCase = true) || uri.rawUserInfo != null || uri.port != -1) {
                 return null
             }
             val host = uri.host?.lowercase(Locale.ROOT) ?: return null
             val path = uri.rawPath ?: ""
             val query = uri.rawQuery
-            if (query != null) {
-                for (parameter in query.split("&")) {
-                    val key = parameter.split("=", limit = 2)[0]
-                    if ("list".equals(URLDecoder.decode(key, "UTF-8"), ignoreCase = true)) {
-                        return null
-                    }
-                }
-            }
+            // Reject pure playlist URLs that do not target a single video
+            if (path.startsWith("/playlist")) return null
             val id = when {
-                host == "youtu.be" -> path.removePrefix("/")
+                host == "youtu.be" -> path.removePrefix("/").substringBefore('/')
                 ytHostRegex.matches(host) -> {
                     if (path == "/watch" && query != null) {
-                        query.split("&").firstOrNull { it.startsWith("v=") }?.substring(2)
+                        query.split("&")
+                            .firstOrNull { it.startsWith("v=") }
+                            ?.substring(2)
+                            ?.let { URLDecoder.decode(it, "UTF-8") }
                     } else if (ytPathRegex.matches(path)) {
                         path.substring(path.lastIndexOf('/') + 1)
                     } else {

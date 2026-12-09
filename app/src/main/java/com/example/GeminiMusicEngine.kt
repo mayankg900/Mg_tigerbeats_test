@@ -129,6 +129,59 @@ object GeminiMusicEngine {
         )
     }
 
+    private val upgradeAdviceSchema = Schema.obj(
+        properties = mapOf(
+            "headline" to Schema.string(description = "Punchy 3 to 7 word mastering & hit-upgrade headline"),
+            "hitScore" to Schema.integer(description = "Estimated commercial hit readiness score from 45 to 99"),
+            "diagnosis" to Schema.string(description = "Concise 1-2 sentence sonic diagnosis of the loaded track's loudness, bass, vocal presence, and dynamics"),
+            "upgradeSteps" to Schema.array(
+                items = Schema.string(description = "Specific actionable DAW studio step"),
+                description = "Exactly 3 concrete DAW upgrade actions to turn this track into a hit"
+            ),
+            "recommendedPreset" to Schema.string(description = "One of: tiger, clean, festival, lofi, bollywood, drill, cinematic, podcast"),
+            "recommendedVibe" to Schema.string(description = "One of: original, slowed_reverb, lofi_chill, bass_boost, nightcore, eight_d"),
+            "bassBoostDb" to Schema.double(description = "Recommended sub/low-end adjustment in dB from -4.0 to 7.0"),
+            "presenceDb" to Schema.double(description = "Recommended vocal/air presence adjustment in dB from -3.0 to 6.0"),
+            "reverbWet" to Schema.double(description = "Recommended studio reverb wet ratio from 0.0 to 0.65"),
+            "stereoWidth" to Schema.double(description = "Recommended stereo imager width from 0.9 to 1.6"),
+            "composeLayerPrompt" to Schema.string(description = "1-sentence prompt to compose a complementary counter-melody, 808 layer, or hook in this exact key & BPM")
+        )
+    )
+
+    private val upgradeSystemPrompt = content {
+        text(
+            "You are TigerBeats ARMaco's Grammy-level mixing, mastering, and hit-arrangement co-producer inside the Studio DAW. " +
+                "Analyze the user's loaded track telemetry (title, BPM, musical key, LUFS loudness, peak dB, crest factor, active DSP) " +
+                "and their producer goal. Return precise, studio-grade, actionable DAW upgrade settings and a matching layer prompt " +
+                "that elevates the track to commercial streaming hit quality."
+        )
+    }
+
+    private fun buildUpgradeConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = upgradeAdviceSchema
+        maxOutputTokens = 2048
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private val upgradePrimaryModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = buildUpgradeConfig(ThinkingLevel.LOW),
+            systemInstruction = upgradeSystemPrompt
+        )
+    }
+
+    private val upgradeFallbackModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = buildUpgradeConfig(ThinkingLevel.MINIMAL),
+            systemInstruction = upgradeSystemPrompt
+        )
+    }
+
     data class TrialStatus(
         val used: Int,
         val remaining: Int,
@@ -143,6 +196,11 @@ object GeminiMusicEngine {
     sealed interface GenerationResult {
         data class Success(val compositionJson: JSONObject, val modelUsed: String, val trialStatus: TrialStatus) : GenerationResult
         data class Error(val message: String, val trialStatus: TrialStatus) : GenerationResult
+    }
+
+    sealed interface UpgradeResult {
+        data class Success(val adviceJson: JSONObject, val modelUsed: String, val trialStatus: TrialStatus) : UpgradeResult
+        data class Error(val message: String, val trialStatus: TrialStatus) : UpgradeResult
     }
 
     fun getTrialStatus(context: Context): TrialStatus {
@@ -282,11 +340,101 @@ object GeminiMusicEngine {
         }
     }
 
+    private val ALLOWED_PRESETS = setOf("tiger", "clean", "festival", "lofi", "bollywood", "drill", "cinematic", "podcast")
+    private val ALLOWED_VIBES = setOf("original", "slowed_reverb", "lofi_chill", "bass_boost", "nightcore", "eight_d")
+
+    /** Sanitizes and validates a parsed Gemini DAW Song Upgrade JSON response. */
+    internal fun sanitizeUpgradeAdviceJson(rawJson: String): JSONObject {
+        val obj = JSONObject(rawJson)
+        obj.put("headline", obj.optString("headline", "ARMaco Commercial Hit Master").ifBlank { "ARMaco Commercial Hit Master" })
+        obj.put("hitScore", obj.optInt("hitScore", 82).coerceIn(45, 99))
+        obj.put(
+            "diagnosis",
+            obj.optString("diagnosis", "Balanced stereo foundation ready for tighter sub punch and vocal sheen.")
+                .ifBlank { "Balanced stereo foundation ready for tighter sub punch and vocal sheen." }
+        )
+        val rawSteps = obj.optJSONArray("upgradeSteps")
+        val cleanSteps = JSONArray()
+        if (rawSteps != null) {
+            for (i in 0 until rawSteps.length().coerceAtMost(4)) {
+                val s = rawSteps.optString(i, "").trim()
+                if (s.isNotEmpty()) cleanSteps.put(s)
+            }
+        }
+        if (cleanSteps.length() == 0) {
+            cleanSteps.put("Tighten sub-bass punch below 90 Hz and engage soft limiter headroom at -1.0 dBTP.")
+            cleanSteps.put("Lift upper-mid vocal presence around 3.2 kHz for streaming translation.")
+            cleanSteps.put("Widen stereo chorus harmonics while keeping kick and bass centered in mono.")
+        }
+        obj.put("upgradeSteps", cleanSteps)
+
+        val preset = obj.optString("recommendedPreset", "tiger").trim().lowercase()
+        obj.put("recommendedPreset", if (preset in ALLOWED_PRESETS) preset else "tiger")
+
+        val vibe = obj.optString("recommendedVibe", "original").trim().lowercase()
+        obj.put("recommendedVibe", if (vibe in ALLOWED_VIBES) vibe else "original")
+
+        obj.put("bassBoostDb", obj.optDouble("bassBoostDb", 2.5).coerceIn(-4.0, 7.0))
+        obj.put("presenceDb", obj.optDouble("presenceDb", 2.0).coerceIn(-3.0, 6.0))
+        obj.put("reverbWet", obj.optDouble("reverbWet", 0.22).coerceIn(0.0, 0.65))
+        obj.put("stereoWidth", obj.optDouble("stereoWidth", 1.25).coerceIn(0.9, 1.6))
+        obj.put(
+            "composeLayerPrompt",
+            obj.optString("composeLayerPrompt", "Punchy hook counter-melody and deep 808 sub layer matching the track key")
+                .ifBlank { "Punchy hook counter-melody and deep 808 sub layer matching the track key" }
+        )
+        return obj
+    }
+
+    suspend fun adviseSongUpgrade(
+        context: Context,
+        trackContextJson: String,
+        producerGoal: String
+    ): UpgradeResult {
+        val status = getTrialStatus(context)
+        val cleanGoal = producerGoal.trim().ifEmpty { "Make It Hit: commercial radio loudness, punchy bass, crisp vocals" }
+        val cleanCtx = trackContextJson.trim().ifEmpty { "{\"title\":\"Loaded DAW Track\",\"bpm\":120,\"key\":\"C minor\"}" }
+        val fullPrompt = "Analyze this Studio DAW track and produce a concrete Make It Hit & Song Upgrade plan.\n" +
+            "Producer goal: $cleanGoal\n" +
+            "Track telemetry JSON: $cleanCtx\n" +
+            "Return exact structured JSON with hitScore, diagnosis, 3 upgradeSteps, recommendedPreset, recommendedVibe, " +
+            "bassBoostDb, presenceDb, reverbWet, stereoWidth, and composeLayerPrompt."
+
+        return try {
+            val (rawJson, usedModel) = runModelsWithFallback(upgradePrimaryModel, upgradeFallbackModel) { model, name ->
+                val buffer = StringBuilder()
+                model.generateContentStream(fullPrompt).collect { chunk ->
+                    buffer.append(chunk.text.orEmpty())
+                }
+                buffer.toString() to name
+            }
+            if (rawJson.isBlank()) {
+                return UpgradeResult.Error("Gemini returned an empty mastering blueprint. Please try again.", status)
+            }
+            val parsed = sanitizeUpgradeAdviceJson(rawJson)
+            UpgradeResult.Success(parsed, usedModel, status)
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Gemini song upgrade timed out after fallback attempt", e)
+            UpgradeResult.Error("Gemini analysis timed out. Check your connection and try again.", status)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Gemini song upgrade failed", e)
+            UpgradeResult.Error(e.localizedMessage ?: "Gemini song upgrade failed.", status)
+        }
+    }
+
     private suspend fun <T> runWithFallback(
+        block: suspend (GenerativeModel, String) -> T
+    ): T = runModelsWithFallback(primaryModel, fallbackModel, block)
+
+    private suspend fun <T> runModelsWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
         block: suspend (GenerativeModel, String) -> T
     ): T {
         try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel, "gemini-4-hydrogen") }
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary, "gemini-4-hydrogen") }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back to gemini-3.5-flash-lite", e)
@@ -298,6 +446,6 @@ object GeminiMusicEngine {
             }
             Log.w(TAG, "Primary model hit transient error; falling back to gemini-3.5-flash-lite", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel, "gemini-3.5-flash-lite") }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback, "gemini-3.5-flash-lite") }
     }
 }

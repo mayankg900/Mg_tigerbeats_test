@@ -133,6 +133,7 @@ class YouTubeActivity : AppCompatActivity() {
         adBlockEnabled = UBlockLiteEngine.getConfig(this).enabled
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            @Suppress("DEPRECATION")
             window.isStatusBarContrastEnforced = false
             window.isNavigationBarContrastEnforced = false
         }
@@ -418,9 +419,7 @@ class YouTubeActivity : AppCompatActivity() {
             loadsImagesAutomatically = true
             useWideViewPort = true
             loadWithOverviewMode = true
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                offscreenPreRaster = false
-            }
+            offscreenPreRaster = false
             mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
             allowContentAccess = false
@@ -1381,15 +1380,23 @@ class YouTubeActivity : AppCompatActivity() {
         })
         val cached = PoTokenManager.getCached(this)
         val potInput = EditText(this).apply {
-            hint = "Paste PO Token (BotGuard pot=...)"
+            hint = "GVS PO Token (mweb.gvs+ / pot=...)"
             setText(cached.poToken.orEmpty())
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#64748B"))
             background = makeRoundedBg("#101A28", "#3366E5DF", dp(10))
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
+        val playerPotInput = EditText(this).apply {
+            hint = "Player PO Token (mweb.player+, optional)"
+            setText(cached.playerPoToken.orEmpty())
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#64748B"))
+            background = makeRoundedBg("#101A28", "#3366E5DF", dp(10))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
         val visInput = EditText(this).apply {
-            hint = "Paste VisitorData (optional)"
+            hint = "VisitorData (optional)"
             setText(cached.visitorData.orEmpty())
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#64748B"))
@@ -1397,6 +1404,7 @@ class YouTubeActivity : AppCompatActivity() {
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         card.addView(potInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        card.addView(playerPotInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         card.addView(visInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
         val dialog = AlertDialog.Builder(this).setView(card).create()
@@ -1410,8 +1418,15 @@ class YouTubeActivity : AppCompatActivity() {
             background = makeRoundedBg("#66E5DF", "#D4FFFA", dp(12))
             layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) }
             setOnClickListener {
-                PoTokenManager.save(this@YouTubeActivity, potInput.text?.toString(), visInput.text?.toString(), "manual_override", isManual = true)
-                Toast.makeText(this@YouTubeActivity, "PO Token saved for yt-dlp & InnerTube.", Toast.LENGTH_SHORT).show()
+                PoTokenManager.save(
+                    context = this@YouTubeActivity,
+                    poToken = potInput.text?.toString(),
+                    visitorData = visInput.text?.toString(),
+                    source = "manual_override",
+                    isManual = true,
+                    playerPoToken = playerPotInput.text?.toString()
+                )
+                Toast.makeText(this@YouTubeActivity, "PO Tokens saved for yt-dlp & InnerTube.", Toast.LENGTH_SHORT).show()
                 dialog.dismiss()
             }
         })
@@ -1900,7 +1915,7 @@ class YouTubeActivity : AppCompatActivity() {
 
     override fun onPause() {
         CookieManager.getInstance().flush()
-        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        val inPip = isInPictureInPictureMode
         if (!inPip && !ReVancedEngine.getSettings(this).backgroundPlayEnabled) {
             webView.onPause()
         }

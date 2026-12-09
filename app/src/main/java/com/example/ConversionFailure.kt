@@ -47,7 +47,7 @@ enum class ConversionFailure(val message: String) {
                     "output already exists", "save the file", "downloads file"
                 ) -> STORAGE
                 containsAny(m, "choose a local file", "read the selected file") -> LOCAL_INPUT
-                containsAny(m, "ffmpeg", "postprocessing", "could not convert") -> FFMPEG
+                containsAny(m, "ffmpeg", "postprocessing", "could not convert", "cannot link", "libc++_shared") -> FFMPEG
                 containsAny(m, "requested format", "did not provide a compatible", "no video formats") -> FORMAT_UNAVAILABLE
                 error is SocketTimeoutException || containsAny(
                     m,
@@ -60,5 +60,22 @@ enum class ConversionFailure(val message: String) {
 
         private fun containsAny(text: String, vararg candidates: String): Boolean =
             candidates.any { text.contains(it) }
+
+        /**
+         * Formats the standard classified diagnostic plus a concise sanitized native detail when available
+         * (e.g. exact yt-dlp or FFmpeg error reason) without leaking internal file system paths.
+         */
+        fun formatDetailedError(error: Throwable): String {
+            val base = classify(error).diagnostic()
+            val raw = error.message
+                .orEmpty()
+                .replace(Regex("/data/[^\\s\"']+"), "<app>")
+                .replace(Regex("/storage/[^\\s\"']+"), "<storage>")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (raw.isEmpty() || base.contains(raw, ignoreCase = true)) return base
+            val snippet = raw.take(150)
+            return "$base · $snippet"
+        }
     }
 }

@@ -17,24 +17,27 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * On-Device YouTube Proof-of-Origin (PO Token) & VisitorData Manager (OuterTune / Seal pattern).
+ * On-Device YouTube Proof-of-Origin (PO Token: GVS + Player) & VisitorData Manager.
  *
- * Harvests fresh BotGuard PO Tokens (`pot=` / `serviceIntegrityDimensions.poToken`) and `visitorData`:
- * 1) Passively whenever the user browses YouTube in YouTubeActivity (zero extra network calls).
- * 2) Actively on-demand via an off-screen headless WebView loading YouTube's official embed player
- *    plus InnerTube `/youtubei/v1/visitor_id`.
- * 3) Optionally via user-supplied custom PO Token + VisitorData in Studio settings.
+ * Harvests & stores BOTH:
+ *  - `gvsPoToken` (`mweb.gvs+` / `web.gvs+`) from `googlevideo.com/videoplayback?pot=...`
+ *  - `playerPoToken` (`mweb.player+`) from `/youtubei/v1/player` `serviceIntegrityDimensions.poToken`
+ *  - matching `visitorData` from the exact same WebView session (never cross-session mismatched!)
  *
- * Feeds directly into both YouTubeGatewayClient (InnerTube) and SealYtDlpEngine (`--extractor-args`).
+ * Also supports manual/Intent overrides (`gvs_po_token`, `player_po_token`, `visitor_data`)
+ * and exports live YouTube cookies (or user `filesDir/youtube_cookies.txt`) for yt-dlp.
  */
 object PoTokenManager {
     private const val PREFS = "tigerbeats_po_token_store"
     private const val KEY_PO_TOKEN = "po_token"
+    private const val KEY_PLAYER_PO_TOKEN = "player_po_token"
     private const val KEY_VISITOR_DATA = "visitor_data"
     private const val KEY_SOURCE = "source"
     private const val KEY_UPDATED_AT = "updated_at_ms"
@@ -48,9 +51,12 @@ object PoTokenManager {
         val visitorData: String?,
         val source: String,
         val updatedAtMs: Long,
-        val isManual: Boolean
+        val isManual: Boolean,
+        val playerPoToken: String? = null
     ) {
-        val hasPoToken: Boolean get() = !poToken.isNullOrBlank() && poToken.length >= 20
+        val hasGvsToken: Boolean get() = !poToken.isNullOrBlank() && poToken.length >= 20
+        val hasPlayerToken: Boolean get() = !playerPoToken.isNullOrBlank() && playerPoToken.length >= 20
+        val hasPoToken: Boolean get() = hasGvsToken || hasPlayerToken
         val hasVisitorData: Boolean get() = !visitorData.isNullOrBlank() && visitorData.length >= 8
         fun isFresh(nowMs: Long = System.currentTimeMillis()): Boolean {
             if (!hasPoToken) return false
@@ -61,12 +67,20 @@ object PoTokenManager {
 
     fun getCached(context: Context): TokenBundle {
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val legacyPrefs = context.applicationContext.getSharedPreferences(ConversionService.PREFS_NAME, Context.MODE_PRIVATE)
+        val gvs = p.getString(KEY_PO_TOKEN, null)?.takeIf { it.isNotBlank() }
+            ?: legacyPrefs.getString("gvs_po_token", null)?.takeIf { it.isNotBlank() }
+        val player = p.getString(KEY_PLAYER_PO_TOKEN, null)?.takeIf { it.isNotBlank() }
+            ?: legacyPrefs.getString("player_po_token", null)?.takeIf { it.isNotBlank() }
+        val vis = p.getString(KEY_VISITOR_DATA, null)?.takeIf { it.isNotBlank() }
+            ?: legacyPrefs.getString("visitor_data", null)?.takeIf { it.isNotBlank() }
         return TokenBundle(
-            poToken = p.getString(KEY_PO_TOKEN, null)?.takeIf { it.isNotBlank() },
-            visitorData = p.getString(KEY_VISITOR_DATA, null)?.takeIf { it.isNotBlank() },
+            poToken = gvs,
+            visitorData = vis,
             source = p.getString(KEY_SOURCE, "none") ?: "none",
             updatedAtMs = p.getLong(KEY_UPDATED_AT, 0L),
-            isManual = p.getBoolean(KEY_MANUAL, false)
+            isManual = p.getBoolean(KEY_MANUAL, false),
+            playerPoToken = player
         )
     }
 
@@ -75,16 +89,23 @@ object PoTokenManager {
         poToken: String?,
         visitorData: String?,
         source: String,
-        isManual: Boolean = false
+        isManual: Boolean = false,
+        playerPoToken: String? = null
     ) {
-        val cleanPot = poToken?.trim()?.takeIf { it.length >= 20 }
+        val cleanGvs = poToken?.trim()?.takeIf { it.length >= 20 }
+        val cleanPlayer = playerPoToken?.trim()?.takeIf { it.length >= 20 }
         val cleanVis = visitorData?.trim()?.takeIf { it.length >= 8 }
-        if (cleanPot == null && cleanVis == null) return
+        if (cleanGvs == null && cleanPlayer == null && cleanVis == null) return
 
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val editor = prefs.edit()
-        if (cleanPot != null) {
-            editor.putString(KEY_PO_TOKEN, cleanPot)
+        if (cleanGvs != null) {
+            editor.putString(KEY_PO_TOKEN, cleanGvs)
+        }
+        if (cleanPlayer != null) {
+            editor.putString(KEY_PLAYER_PO_TOKEN, cleanPlayer)
+        }
+        if (cleanGvs != null || cleanPlayer != null) {
             editor.putLong(KEY_UPDATED_AT, System.currentTimeMillis())
             editor.putString(KEY_SOURCE, source)
             editor.putBoolean(KEY_MANUAL, isManual)
@@ -93,12 +114,49 @@ object PoTokenManager {
             editor.putString(KEY_VISITOR_DATA, cleanVis)
         }
         editor.apply()
+
+        // Mirror into ConversionService prefs for full cross-compatibility
+        val convEditor = context.applicationContext
+            .getSharedPreferences(ConversionService.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+        if (cleanGvs != null) convEditor.putString("gvs_po_token", cleanGvs)
+        if (cleanPlayer != null) convEditor.putString("player_po_token", cleanPlayer)
+        if (cleanVis != null) convEditor.putString("visitor_data", cleanVis)
+        convEditor.apply()
+    }
+
+    /** Merges optional per-request Intent PO Token overrides on top of cached tokens. */
+    fun mergeOverrides(
+        base: TokenBundle?,
+        reqGvsToken: String?,
+        reqPlayerToken: String?,
+        reqVisitorData: String?
+    ): TokenBundle? {
+        val gvs = reqGvsToken?.trim()?.takeIf { it.length >= 20 } ?: base?.poToken
+        val player = reqPlayerToken?.trim()?.takeIf { it.length >= 20 } ?: base?.playerPoToken
+        val vis = reqVisitorData?.trim()?.takeIf { it.length >= 8 } ?: base?.visitorData
+        val hasOverride = !reqGvsToken.isNullOrBlank() || !reqPlayerToken.isNullOrBlank() || !reqVisitorData.isNullOrBlank()
+        if (!hasOverride) return base
+        return TokenBundle(
+            poToken = gvs,
+            visitorData = vis,
+            source = "request_override",
+            updatedAtMs = System.currentTimeMillis(),
+            isManual = true,
+            playerPoToken = player
+        )
     }
 
     fun clear(context: Context) {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .clear()
+            .apply()
+        context.applicationContext.getSharedPreferences(ConversionService.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove("gvs_po_token")
+            .remove("player_po_token")
+            .remove("visitor_data")
             .apply()
     }
 
@@ -114,7 +172,7 @@ object PoTokenManager {
         }
     }
 
-    /** Passive zero-cost harvest whenever YouTubeActivity intercepts a videoplayback stream. */
+    /** Passive zero-cost harvest whenever YouTubeActivity intercepts a videoplayback stream (GVS PO Token). */
     fun harvestFromStreamUrl(context: Context, rawUrl: String?) {
         val pot = extractPotFromUrl(rawUrl) ?: return
         val existing = getCached(context)
@@ -122,7 +180,7 @@ object PoTokenManager {
         save(context, poToken = pot, visitorData = existing.visitorData, source = "browser_stream")
     }
 
-    /** Passive zero-cost harvest from YouTubeActivity JS bridge (`ytcfg.VISITOR_DATA` + BotGuard `poToken`). */
+    /** Passive zero-cost harvest from YouTubeActivity JS bridge (`ytcfg.VISITOR_DATA` + BotGuard player `poToken`). */
     fun harvestFromWebPage(context: Context, poToken: String?, visitorData: String?) {
         val existing = getCached(context)
         if (existing.isManual && !poToken.isNullOrBlank()) return
@@ -130,39 +188,337 @@ object PoTokenManager {
             context = context,
             poToken = if (existing.isManual) null else poToken,
             visitorData = visitorData,
-            source = "browser_botguard"
+            source = "browser_botguard",
+            playerPoToken = if (existing.isManual) null else poToken
         )
     }
 
     /**
-     * Builds the exact yt-dlp `--extractor-args` value used by Seal / YTDLnis.
-     * Injects fresh PO Token + VisitorData when available so YouTube 403/BotGuard checks pass cleanly.
+     * Builds the yt-dlp `--extractor-args` value matching Seal / ConversionService reference architecture:
+     * - With a fresh GVS or Player PO Token:
+     *   `youtube:player_client=default,mweb,android_vr;po_token=mweb.gvs+<gvs>,mweb.player+<player>,web+<gvs>,mweb+<gvs>;visitor_data=<vis>`
+     * - Without a fresh PO Token:
+     *   `youtube:player_client=android_vr,web_safari,default;visitor_data=<vis>`
      */
     fun buildYtDlpExtractorArgs(bundle: TokenBundle?, nowMs: Long = System.currentTimeMillis()): String {
         val parts = ArrayList<String>()
-        val hasFreshPot = bundle != null && bundle.isFresh(nowMs) && !bundle.poToken.isNullOrBlank()
-        val hasVis = bundle != null && !bundle.visitorData.isNullOrBlank()
+        val isFresh = bundle != null && bundle.isFresh(nowMs)
+        val gvs = if (isFresh) bundle.poToken?.takeIf { it.length >= 20 } else null
+        val player = if (isFresh) bundle.playerPoToken?.takeIf { it.length >= 20 } else null
+        val vis = bundle?.visitorData?.takeIf { it.isNotBlank() }
 
-        if (hasFreshPot) {
-            val pot = bundle!!.poToken!!
-            // Prioritize clients that do not require an external JS challenge solver on Android,
-            // while still supplying the harvested PO Token for web/mweb fallback clients.
-            parts.add("player_client=android_vr,tv_embedded,web_safari,mweb,web")
-            parts.add("po_token=web+$pot,mweb+$pot")
+        if (gvs != null || player != null) {
+            parts.add("player_client=default,mweb,android_vr")
+            val potList = ArrayList<String>()
+            if (gvs != null) {
+                potList.add("mweb.gvs+$gvs")
+                potList.add("web.gvs+$gvs")
+            }
+            if (player != null) {
+                potList.add("mweb.player+$player")
+            }
+            if (gvs != null) {
+                potList.add("web+$gvs")
+                potList.add("mweb+$gvs")
+            }
+            parts.add("po_token=${potList.joinToString(",")}")
         } else {
-            parts.add("player_client=android_vr,tv_embedded,web_safari,ios,mweb")
+            parts.add("player_client=android_vr,web_safari,default")
         }
-        if (hasVis) {
-            parts.add("visitor_data=${bundle!!.visitorData!!}")
+        if (vis != null) {
+            parts.add("visitor_data=$vis")
         }
         return "youtube:${parts.joinToString(";")}"
     }
 
-    /** Secondary client-only extractor-args used when a primary PO Token or client yields no formats. */
+    /** Secondary client-only extractor-args cascade used when a primary PO Token or client yields 403/no formats. */
     fun buildFallbackYtDlpExtractorArgs(stage: Int): String? = when (stage) {
-        1 -> "youtube:player_client=android_vr,tv_embedded,web_safari,ios"
-        2 -> "youtube:player_client=tv_embedded,android_vr,mweb"
+        1 -> "youtube:player_client=web_safari,tv,web_embedded"
+        2 -> "youtube:player_client=android_vr,ios,android"
+        3 -> "youtube:player_client=tv,mweb,web"
         else -> null
+    }
+
+    /** Returns true when WebView CookieManager holds an authenticated YouTube session cookie. */
+    fun hasAuthenticatedYouTubeCookies(): Boolean {
+        return try {
+            val cm = CookieManager.getInstance() ?: return false
+            val raw = listOf(
+                cm.getCookie("https://www.youtube.com"),
+                cm.getCookie("https://m.youtube.com"),
+                cm.getCookie("https://youtube.com")
+            ).filterNotNull().joinToString("; ")
+            raw.contains("LOGIN_INFO=") ||
+                raw.contains("SAPISID=") ||
+                raw.contains("__Secure-3PSID=") ||
+                raw.contains("SID=")
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Locates user-provided `filesDir/youtube_cookies.txt` first, or exports live YouTube WebView
+     * cookies into a temporary Netscape-format `yt_cookies.txt` inside [workDir].
+     */
+    fun exportYouTubeCookiesFile(workDir: File, filesDir: File? = null): File? {
+        if (filesDir != null) {
+            val userCookies = File(filesDir, "youtube_cookies.txt")
+            if (userCookies.isFile && userCookies.length() > 0L) {
+                return userCookies
+            }
+        }
+        return try {
+            val cm = CookieManager.getInstance() ?: return null
+            try { cm.flush() } catch (_: Throwable) {}
+            val merged = LinkedHashMap<String, String>()
+            for (origin in listOf(
+                "https://www.youtube.com",
+                "https://m.youtube.com",
+                "https://youtube.com",
+                "https://music.youtube.com"
+            )) {
+                val raw = cm.getCookie(origin) ?: continue
+                raw.split(";").forEach { entry ->
+                    val idx = entry.indexOf('=')
+                    if (idx > 0) {
+                        val name = entry.substring(0, idx).trim()
+                        val value = entry.substring(idx + 1).trim()
+                        if (name.isNotEmpty() && !name.any { it.isISOControl() || it.isWhitespace() } &&
+                            !value.any { it.isISOControl() || it == '\t' }
+                        ) {
+                            merged[name] = value
+                        }
+                    }
+                }
+            }
+            if (merged.isEmpty()) return null
+            val out = File(workDir, "yt_cookies.txt")
+            val sb = StringBuilder("# Netscape HTTP Cookie File\n")
+            val expiry = (System.currentTimeMillis() / 1000L) + 86_400L * 30L
+            for ((name, value) in merged) {
+                sb.append(".youtube.com\tTRUE\t/\tTRUE\t").append(expiry).append('\t')
+                    .append(name).append('\t').append(value).append('\n')
+            }
+            out.writeText(sb.toString(), Charsets.UTF_8)
+            out
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** Returns the raw WebView Cookie header for YouTube Web InnerTube requests (if available). */
+    fun getYouTubeCookieHeader(): String? {
+        return try {
+            val cm = CookieManager.getInstance() ?: return null
+            try { cm.flush() } catch (_: Throwable) {}
+            cm.getCookie("https://www.youtube.com")?.takeIf { it.isNotBlank() }
+                ?: cm.getCookie("https://m.youtube.com")?.takeIf { it.isNotBlank() }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Live Chromium WebView fallback stream harvester for bot-challenged IPs.
+     * Loads YouTube's mobile watch/embed page inside Android's real WebView (with real BotGuard VM +
+     * active session cookies), intercepts decrypted `googlevideo.com/videoplayback` audio/video URLs
+     * (harvesting fresh `pot=` + `visitorData` along the way), and returns a ready [ResolvedStream].
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    fun resolveStreamViaWebViewBlocking(
+        context: Context,
+        videoId: String,
+        wantVideo: Boolean,
+        timeoutMs: Long = 10_500L
+    ): ResolvedStream? {
+        val cleanId = MediaLink.extractVideoId(videoId) ?: return null
+        val appCtx = context.applicationContext
+        val latch = CountDownLatch(1)
+        val resultRef = AtomicReference<ResolvedStream?>(null)
+        val capturedAudioUrl = AtomicReference<String?>(null)
+        val capturedAudioMime = AtomicReference("audio/mp4")
+        val capturedVideoUrl = AtomicReference<String?>(null)
+        val capturedTitle = AtomicReference("YouTube Track")
+        val handler = Handler(Looper.getMainLooper())
+
+        handler.post {
+            var webView: WebView? = null
+            val finished = AtomicBoolean(false)
+
+            fun buildResolved(): ResolvedStream? {
+                val aud = capturedAudioUrl.get()
+                val vid = capturedVideoUrl.get()
+                val title = capturedTitle.get().ifBlank { "YouTube Track" }
+                return if (!wantVideo) {
+                    val url = aud ?: vid ?: return null
+                    ResolvedStream(
+                        streamUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(url),
+                        title = title,
+                        author = "YouTube",
+                        mimeType = if (aud != null) capturedAudioMime.get() else "video/mp4",
+                        gatewayName = "WebView Live Player",
+                        userAgent = YouTubeGatewayClient.UA_CHROME_MOBILE,
+                        contentLength = CorsRangeWebViewInterceptor.extractClen(url)
+                    )
+                } else {
+                    when {
+                        vid != null && aud != null -> ResolvedStream(
+                            streamUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(vid),
+                            title = title,
+                            author = "YouTube",
+                            mimeType = "video/mp4",
+                            gatewayName = "WebView Live HD",
+                            userAgent = YouTubeGatewayClient.UA_CHROME_MOBILE,
+                            contentLength = CorsRangeWebViewInterceptor.extractClen(vid),
+                            pairedAudioUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(aud),
+                            pairedAudioContentLength = CorsRangeWebViewInterceptor.extractClen(aud)
+                        )
+                        vid != null -> ResolvedStream(
+                            streamUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(vid),
+                            title = title,
+                            author = "YouTube",
+                            mimeType = "video/mp4",
+                            gatewayName = "WebView Live Video",
+                            userAgent = YouTubeGatewayClient.UA_CHROME_MOBILE,
+                            contentLength = CorsRangeWebViewInterceptor.extractClen(vid)
+                        )
+                        else -> null
+                    }
+                }
+            }
+
+            fun finishHarvester() {
+                if (!finished.compareAndSet(false, true)) return
+                if (resultRef.get() == null) {
+                    resultRef.set(buildResolved())
+                }
+                handler.post {
+                    try {
+                        CookieManager.getInstance()?.flush()
+                        webView?.stopLoading()
+                        webView?.destroy()
+                    } catch (_: Throwable) {}
+                    webView = null
+                    latch.countDown()
+                }
+            }
+
+            try {
+                val wv = WebView(appCtx)
+                webView = wv
+                WebViewRenderGuard.configureSafeLayer(wv)
+                wv.settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    mediaPlaybackRequiresUserGesture = false
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    userAgentString = YouTubeGatewayClient.UA_CHROME_MOBILE
+                }
+                try {
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+                } catch (_: Throwable) {}
+
+                wv.addJavascriptInterface(object {
+                    @JavascriptInterface
+                    fun onMeta(title: String?, visitorData: String?) {
+                        val cleanTitle = title?.trim()
+                            ?.removeSuffix(" - YouTube")
+                            ?.takeIf { it.isNotBlank() && !it.equals("YouTube", ignoreCase = true) }
+                        if (cleanTitle != null) capturedTitle.set(cleanTitle)
+                        val cleanVis = visitorData?.trim()?.takeIf { it.length >= 8 }
+                        if (cleanVis != null) harvestFromWebPage(appCtx, null, cleanVis)
+                    }
+                }, "TbStreamHarv")
+
+                wv.webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                        val url = request?.url?.toString()
+                        if (!url.isNullOrBlank() && url.contains("googlevideo.com/videoplayback", ignoreCase = true)) {
+                            harvestFromStreamUrl(appCtx, url)
+                            val lower = url.lowercase()
+                            val isAudio = lower.contains("mime=audio") ||
+                                lower.contains("itag=140") || lower.contains("itag=251") ||
+                                lower.contains("itag=139") || lower.contains("itag=250") || lower.contains("itag=249")
+                            val isVideo = lower.contains("mime=video") ||
+                                lower.contains("itag=18") || lower.contains("itag=22") ||
+                                lower.contains("itag=137") || lower.contains("itag=136") || lower.contains("itag=135")
+                            if (isAudio && capturedAudioUrl.get() == null) {
+                                capturedAudioUrl.set(url)
+                                capturedAudioMime.set(if (lower.contains("webm")) "audio/webm" else "audio/mp4")
+                                if (!wantVideo) {
+                                    handler.postDelayed({ finishHarvester() }, 450L)
+                                } else if (capturedVideoUrl.get() != null) {
+                                    handler.postDelayed({ finishHarvester() }, 450L)
+                                }
+                            } else if (isVideo && capturedVideoUrl.get() == null) {
+                                capturedVideoUrl.set(url)
+                                if (wantVideo && (capturedAudioUrl.get() != null || lower.contains("itag=18") || lower.contains("itag=22"))) {
+                                    handler.postDelayed({ finishHarvester() }, 450L)
+                                }
+                            }
+                        }
+                        return super.shouldInterceptRequest(view, request)
+                    }
+
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        super.onPageFinished(view, url)
+                        view?.evaluateJavascript(
+                            """
+                            (function(){
+                              try {
+                                var vd = (window.ytcfg && window.ytcfg.get) ? (window.ytcfg.get('VISITOR_DATA') || '') : '';
+                                var t = (window.ytInitialPlayerResponse && window.ytInitialPlayerResponse.videoDetails && window.ytInitialPlayerResponse.videoDetails.title) || document.title || '';
+                                if (window.TbStreamHarv) window.TbStreamHarv.onMeta(t, vd);
+                                var v = document.querySelector('video');
+                                if (v) { v.muted = true; v.play().catch(function(){}); }
+                                var btn = document.querySelector('.ytp-large-play-button, button[aria-label*="Play"]');
+                                if (btn) btn.click();
+                              } catch(_) {}
+                            })();
+                            """.trimIndent(),
+                            null
+                        )
+                    }
+
+                    override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                        finishHarvester()
+                        return true
+                    }
+                }
+
+                // Prefer mobile watch page when cookies exist (handles age/bot checks cleanly), else embed first
+                val startUrl = if (hasAuthenticatedYouTubeCookies()) {
+                    "https://m.youtube.com/watch?v=$cleanId"
+                } else {
+                    "https://www.youtube.com/embed/$cleanId?autoplay=1&mute=1&playsinline=1&enablejsapi=1"
+                }
+                wv.loadUrl(startUrl, mapOf("Referer" to "https://www.youtube.com/"))
+
+                // If embed yielded no googlevideo stream after 4.5s, switch to m.youtube.com/watch inside the same WebView
+                handler.postDelayed({
+                    if (!finished.get() && capturedAudioUrl.get() == null && capturedVideoUrl.get() == null) {
+                        try {
+                            webView?.loadUrl(
+                                "https://m.youtube.com/watch?v=$cleanId",
+                                mapOf("Referer" to "https://m.youtube.com/")
+                            )
+                        } catch (_: Throwable) {}
+                    }
+                }, 4500L)
+
+                handler.postDelayed({ finishHarvester() }, (timeoutMs - 300L).coerceAtLeast(3500L))
+            } catch (_: Throwable) {
+                finishHarvester()
+            }
+        }
+
+        try {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {}
+        return resultRef.get()
     }
 
     /** Synchronous InnerTube `/youtubei/v1/visitor_id` fetch for fresh VisitorData without WebView. */
@@ -174,7 +530,7 @@ object PoTokenManager {
                     "client",
                     JSONObject()
                         .put("clientName", "MWEB")
-                        .put("clientVersion", "2.20250304.01.00")
+                        .put("clientVersion", "2.20250410.01.00")
                         .put("hl", "en")
                         .put("gl", "US")
                 )
@@ -198,35 +554,35 @@ object PoTokenManager {
     }
 
     /**
-     * Ensures we have the best available TokenBundle (uses fresh cache immediately,
-     * else fetches fresh visitorData and attempts headless WebView BotGuard PO Token minting
-     * with a bounded timeout so downloads/playback never hang).
+     * Ensures we have the best available TokenBundle:
+     * 1) Returns fresh cache immediately with zero delay.
+     * 2) Otherwise runs headless WebView BotGuard minting FIRST so `gvsPoToken`, `playerPoToken`,
+     *    and `visitorData` are captured atomically from the exact same YouTube session.
+     * 3) Falls back to InnerTube `/visitor_id` only if WebView minting yielded no `visitorData`.
      */
-    fun ensureTokenBundleBlocking(context: Context, client: OkHttpClient, timeoutMs: Long = 8000L): TokenBundle {
+    fun ensureTokenBundleBlocking(context: Context, client: OkHttpClient, timeoutMs: Long = 4500L): TokenBundle {
         val cached = getCached(context)
-        if (cached.isFresh() && cached.hasVisitorData) return cached
+        if (cached.isFresh()) return cached
 
-        if (!cached.hasVisitorData) {
-            fetchFreshVisitorData(client)?.let { vis ->
-                save(context, poToken = null, visitorData = vis, source = cached.source.ifBlank { "innertube_visitor" })
-            }
-        }
-        val afterVis = getCached(context)
-        if (afterVis.isFresh()) return afterVis
-
-        // Trigger headless BotGuard WebView minting on main thread (bounded wait)
         val latch = CountDownLatch(1)
         mintPoTokenAsync(context) { latch.countDown() }
         try {
             latch.await(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (_: InterruptedException) {}
 
+        val minted = getCached(context)
+        if (minted.isFresh() || minted.hasVisitorData) return minted
+
+        fetchFreshVisitorData(client)?.let { vis ->
+            save(context, poToken = null, visitorData = vis, source = minted.source.ifBlank { "innertube_visitor" })
+        }
         return getCached(context)
     }
 
     /**
      * Spins up a short-lived off-screen WebView on the main looper to let YouTube's official
-     * embed player execute BotGuard and harvest a genuine `po_token` + `visitorData`.
+     * embed player execute BotGuard and harvest genuine `mweb.gvs` + `mweb.player` PO tokens
+     * paired with their exact matching `visitorData`.
      */
     @SuppressLint("SetJavaScriptEnabled")
     fun mintPoTokenAsync(context: Context, onComplete: ((TokenBundle) -> Unit)? = null) {
@@ -240,9 +596,27 @@ object PoTokenManager {
         handler.post {
             var webView: WebView? = null
             val finished = AtomicBoolean(false)
+            val sessionGvsPot = AtomicReference<String?>(null)
+            val sessionPlayerPot = AtomicReference<String?>(null)
+            val sessionVis = AtomicReference<String?>(null)
 
             fun finishMint() {
                 if (!finished.compareAndSet(false, true)) return
+                val gvsPot = sessionGvsPot.get()
+                val playerPot = sessionPlayerPot.get()
+                val vis = sessionVis.get()
+                if (!gvsPot.isNullOrBlank() || !playerPot.isNullOrBlank() || !vis.isNullOrBlank()) {
+                    val existing = getCached(appCtx)
+                    if (!existing.isManual) {
+                        save(
+                            context = appCtx,
+                            poToken = gvsPot ?: playerPot,
+                            visitorData = vis,
+                            source = if (!gvsPot.isNullOrBlank() || !playerPot.isNullOrBlank()) "webview_botguard" else "webview_visitor",
+                            playerPoToken = playerPot
+                        )
+                    }
+                }
                 handler.post {
                     try {
                         webView?.stopLoading()
@@ -251,6 +625,14 @@ object PoTokenManager {
                     webView = null
                     mintInFlight.set(false)
                     onComplete?.invoke(getCached(appCtx))
+                }
+            }
+
+            fun checkReadyToFinish() {
+                if ((!sessionGvsPot.get().isNullOrBlank() || !sessionPlayerPot.get().isNullOrBlank()) &&
+                    !sessionVis.get().isNullOrBlank()
+                ) {
+                    finishMint()
                 }
             }
 
@@ -264,6 +646,7 @@ object PoTokenManager {
                     mediaPlaybackRequiresUserGesture = false
                     allowFileAccess = false
                     allowContentAccess = false
+                    userAgentString = YouTubeGatewayClient.UA_CHROME_MOBILE
                 }
                 try {
                     CookieManager.getInstance().setAcceptCookie(true)
@@ -272,10 +655,20 @@ object PoTokenManager {
 
                 wv.addJavascriptInterface(object {
                     @JavascriptInterface
-                    fun onTokenHarvested(pot: String?, visitorData: String?) {
-                        harvestFromWebPage(appCtx, pot, visitorData)
-                        if (!pot.isNullOrBlank() && pot.length >= 20) {
-                            finishMint()
+                    fun onTokenHarvested(playerPot: String?, visitorData: String?) {
+                        val cleanPot = playerPot?.trim()?.takeIf { it.length >= 20 }
+                        val cleanVis = visitorData?.trim()?.takeIf { it.length >= 8 }
+                        if (cleanVis != null) sessionVis.set(cleanVis)
+                        if (cleanPot != null) {
+                            sessionPlayerPot.set(cleanPot)
+                            if (sessionGvsPot.get() != null && sessionVis.get() != null) {
+                                finishMint()
+                            } else {
+                                // Give googlevideo.com GVS stream ~700ms to fire too
+                                handler.postDelayed({ finishMint() }, 700L)
+                            }
+                        } else {
+                            checkReadyToFinish()
                         }
                     }
                 }, "TbPotMint")
@@ -283,10 +676,20 @@ object PoTokenManager {
                 wv.webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                         val url = request?.url?.toString()
-                        val pot = extractPotFromUrl(url)
-                        if (pot != null) {
-                            save(appCtx, poToken = pot, visitorData = getCached(appCtx).visitorData, source = "webview_botguard")
-                            finishMint()
+                        val gvsPot = extractPotFromUrl(url)
+                        if (gvsPot != null) {
+                            sessionGvsPot.set(gvsPot)
+                            if (sessionVis.get() != null) {
+                                finishMint()
+                            } else {
+                                handler.post {
+                                    view?.evaluateJavascript(
+                                        "(function(){try{var v=(window.ytcfg&&window.ytcfg.get)?(window.ytcfg.get('VISITOR_DATA')||''):'';if(v&&window.TbPotMint)window.TbPotMint.onTokenHarvested('',v);}catch(_){}})();",
+                                        null
+                                    )
+                                }
+                                handler.postDelayed({ finishMint() }, 650L)
+                            }
                         }
                         return super.shouldInterceptRequest(view, request)
                     }
@@ -297,8 +700,20 @@ object PoTokenManager {
                             """
                             (function(){
                               try {
+                                function report(p, v) {
+                                  if ((p || v) && window.TbPotMint) window.TbPotMint.onTokenHarvested(p || '', v || '');
+                                }
                                 var vd = (window.ytcfg && window.ytcfg.get) ? (window.ytcfg.get('VISITOR_DATA') || '') : '';
-                                if (vd && window.TbPotMint) window.TbPotMint.onTokenHarvested('', vd);
+                                if (vd) report('', vd);
+                                function inspectBody(bodyStr) {
+                                  try {
+                                    if (typeof bodyStr !== 'string' || bodyStr.indexOf('{') === -1) return;
+                                    var b = JSON.parse(bodyStr);
+                                    var p = b && b.serviceIntegrityDimensions && b.serviceIntegrityDimensions.poToken;
+                                    var v = (b && b.context && b.context.client && b.context.client.visitorData) || vd;
+                                    if (p || v) report(p || '', v || '');
+                                  } catch(_) {}
+                                }
                                 var origFetch = window.fetch;
                                 if (origFetch && !window.__tbPotHook) {
                                   window.__tbPotHook = true;
@@ -306,13 +721,24 @@ object PoTokenManager {
                                     try {
                                       var u = typeof input === 'string' ? input : (input && input.url ? input.url : '');
                                       if (u.indexOf('youtubei/v1/player') !== -1 && init && typeof init.body === 'string') {
-                                        var b = JSON.parse(init.body);
-                                        var p = b && b.serviceIntegrityDimensions && b.serviceIntegrityDimensions.poToken;
-                                        var v = b && b.context && b.context.client && b.context.client.visitorData;
-                                        if ((p || v) && window.TbPotMint) window.TbPotMint.onTokenHarvested(p || '', v || vd);
+                                        inspectBody(init.body);
                                       }
                                     } catch(_) {}
                                     return origFetch.apply(this, arguments);
+                                  };
+                                  var origOpen = XMLHttpRequest.prototype.open;
+                                  var origSend = XMLHttpRequest.prototype.send;
+                                  XMLHttpRequest.prototype.open = function(m, u) {
+                                    this.__tbUrl = typeof u === 'string' ? u : '';
+                                    return origOpen.apply(this, arguments);
+                                  };
+                                  XMLHttpRequest.prototype.send = function(body) {
+                                    try {
+                                      if (this.__tbUrl && this.__tbUrl.indexOf('youtubei/v1/player') !== -1) {
+                                        inspectBody(body);
+                                      }
+                                    } catch(_) {}
+                                    return origSend.apply(this, arguments);
                                   };
                                 }
                                 var btn = document.querySelector('.ytp-large-play-button, button[aria-label*="Play"]');
@@ -330,9 +756,11 @@ object PoTokenManager {
                     }
                 }
 
-                // Lightweight official YouTube embed triggers BotGuard cleanly
-                wv.loadUrl("https://www.youtube.com/embed/K4DyBUG242c?autoplay=1&mute=1&playsinline=1")
-                handler.postDelayed({ finishMint() }, 7000L)
+                wv.loadUrl(
+                    "https://www.youtube.com/embed/K4DyBUG242c?autoplay=1&mute=1&playsinline=1&enablejsapi=1",
+                    mapOf("Referer" to "https://www.youtube.com/")
+                )
+                handler.postDelayed({ finishMint() }, 5500L)
             } catch (_: Exception) {
                 finishMint()
             }
@@ -345,12 +773,14 @@ object PoTokenManager {
         val ageMin = if (b.updatedAtMs > 0L) ((now - b.updatedAtMs) / 60_000L).coerceAtLeast(0L) else -1L
         return JSONObject()
             .put("hasPoToken", b.hasPoToken)
+            .put("hasGvsToken", b.hasGvsToken)
+            .put("hasPlayerToken", b.hasPlayerToken)
             .put("hasVisitorData", b.hasVisitorData)
             .put("fresh", b.isFresh(now))
             .put("source", b.source)
             .put("isManual", b.isManual)
             .put("ageMinutes", ageMin)
-            .put("poTokenPreview", b.poToken?.take(12)?.plus("…").orEmpty())
+            .put("poTokenPreview", (b.poToken ?: b.playerPoToken)?.take(12)?.plus("…").orEmpty())
             .toString()
     }
 }

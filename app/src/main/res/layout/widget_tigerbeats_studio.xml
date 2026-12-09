@@ -43,9 +43,9 @@
                     android:ellipsize="end"
                     android:letterSpacing="0.08"
                     android:maxLines="1"
-                    android:text="ARMACO LIQUID 3D"
+                    android:text="@string/widget_brand_default"
                     android:textColor="#66E5DF"
-                    android:textSize="9sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -59,9 +59,9 @@
                     android:paddingTop="2dp"
                     android:paddingEnd="7dp"
                     android:paddingBottom="2dp"
-                    android:text="READY"
+                    android:text="@string/widget_status_ready"
                     android:textColor="#99F6E4"
-                    android:textSize="8.5sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -72,7 +72,7 @@
                 android:layout_marginTop="3dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="TigerBeats Studio"
+                android:text="@string/app_name"
                 android:textColor="#F8FAFC"
                 android:textSize="14.5sp"
                 android:textStyle="bold" />
@@ -84,7 +84,7 @@
                 android:layout_marginTop="1dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="ARMaco MG Edition"
+                android:text="@string/widget_artist_default"
                 android:textColor="#A5C4D4"
                 android:textSize="11.5sp" />
         </LinearLayout>
@@ -153,7 +153,7 @@
             android:maxLines="1"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
-            android:text="Studio"
+            android:text="@string/widget_btn_studio"
             android:textColor="#E2F8F7"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -171,7 +171,7 @@
             android:maxLines="1"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
-            android:text="YT MP3"
+            android:text="@string/widget_btn_yt_mp3"
             android:textColor="#E2F8F7"
             android:textSize="11sp"
             android:textStyle="bold" />

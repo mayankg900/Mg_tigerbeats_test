@@ -1,5 +1,6 @@
 package com.example
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.util.Log
@@ -20,6 +21,7 @@ private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
  * Debug builds synchronously persist the launch Intent debug token via commit();
  * release builds install RecaptchaAppCheckProviderFactory from firebase_applet_config.xml.
  */
+@SuppressLint("DiscouragedApi")
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
         if (FirebaseApp.getApps(context).isEmpty()) {
