@@ -1405,6 +1405,45 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        @JavascriptInterface
+        fun openSystemDolbyPanel() {
+            runOnUiThread {
+                if (!isFinishing && trustedPage(webView?.url)) {
+                    startActivity(Intent(this@MainActivity, com.tigerbeats.systemdolby.SystemDolbyActivity::class.java))
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun startSystemDolby() {
+            com.tigerbeats.systemdolby.SystemDolbyEngine.start(applicationContext)
+        }
+
+        @JavascriptInterface
+        fun stopSystemDolby() {
+            com.tigerbeats.systemdolby.SystemDolbyEngine.stop(applicationContext)
+        }
+
+        @JavascriptInterface
+        fun setSystemDolbyPreset(presetName: String?) {
+            val preset = com.tigerbeats.systemdolby.DolbyPreset.fromNameOrDefault(presetName)
+            com.tigerbeats.systemdolby.SystemDolbyEngine.setPreset(applicationContext, preset)
+        }
+
+        @JavascriptInterface
+        fun getSystemDolbyStatusJson(): String {
+            com.tigerbeats.systemdolby.SystemDolbyEngine.initialize(applicationContext)
+            val st = com.tigerbeats.systemdolby.SystemDolbyEngine.state.value
+            return JSONObject()
+                .put("enabled", st.isEnabled && st.isServiceRunning)
+                .put("running", st.isServiceRunning)
+                .put("pausedForCall", st.isPausedForCall)
+                .put("preset", st.config.preset.displayName)
+                .put("device", st.activeOutputDeviceName)
+                .put("sessions", st.activeSessionCount)
+                .toString()
+        }
+
         @SuppressLint("SetJavaScriptEnabled")
         @JavascriptInterface
         fun previewVideo(id: String?) {

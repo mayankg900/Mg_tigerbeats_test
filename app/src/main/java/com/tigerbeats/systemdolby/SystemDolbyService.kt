@@ -1,0 +1,771 @@
+package com.tigerbeats.systemdolby
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.audiofx.AudioEffect
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.util.Log
+import androidx.annotation.RequiresApi
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Passive, whole-device Dolby-style background Foreground Service.
+ *
+ * Key engineering guarantees:
+ *  - NEVER calls [AudioManager.requestAudioFocus]; passively enhances third-party audio sessions.
+ *  - Tracks every global media session opened via [AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION]
+ *    and cleans up on [AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION] inside a thread-safe [ConcurrentHashMap].
+ *  - Automatically detects Phone Speakers, Wired Headphones, Bluetooth, and USB devices via
+ *    [AudioManager.registerAudioDeviceCallback] and reapplies tuned EQ/Surround profiles live.
+ *  - Automatically pauses (bypasses) DSP during phone/WhatsApp/VoIP calls ([AudioManager.MODE_IN_CALL],
+ *    [AudioManager.MODE_IN_COMMUNICATION], [AudioManager.MODE_RINGTONE]) and resumes cleanly afterward.
+ *  - Supports Compatibility Mode (Session 0 global output mix) without double-processing per-session effects,
+ *    plus optional ADB `DUMP` permission discovery for stubborn third-party players.
+ */
+class SystemDolbyService : Service() {
+
+    private data class TrackedSession(
+        val sessionId: Int,
+        val packageName: String,
+        val processor: DolbyDspProcessor,
+        val openedAtMs: Long = System.currentTimeMillis()
+    )
+
+    private lateinit var audioManager: AudioManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val bgExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "TigerBeatsSystemDolbyBg").apply { isDaemon = true }
+    }
+
+    /** Thread-safe registry of all active third-party app audio sessions. */
+    private val activeSessions = ConcurrentHashMap<Int, TrackedSession>()
+
+    @Volatile
+    private var session0Processor: DolbyDspProcessor? = null
+
+    @Volatile
+    private var currentConfig: SystemDolbyConfig = SystemDolbyConfig()
+
+    @Volatile
+    private var currentOutputDevice: AudioOutputDevice = AudioOutputDevice.PHONE_SPEAKER
+
+    @Volatile
+    private var currentOutputDeviceName: String = AudioOutputDevice.PHONE_SPEAKER.displayName
+
+    @Volatile
+    private var isProcessingEnabled: Boolean = true
+
+    @Volatile
+    private var isPausedForCall: Boolean = false
+
+    @Volatile
+    private var sessionReceiverRegistered: Boolean = false
+
+    @Volatile
+    private var deviceCallbackRegistered: Boolean = false
+
+    private val isDestroyed = AtomicBoolean(false)
+
+    private var api31ModeListener: Any? = null
+
+    private val callModePollRunnable = object : Runnable {
+        override fun run() {
+            if (isDestroyed.get()) return
+            evaluateCallMode(audioManager.mode)
+            mainHandler.postDelayed(this, CALL_MODE_POLL_INTERVAL_MS)
+        }
+    }
+
+    private val dumpDiscoveryRunnable = object : Runnable {
+        override fun run() {
+            if (isDestroyed.get()) return
+            if (isProcessingEnabled && !isPausedForCall && SystemDolbyEngine.hasDumpPermission(this@SystemDolbyService)) {
+                runAdbDumpSessionDiscoveryAsync()
+            }
+            mainHandler.postDelayed(this, DUMP_DISCOVERY_INTERVAL_MS)
+        }
+    }
+
+    private val sessionBroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent == null || isDestroyed.get()) return
+            val action = intent.action ?: return
+            val sessionId = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, AudioEffect.ERROR)
+            val pkg = intent.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME)
+            handleSessionEvent(action, sessionId, pkg)
+        }
+    }
+
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            refreshOutputDeviceAndRetune()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            refreshOutputDeviceAndRetune()
+        }
+    }
+
+    private val serviceBridge = object : SystemDolbyEngine.ServiceBridge {
+        override fun onConfigChanged(config: SystemDolbyConfig) {
+            currentConfig = config
+            syncCompatibilitySession0()
+            reapplyAllProcessors()
+            publishTelemetryAndNotification()
+        }
+
+        override fun onEnabledChanged(enabled: Boolean) {
+            isProcessingEnabled = enabled
+            syncCompatibilitySession0()
+            applyBypassToAllProcessors()
+            publishTelemetryAndNotification()
+        }
+
+        override fun onExternalSessionBroadcast(action: String, sessionId: Int, packageName: String?) {
+            handleSessionEvent(action, sessionId, packageName)
+        }
+
+        override fun refreshDumpDiscovery() {
+            if (SystemDolbyEngine.hasDumpPermission(this@SystemDolbyService)) {
+                runAdbDumpSessionDiscoveryAsync()
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        SystemDolbyEngine.initialize(this)
+        currentConfig = SystemDolbyEngine.currentConfig(this)
+        isProcessingEnabled = SystemDolbyEngine.isPersistedEnabled(this)
+
+        createNotificationChannel()
+        detectOutputDevice()
+        isPausedForCall = isCallAudioMode(audioManager.mode)
+
+        registerGlobalSessionReceiver()
+        registerOutputDeviceCallback()
+        registerCallModeMonitor()
+
+        SystemDolbyEngine.attachServiceBridge(serviceBridge)
+        syncCompatibilitySession0()
+
+        if (SystemDolbyEngine.hasDumpPermission(this)) {
+            mainHandler.postDelayed(dumpDiscoveryRunnable, 1500L)
+        }
+
+        promoteToForeground()
+        publishTelemetryAndNotification()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Ensure foreground promotion immediately to satisfy Android 8+ 5-second rule
+        promoteToForeground()
+
+        when (intent?.action) {
+            ACTION_START -> {
+                isProcessingEnabled = true
+                currentConfig = SystemDolbyEngine.currentConfig(this)
+                syncCompatibilitySession0()
+                reapplyAllProcessors()
+                if (SystemDolbyEngine.hasDumpPermission(this)) {
+                    runAdbDumpSessionDiscoveryAsync()
+                }
+                publishTelemetryAndNotification()
+            }
+            ACTION_TOGGLE_ENABLED -> {
+                val next = !isProcessingEnabled
+                isProcessingEnabled = next
+                SystemDolbyEngine.setEnabled(this, next)
+                syncCompatibilitySession0()
+                applyBypassToAllProcessors()
+                publishTelemetryAndNotification()
+            }
+            ACTION_STOP -> {
+                SystemDolbyEngine.stop(this)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_SESSION_EVENT -> {
+                val origAction = intent.getStringExtra(EXTRA_ORIGINAL_ACTION)
+                val sessionId = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, AudioEffect.ERROR)
+                val pkg = intent.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME)
+                if (!origAction.isNullOrBlank()) {
+                    handleSessionEvent(origAction, sessionId, pkg)
+                }
+            }
+            else -> {
+                // System restart (START_STICKY) with null intent
+                currentConfig = SystemDolbyEngine.currentConfig(this)
+                isProcessingEnabled = SystemDolbyEngine.isPersistedEnabled(this)
+                syncCompatibilitySession0()
+                reapplyAllProcessors()
+                publishTelemetryAndNotification()
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        isDestroyed.set(true)
+        mainHandler.removeCallbacksAndMessages(null)
+        SystemDolbyEngine.detachServiceBridge(serviceBridge)
+
+        unregisterGlobalSessionReceiver()
+        unregisterOutputDeviceCallback()
+        unregisterCallModeMonitor()
+        releaseAllProcessors()
+
+        runCatching { bgExecutor.shutdownNow() }
+
+        SystemDolbyEngine.updateServiceTelemetry { current ->
+            current.copy(
+                isServiceRunning = false,
+                isPausedForCall = false,
+                activeSessionCount = 0,
+                activePackages = emptyList(),
+                session0Attached = false,
+                usingDynamicsProcessing = false
+            )
+        }
+        super.onDestroy()
+    }
+
+    private fun handleSessionEvent(action: String, sessionId: Int, packageName: String?) {
+        if (sessionId <= 0 || sessionId == AudioManager.ERROR) return
+        val safePkg = packageName?.takeIf { it.isNotBlank() } ?: "media.session.$sessionId"
+
+        when (action) {
+            AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION -> {
+                attachToAudioSession(sessionId, safePkg)
+            }
+            AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION -> {
+                detachAudioSession(sessionId)
+            }
+        }
+    }
+
+    private fun attachToAudioSession(sessionId: Int, packageName: String) {
+        if (isDestroyed.get() || sessionId <= 0) return
+
+        // Avoid replacing an already-healthy processor on duplicate open broadcasts
+        val existing = activeSessions[sessionId]
+        if (existing != null && existing.processor.isAttached) {
+            existing.processor.update(currentConfig, currentOutputDevice)
+            existing.processor.setBypassed(shouldBypassPerSession())
+            publishTelemetryAndNotification()
+            return
+        }
+
+        // Release any stale entry for the same session ID
+        existing?.processor?.release()
+
+        val processor = DolbyDspProcessor(audioSessionId = sessionId, priority = 0)
+        val attached = processor.attach(
+            config = currentConfig,
+            outputDevice = currentOutputDevice,
+            startBypassed = shouldBypassPerSession()
+        )
+        if (attached) {
+            activeSessions[sessionId] = TrackedSession(
+                sessionId = sessionId,
+                packageName = packageName,
+                processor = processor
+            )
+            Log.d(TAG, "Attached DolbyDspProcessor to session=$sessionId ($packageName)")
+        } else {
+            processor.release()
+            Log.w(TAG, "OEM rejected AudioEffect attachment on session=$sessionId ($packageName)")
+        }
+        publishTelemetryAndNotification()
+    }
+
+    private fun detachAudioSession(sessionId: Int) {
+        val removed = activeSessions.remove(sessionId) ?: return
+        removed.processor.release()
+        Log.d(TAG, "Detached DolbyDspProcessor from session=$sessionId (${removed.packageName})")
+        publishTelemetryAndNotification()
+    }
+
+    /**
+     * Manages Compatibility Mode (Global Output Mix Session 0).
+     * When Session 0 attaches successfully, per-session processors are bypassed to prevent
+     * double-EQ stacking while retaining their registrations for seamless switch-back.
+     */
+    private fun syncCompatibilitySession0() {
+        val wantSession0 = currentConfig.compatibilityModeSession0 && isProcessingEnabled
+        if (wantSession0) {
+            val existing = session0Processor
+            if (existing != null && existing.isAttached) {
+                existing.update(currentConfig, currentOutputDevice)
+                existing.setBypassed(shouldBypassGlobal())
+            } else {
+                existing?.release()
+                val proc = DolbyDspProcessor(audioSessionId = 0, priority = 0)
+                val ok = proc.attach(
+                    config = currentConfig,
+                    outputDevice = currentOutputDevice,
+                    startBypassed = shouldBypassGlobal()
+                )
+                if (ok) {
+                    session0Processor = proc
+                    Log.d(TAG, "Compatibility Mode attached to Global Output Mix (Session 0)")
+                } else {
+                    proc.release()
+                    session0Processor = null
+                    Log.w(TAG, "Device blocked Session 0 global output mix; using per-session tracking.")
+                }
+            }
+        } else {
+            session0Processor?.release()
+            session0Processor = null
+        }
+        applyBypassToAllProcessors()
+    }
+
+    private fun shouldBypassGlobal(): Boolean = !isProcessingEnabled || isPausedForCall
+
+    /**
+     * Bypass per-session effects if globally disabled/in-call, OR if Compatibility Mode Session 0
+     * is actively attached (prevents double-EQ and double-compression).
+     */
+    private fun shouldBypassPerSession(): Boolean {
+        val s0Active = session0Processor?.isAttached == true && currentConfig.compatibilityModeSession0
+        return shouldBypassGlobal() || s0Active
+    }
+
+    private fun reapplyAllProcessors() {
+        val cfg = currentConfig
+        val dev = currentOutputDevice
+        session0Processor?.let { proc ->
+            proc.update(cfg, dev)
+            proc.setBypassed(shouldBypassGlobal())
+        }
+        val bypassPerSession = shouldBypassPerSession()
+        for (entry in activeSessions.values) {
+            entry.processor.update(cfg, dev)
+            entry.processor.setBypassed(bypassPerSession)
+        }
+    }
+
+    private fun applyBypassToAllProcessors() {
+        val globalBypass = shouldBypassGlobal()
+        val perSessionBypass = shouldBypassPerSession()
+        session0Processor?.setBypassed(globalBypass)
+        for (entry in activeSessions.values) {
+            entry.processor.setBypassed(perSessionBypass)
+        }
+    }
+
+    private fun releaseAllProcessors() {
+        session0Processor?.release()
+        session0Processor = null
+        for (entry in activeSessions.values) {
+            entry.processor.release()
+        }
+        activeSessions.clear()
+    }
+
+    private fun registerGlobalSessionReceiver() {
+        if (sessionReceiverRegistered) return
+        try {
+            val filter = IntentFilter().apply {
+                addAction(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION)
+                addAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION)
+            }
+            ContextCompat.registerReceiver(
+                this,
+                sessionBroadcastReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED
+            )
+            sessionReceiverRegistered = true
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed registering global audio session receiver: ${t.message}")
+        }
+    }
+
+    private fun unregisterGlobalSessionReceiver() {
+        if (!sessionReceiverRegistered) return
+        try {
+            unregisterReceiver(sessionBroadcastReceiver)
+        } catch (_: Throwable) {
+        } finally {
+            sessionReceiverRegistered = false
+        }
+    }
+
+    private fun registerOutputDeviceCallback() {
+        if (deviceCallbackRegistered) return
+        try {
+            audioManager.registerAudioDeviceCallback(audioDeviceCallback, mainHandler)
+            deviceCallbackRegistered = true
+        } catch (t: Throwable) {
+            Log.w(TAG, "AudioDeviceCallback registration failed: ${t.message}")
+        }
+    }
+
+    private fun unregisterOutputDeviceCallback() {
+        if (!deviceCallbackRegistered) return
+        try {
+            audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
+        } catch (_: Throwable) {
+        } finally {
+            deviceCallbackRegistered = false
+        }
+    }
+
+    private fun refreshOutputDeviceAndRetune() {
+        val prevDevice = currentOutputDevice
+        val prevName = currentOutputDeviceName
+        detectOutputDevice()
+        if (prevDevice != currentOutputDevice || prevName != currentOutputDeviceName) {
+            Log.d(TAG, "Audio output route changed -> $currentOutputDevice ($currentOutputDeviceName)")
+            reapplyAllProcessors()
+            publishTelemetryAndNotification()
+        }
+    }
+
+    private fun detectOutputDevice() {
+        try {
+            val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            // Priority order: Bluetooth > Wired Headphones > USB/External > Phone Speakers
+            val btDevice = outputs.firstOrNull { d ->
+                d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && d.type == AudioDeviceInfo.TYPE_BLE_HEADSET) ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && d.type == AudioDeviceInfo.TYPE_BLE_SPEAKER) ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && d.type == AudioDeviceInfo.TYPE_HEARING_AID)
+            }
+            if (btDevice != null) {
+                currentOutputDevice = AudioOutputDevice.BLUETOOTH
+                currentOutputDeviceName = btDevice.productName?.toString()?.trim()
+                    ?.takeIf { it.isNotEmpty() } ?: AudioOutputDevice.BLUETOOTH.displayName
+                return
+            }
+
+            val wiredDevice = outputs.firstOrNull { d ->
+                d.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    d.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && d.type == AudioDeviceInfo.TYPE_USB_HEADSET)
+            }
+            if (wiredDevice != null) {
+                currentOutputDevice = AudioOutputDevice.WIRED_HEADPHONES
+                currentOutputDeviceName = wiredDevice.productName?.toString()?.trim()
+                    ?.takeIf { it.isNotEmpty() } ?: AudioOutputDevice.WIRED_HEADPHONES.displayName
+                return
+            }
+
+            val externalDevice = outputs.firstOrNull { d ->
+                d.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                    d.type == AudioDeviceInfo.TYPE_LINE_ANALOG ||
+                    d.type == AudioDeviceInfo.TYPE_LINE_DIGITAL ||
+                    d.type == AudioDeviceInfo.TYPE_HDMI ||
+                    d.type == AudioDeviceInfo.TYPE_AUX_LINE
+            }
+            if (externalDevice != null) {
+                currentOutputDevice = AudioOutputDevice.USB_OR_EXTERNAL
+                currentOutputDeviceName = externalDevice.productName?.toString()?.trim()
+                    ?.takeIf { it.isNotEmpty() } ?: AudioOutputDevice.USB_OR_EXTERNAL.displayName
+                return
+            }
+
+            currentOutputDevice = AudioOutputDevice.PHONE_SPEAKER
+            currentOutputDeviceName = AudioOutputDevice.PHONE_SPEAKER.displayName
+        } catch (t: Throwable) {
+            Log.w(TAG, "Output device detection fallback to speaker: ${t.message}")
+            currentOutputDevice = AudioOutputDevice.PHONE_SPEAKER
+            currentOutputDeviceName = AudioOutputDevice.PHONE_SPEAKER.displayName
+        }
+    }
+
+    private fun registerCallModeMonitor() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            registerApi31ModeChangedListener()
+        } else {
+            mainHandler.postDelayed(callModePollRunnable, CALL_MODE_POLL_INTERVAL_MS)
+        }
+    }
+
+    private fun unregisterCallModeMonitor() {
+        mainHandler.removeCallbacks(callModePollRunnable)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            unregisterApi31ModeChangedListener()
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun registerApi31ModeChangedListener() {
+        try {
+            val listener = AudioManager.OnModeChangedListener { mode ->
+                evaluateCallMode(mode)
+            }
+            audioManager.addOnModeChangedListener(mainExecutor, listener)
+            api31ModeListener = listener
+        } catch (t: Throwable) {
+            Log.w(TAG, "OnModeChangedListener fallback to polling: ${t.message}")
+            mainHandler.postDelayed(callModePollRunnable, CALL_MODE_POLL_INTERVAL_MS)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun unregisterApi31ModeChangedListener() {
+        val listener = api31ModeListener as? AudioManager.OnModeChangedListener ?: return
+        try {
+            audioManager.removeOnModeChangedListener(listener)
+        } catch (_: Throwable) {
+        } finally {
+            api31ModeListener = null
+        }
+    }
+
+    private fun evaluateCallMode(mode: Int) {
+        val inCall = isCallAudioMode(mode)
+        if (inCall != isPausedForCall) {
+            isPausedForCall = inCall
+            Log.d(TAG, if (inCall) "Voice/VoIP call detected — pausing MGarmac-o DSP" else "Call ended — resuming MGarmac-o DSP")
+            applyBypassToAllProcessors()
+            publishTelemetryAndNotification()
+        }
+    }
+
+    private fun isCallAudioMode(mode: Int): Boolean {
+        if (mode == AudioManager.MODE_IN_CALL ||
+            mode == AudioManager.MODE_IN_COMMUNICATION ||
+            mode == AudioManager.MODE_RINGTONE
+        ) {
+            return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mode == AudioManager.MODE_CALL_SCREENING) {
+            return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            (mode == AudioManager.MODE_CALL_REDIRECT || mode == AudioManager.MODE_COMMUNICATION_REDIRECT)
+        ) {
+            return true
+        }
+        return false
+    }
+
+    /**
+     * Optional ADB `DUMP` permission discovery: inspects `dumpsys audio` on a background thread
+     * to find stubborn third-party media sessions that do not emit control-session broadcasts.
+     */
+    private fun runAdbDumpSessionDiscoveryAsync() {
+        if (isDestroyed.get()) return
+        bgExecutor.execute {
+            try {
+                val process = Runtime.getRuntime().exec(arrayOf("dumpsys", "audio"))
+                val discovered = LinkedHashSet<Int>()
+                BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
+                    var line: String? = reader.readLine()
+                    while (line != null && !isDestroyed.get()) {
+                        val trimmed = line.trim()
+                        if (trimmed.contains("AudioPlaybackConfiguration", ignoreCase = true) ||
+                            trimmed.contains("state:started", ignoreCase = true) ||
+                            trimmed.contains("USAGE_MEDIA", ignoreCase = true) ||
+                            trimmed.contains("USAGE_GAME", ignoreCase = true)
+                        ) {
+                            SESSION_ID_REGEX.findAll(trimmed).forEach { match ->
+                                val sid = match.groupValues[1].toIntOrNull()
+                                if (sid != null && sid > 0) {
+                                    discovered.add(sid)
+                                }
+                            }
+                        }
+                        line = reader.readLine()
+                    }
+                }
+                runCatching { process.destroy() }
+
+                if (discovered.isNotEmpty() && !isDestroyed.get()) {
+                    mainHandler.post {
+                        if (isDestroyed.get()) return@post
+                        for (sid in discovered) {
+                            if (!activeSessions.containsKey(sid)) {
+                                attachToAudioSession(sid, "discovered.session.$sid")
+                            }
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                Log.d(TAG, "Optional DUMP session discovery skipped: ${t.message}")
+            }
+        }
+    }
+
+    private fun publishTelemetryAndNotification() {
+        val s0Attached = session0Processor?.isAttached == true
+        val usingDp = (session0Processor?.isUsingDynamicsProcessing == true) ||
+            activeSessions.values.any { it.processor.isUsingDynamicsProcessing }
+        val pkgs = activeSessions.values.map { it.packageName }.distinct().sorted()
+
+        SystemDolbyEngine.updateServiceTelemetry { current ->
+            current.copy(
+                isServiceRunning = !isDestroyed.get(),
+                isEnabled = isProcessingEnabled,
+                isPausedForCall = isPausedForCall,
+                config = currentConfig,
+                activeOutputDevice = currentOutputDevice,
+                activeOutputDeviceName = currentOutputDeviceName,
+                activeSessionCount = activeSessions.size,
+                activePackages = pkgs,
+                session0Attached = s0Attached,
+                hasDumpPermission = SystemDolbyEngine.hasDumpPermission(this),
+                usingDynamicsProcessing = usingDp
+            )
+        }
+
+        if (!isDestroyed.get()) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            runCatching { nm.notify(NOTIFICATION_ID, buildNotification()) }
+        }
+    }
+
+    private fun promoteToForeground() {
+        val notification = buildNotification()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceCompat.startForeground(
+                    this,
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "startForeground failed: ${t.message}", t)
+            runCatching { startForeground(NOTIFICATION_ID, notification) }
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Tiger Beats MGarmac-o Audio",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Whole-device MGarmac-o 3D surround, 10-band EQ, and loudness protection."
+            setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
+        }
+        nm.createNotificationChannel(channel)
+    }
+
+    private fun buildNotification(): Notification {
+        val launchIntent = Intent(this, SystemDolbyActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            this,
+            REQ_LAUNCH,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val toggleIntent = Intent(this, SystemDolbyService::class.java).apply {
+            action = ACTION_TOGGLE_ENABLED
+        }
+        val togglePendingIntent = PendingIntent.getService(
+            this,
+            REQ_TOGGLE,
+            toggleIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val stopIntent = Intent(this, SystemDolbyService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val stopPendingIntent = PendingIntent.getService(
+            this,
+            REQ_STOP,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val statusTitle = when {
+            isPausedForCall -> "Tiger Beats MGarmac-o · Paused for Call"
+            !isProcessingEnabled -> "Tiger Beats MGarmac-o · Off"
+            else -> "Tiger Beats MGarmac-o · ${currentConfig.preset.displayName}"
+        }
+
+        val sessionDetail = when {
+            isPausedForCall -> "Voice call active — audio untouched"
+            !isProcessingEnabled -> "Tap Turn On to resume whole-device MGarmac-o 3D audio"
+            session0Processor?.isAttached == true -> "$currentOutputDeviceName · Global Mix (Session 0)"
+            activeSessions.isNotEmpty() -> "$currentOutputDeviceName · ${activeSessions.size} active audio session(s)"
+            else -> "$currentOutputDeviceName · Ready for YouTube, Spotify & games"
+        }
+
+        val toggleLabel = if (isProcessingEnabled) "Turn Off" else "Turn On"
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
+            .setContentTitle(statusTitle)
+            .setContentText(sessionDetail)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(contentPendingIntent)
+            .addAction(
+                if (isProcessingEnabled) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                toggleLabel,
+                togglePendingIntent
+            )
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Stop",
+                stopPendingIntent
+            )
+            .build()
+    }
+
+    companion object {
+        private const val TAG = "SystemDolbyService"
+        private const val CHANNEL_ID = "tigerbeats_system_dolby_channel"
+        private const val NOTIFICATION_ID = 94102
+        private const val REQ_LAUNCH = 9411
+        private const val REQ_TOGGLE = 9412
+        private const val REQ_STOP = 9413
+        private const val CALL_MODE_POLL_INTERVAL_MS = 1200L
+        private const val DUMP_DISCOVERY_INTERVAL_MS = 8000L
+
+        const val ACTION_START = "com.tigerbeats.systemdolby.ACTION_START"
+        const val ACTION_STOP = "com.tigerbeats.systemdolby.ACTION_STOP"
+        const val ACTION_TOGGLE_ENABLED = "com.tigerbeats.systemdolby.ACTION_TOGGLE_ENABLED"
+        const val ACTION_SESSION_EVENT = "com.tigerbeats.systemdolby.ACTION_SESSION_EVENT"
+        const val EXTRA_ORIGINAL_ACTION = "com.tigerbeats.systemdolby.EXTRA_ORIGINAL_ACTION"
+
+        private val SESSION_ID_REGEX = Regex("(?:sessionId|session)\\s*[:=]\\s*(\\d+)")
+    }
+}

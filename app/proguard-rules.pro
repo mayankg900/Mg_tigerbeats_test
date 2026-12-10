@@ -41,3 +41,17 @@
     *;
 }
 
+# MGarmac-o Whole-Device Audio Engine (com.tigerbeats.systemdolby)
+-keep class com.tigerbeats.systemdolby.SystemDolbyService { *; }
+-keep class com.tigerbeats.systemdolby.SystemDolbySessionReceiver { *; }
+-keep class com.tigerbeats.systemdolby.SystemDolbyActivity { *; }
+-keepclassmembers enum com.tigerbeats.systemdolby.DolbyPreset {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+-keepclassmembers enum com.tigerbeats.systemdolby.AudioOutputDevice {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+
+

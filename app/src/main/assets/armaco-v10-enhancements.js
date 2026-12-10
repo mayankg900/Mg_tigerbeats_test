@@ -1545,8 +1545,40 @@
     syncLoop();
   }
 
+  function initMgArmacoSystemAudioButton() {
+    const btn = document.getElementById('btnV7MgArmacoSystem');
+    const stateEl = document.getElementById('v7MgArmacoState');
+    if (!btn) return;
+
+    function refreshStatus() {
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.getSystemDolbyStatusJson === 'function') {
+          const parsed = JSON.parse(window.AndroidBridge.getSystemDolbyStatusJson() || '{}');
+          const active = !!parsed.enabled;
+          if (stateEl) stateEl.textContent = parsed.pausedForCall ? 'CALL' : (active ? 'ON' : 'OFF');
+          btn.classList.toggle('dolby-pill-active', active);
+        }
+      } catch (_) {}
+    }
+
+    btn.addEventListener('click', () => {
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.openSystemDolbyPanel === 'function') {
+          window.AndroidBridge.openSystemDolbyPanel();
+        }
+      } catch (_) {}
+    });
+
+    window.addEventListener('focus', refreshStatus, { passive: true });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshStatus();
+    });
+    refreshStatus();
+  }
+
   const boot = () => {
     initUpperBarCollapseArrow();
+    initMgArmacoSystemAudioButton();
     initLamboAuroraAtmosphere();
     initSakuroStatsHud();
     wireMiniPlayerProgressRail();

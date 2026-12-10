@@ -17,4 +17,5 @@
     <string name="widget_description">Liquid 3D music player widget with metallic silver glow border, live artwork, playback controls, and 1-tap YouTube app shortcut.</string>
     <string name="converter_activity_label">TigerBeats Converter</string>
     <string name="widget_provider_label">TigerBeats Music Widget</string>
+    <string name="mgarmaco_activity_label">MGarmac-o Audio</string>
 </resources>
