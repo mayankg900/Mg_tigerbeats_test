@@ -30,7 +30,7 @@ class SystemDolbySessionReceiver : BroadcastReceiver() {
         if (sessionId <= 0 || sessionId == AudioManager.ERROR) return
         val packageName = intent.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME)
 
-        // Fast path: deliver directly to the live running service without an extra Intent hop
+        // Fast path: record & deliver directly to the live running service without an extra Intent hop
         if (SystemDolbyEngine.dispatchSessionBroadcast(action, sessionId, packageName)) {
             return
         }

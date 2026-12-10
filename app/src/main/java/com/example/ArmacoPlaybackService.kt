@@ -33,10 +33,13 @@ import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.util.Log
+import android.view.View
+import android.widget.RemoteViews
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.media.app.NotificationCompat.DecoratedMediaCustomViewStyle
 import androidx.media.app.NotificationCompat.MediaStyle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -52,6 +55,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import okhttp3.Request
 import org.json.JSONArray
@@ -268,7 +272,11 @@ class ArmacoPlaybackService : Service() {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "TigerBeats Playback", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "TigerBeats Playback", NotificationManager.IMPORTANCE_LOW).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                    setShowBadge(false)
+                }
             )
         }
         initMediaSession()
@@ -424,75 +432,57 @@ class ArmacoPlaybackService : Service() {
         )
     }
 
-    private val webAudioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
-        if (!webAudioKeepAliveActive) return@OnAudioFocusChangeListener
-        when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                val snap = JSONObject()
-                    .put("state", "webaudio_focus_lost")
-                    .put("audioFocusLost", true)
-                    .put("elapsedRealtime", SystemClock.elapsedRealtime())
-                snapshot = snap
-                sendBroadcast(Intent(ACTION_STATE).setPackage(packageName))
-            }
-        }
-    }
-
-    private fun requestWebAudioFocus() {
-        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(
-                        android.media.AudioAttributes.Builder()
-                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
-                    .setWillPauseWhenDucked(false)
-                    .setOnAudioFocusChangeListener(webAudioFocusListener, mainHandler)
-                    .build()
-                webAudioFocusRequest = req
-                am.requestAudioFocus(req)
-            } else {
-                @Suppress("DEPRECATION")
-                am.requestAudioFocus(
-                    webAudioFocusListener,
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.AUDIOFOCUS_GAIN
-                )
-            }
-        } catch (_: Throwable) {}
-    }
-
-    private fun abandonWebAudioFocus() {
-        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                webAudioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
-                webAudioFocusRequest = null
-            } else {
-                @Suppress("DEPRECATION")
-                am.abandonAudioFocus(webAudioFocusListener)
-            }
-        } catch (_: Throwable) {}
+    private fun dispatchWebAudioControl(command: String) {
+        val snap = JSONObject()
+            .put("state", "webaudio_control")
+            .put("webAudioCommand", command)
+            .put("elapsedRealtime", SystemClock.elapsedRealtime())
+        snapshot = snap
+        sendBroadcast(Intent(ACTION_STATE).setPackage(packageName))
     }
 
     private fun initMediaSession() {
         mediaSession = MediaSessionCompat(this, "TigerBeatsMediaSession").apply {
             setCallback(object : MediaSessionCompat.Callback() {
-                override fun onPlay() = resumePlayback()
-                override fun onPause() = pausePlayback()
-                override fun onSkipToNext() = skipToNextTrack()
-                override fun onSkipToPrevious() = skipToPreviousTrack()
+                override fun onPlay() {
+                    if (player != null) resumePlayback() else if (webAudioKeepAliveActive) dispatchWebAudioControl("toggle")
+                }
+                override fun onPause() {
+                    if (player != null) pausePlayback() else if (webAudioKeepAliveActive) dispatchWebAudioControl("pause")
+                }
+                override fun onSkipToNext() {
+                    if (player != null) skipToNextTrack() else if (webAudioKeepAliveActive) dispatchWebAudioControl("next")
+                }
+                override fun onSkipToPrevious() {
+                    if (player != null) skipToPreviousTrack() else if (webAudioKeepAliveActive) dispatchWebAudioControl("prev")
+                }
                 override fun onFastForward() = seekPlaybackBy(10_000)
                 override fun onRewind() = seekPlaybackBy(-10_000)
                 override fun onSeekTo(pos: Long) = seekPlaybackTo(pos.toInt())
-                override fun onStop() = clearNotificationAndStop()
+                override fun onStop() {
+                    if (webAudioKeepAliveActive && player == null) {
+                        dispatchWebAudioControl("stop")
+                        stopWebAudioKeepAliveNow()
+                    } else {
+                        clearNotificationAndStop()
+                    }
+                }
             })
             isActive = true
         }
+    }
+
+    private fun stopWebAudioKeepAliveNow() {
+        webAudioKeepAliveActive = false
+        webAudioKeepAliveRunning = false
+        releasePlaybackLocks()
+        mediaSession?.isActive = false
+        if (foreground) {
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+            foreground = false
+        }
+        TigerBeatsStudioWidgetProvider.updateAllWidgets(this, "TigerBeats Studio", "Ready", "Stopped", false, null)
+        stopSelf()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -638,36 +628,63 @@ class ArmacoPlaybackService : Service() {
                 val artist = intent.getStringExtra("artist")?.takeIf { it.isNotBlank() }
                 if (title != null) webAudioTitle = title
                 if (artist != null) webAudioArtist = artist
-                webAudioKeepAliveActive = active
-                if (player != null) {
-                    // Native ExoPlayer owns the foreground session; do not override it
-                    return START_NOT_STICKY
-                }
                 if (active) {
-                    requestWebAudioFocus()
+                    // If a paused native ExoPlayer instance is lingering, release it so WebAudio Mix
+                    // cleanly takes over the Foreground Service, MediaSession, and PARTIAL_WAKE_LOCK.
+                    if (player != null && !isPlaying() && !buffering) {
+                        releasePlayer()
+                    }
+                    if (player != null) {
+                        // Active native ExoPlayer is currently playing; do not interrupt it.
+                        return START_STICKY
+                    }
+                    webAudioKeepAliveActive = true
+                    webAudioKeepAliveRunning = true
+                    // Do NOT call AudioManager.requestAudioFocus here because Chromium's WebAudio
+                    // engine already owns OS audio focus in this process — requesting a second
+                    // focus in the same process causes self-eviction & audio cuts on backgrounding!
                     acquirePlaybackLocks(needsWifi = false)
                     showWebAudioKeepAliveNotification()
                 } else {
-                    abandonWebAudioFocus()
+                    webAudioKeepAliveActive = false
+                    webAudioKeepAliveRunning = false
+                    if (player != null) return START_STICKY
                     releasePlaybackLocks()
+                    mediaSession?.isActive = false
                     if (foreground) {
                         try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
                         foreground = false
                     }
+                    TigerBeatsStudioWidgetProvider.updateAllWidgets(this, webAudioTitle, webAudioArtist, "Paused", false, null)
                     stopSelf()
                 }
             }
             else -> {
                 if (player == null) {
-                    if (webAudioKeepAliveActive && intent?.action == ACTION_STOP_CLEAR) {
-                        webAudioKeepAliveActive = false
-                        releasePlaybackLocks()
-                        if (foreground) {
-                            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
-                            foreground = false
+                    if (webAudioKeepAliveActive) {
+                        when (intent?.action) {
+                            ACTION_TOGGLE_PLAY -> {
+                                dispatchWebAudioControl("toggle")
+                                return START_STICKY
+                            }
+                            ACTION_PAUSE -> {
+                                dispatchWebAudioControl("pause")
+                                return START_STICKY
+                            }
+                            ACTION_PREV -> {
+                                dispatchWebAudioControl("prev")
+                                return START_STICKY
+                            }
+                            ACTION_NEXT -> {
+                                dispatchWebAudioControl("next")
+                                return START_STICKY
+                            }
+                            ACTION_STOP_CLEAR -> {
+                                dispatchWebAudioControl("stop")
+                                stopWebAudioKeepAliveNow()
+                                return START_NOT_STICKY
+                            }
                         }
-                        stopSelf()
-                        return START_NOT_STICKY
                     }
                     // Safely satisfy foreground contract if invoked via widget PendingIntent.getForegroundService while idle
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !foreground) {
@@ -845,9 +862,17 @@ class ArmacoPlaybackService : Service() {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
+                // Deep 500ms-1.2s hardware AudioTrack PCM buffer prevents audio underruns & stuttering
+                // when Android drops CPU clocks after screen-off or backgrounding the app.
+                val bufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
+                    .setMinPcmBufferDurationUs(500_000)
+                    .setMaxPcmBufferDurationUs(1_200_000)
+                    .setPcmBufferMultiplicationFactor(4)
+                    .build()
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(true)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioTrackBufferSizeProvider(bufferSizeProvider)
                     .setAudioProcessors(arrayOf(floatDspProcessor))
                     .build()
             }
@@ -961,7 +986,11 @@ class ArmacoPlaybackService : Service() {
                     mainHandler.postDelayed(progressTicker, if (uiListening) 500L else 1200L)
                 } else {
                     mainHandler.removeCallbacks(progressTicker)
-                    if (!buffering) releasePlaybackLocks()
+                    // Keep WakeLock held while playWhenReadyFlag or buffering is true so brief
+                    // transitions / seeks / rebuffers never drop CPU wake protection in background.
+                    if (!buffering && !playWhenReadyFlag && !webAudioKeepAliveActive) {
+                        releasePlaybackLocks()
+                    }
                 }
                 updateMediaSessionAndNotification()
             }
@@ -1094,7 +1123,7 @@ class ArmacoPlaybackService : Service() {
         buffering = true
         if (webAudioKeepAliveActive) {
             webAudioKeepAliveActive = false
-            abandonWebAudioFocus()
+            webAudioKeepAliveRunning = false
         }
         refreshAudioRouteAndSpatializer(publishIfChanged = false)
         syncFloatDspConfig()
@@ -1318,14 +1347,14 @@ class ArmacoPlaybackService : Service() {
         val effectiveArt = currentArtwork ?: LiquidThemePalette.createFallbackArtwork(this, themeSpec)
         val eqTag = when (profile) {
             ListeningEffects.Profile.ORIGINAL -> themeSpec.displayLabel
-            ListeningEffects.Profile.ARMACO_REFERENCE -> "Armaco 32-Bit Reference"
-            ListeningEffects.Profile.CINEMA -> "Dolby Atmos 3D"
+            ListeningEffects.Profile.ARMACO_REFERENCE -> "MGarmac-o Reference"
+            ListeningEffects.Profile.CINEMA -> "MGarmac-o 3D"
             ListeningEffects.Profile.SLOWED -> "Slowed + Reverb"
             ListeningEffects.Profile.LOFI -> "Midnight Lo-Fi"
             ListeningEffects.Profile.BASS -> "boAt Bass Boost"
             ListeningEffects.Profile.VOCAL_STUDIO -> "Vocal Studio"
             ListeningEffects.Profile.NIGHTCORE -> "Nightcore"
-            ListeningEffects.Profile.SPATIAL_8D -> "Dolby 8D Spatial"
+            ListeningEffects.Profile.SPATIAL_8D -> "MGarmac-o 8D Spatial"
         }
 
         mediaSession?.let { session ->
@@ -1354,45 +1383,28 @@ class ArmacoPlaybackService : Service() {
             val metaBuilder = MediaMetadataCompat.Builder()
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
                 .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
-                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "ARMaco · $eqTag")
+                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "MGarmac-o · $eqTag")
                 .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
                 .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, effectiveArt)
                 .putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, effectiveArt)
             session.setMetadata(metaBuilder.build())
         }
 
-        val open = PendingIntent.getActivity(
-            this, 10, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val engineModeLabel = if (floatDspProcessor.isFloatPipelineActive) {
+            "32-Bit Float · ${currentAudioRoute.label}"
+        } else {
+            "ARMaco Engine · ${currentAudioRoute.label}"
+        }
+        val notification = buildStyledMediaNotification(
+            title = currentTitle,
+            artist = currentArtist,
+            badgeTag = eqTag,
+            engineDetail = engineModeLabel,
+            playing = playing,
+            effectiveArt = effectiveArt,
+            themeSpec = themeSpec,
+            isWebAudioMix = false
         )
-        val notifBuilder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_tigerbeats)
-            .setContentTitle(currentTitle)
-            .setContentText(currentArtist)
-            .setSubText("ARMaco · $eqTag")
-            .setColor(themeSpec.accentColor)
-            .setColorized(true)
-            .setLargeIcon(effectiveArt)
-            .setContentIntent(open)
-            .setDeleteIntent(servicePendingIntent(ACTION_STOP_CLEAR, 14))
-            .setOngoing(playing)
-            .setShowWhen(false)
-            .setSilent(true)
-            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(R.drawable.ic_notif_prev, "Previous", servicePendingIntent(ACTION_PREV, 11))
-            .addAction(
-                if (playing) R.drawable.ic_notif_pause else R.drawable.ic_notif_play,
-                if (playing) "Pause" else "Play",
-                servicePendingIntent(ACTION_TOGGLE_PLAY, 12)
-            )
-            .addAction(R.drawable.ic_notif_next, "Next", servicePendingIntent(ACTION_NEXT, 13))
-            .setStyle(
-                MediaStyle()
-                    .setMediaSession(mediaSession?.sessionToken)
-                    .setShowActionsInCompactView(0, 1, 2)
-            )
-        val notification = notifBuilder.build()
 
         if (!foreground) {
             promoteForeground(notification)
@@ -1409,33 +1421,184 @@ class ArmacoPlaybackService : Service() {
         )
     }
 
-    private fun showWebAudioKeepAliveNotification() {
-        val themeSpec = LiquidThemePalette.forContext(this)
-        val effectiveArt = LiquidThemePalette.createFallbackArtwork(this, themeSpec)
+    private fun buildStyledMediaNotification(
+        title: String,
+        artist: String,
+        badgeTag: String,
+        engineDetail: String,
+        playing: Boolean,
+        effectiveArt: Bitmap,
+        themeSpec: LiquidThemePalette.Spec,
+        isWebAudioMix: Boolean
+    ): Notification {
         val open = PendingIntent.getActivity(
-            this, 10, Intent(this, MainActivity::class.java),
+            this, 10,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val prevPi = servicePendingIntent(ACTION_PREV, 11)
+        val togglePi = servicePendingIntent(ACTION_TOGGLE_PLAY, 12)
+        val nextPi = servicePendingIntent(ACTION_NEXT, 13)
+        val stopPi = servicePendingIntent(ACTION_STOP_CLEAR, 14)
+
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_tigerbeats)
-            .setContentTitle(webAudioTitle)
-            .setContentText(webAudioArtist)
-            .setSubText("ARMaco Studio · Background Audio")
+            .setContentTitle(title)
+            .setContentText(artist)
+            .setSubText("MGarmac-o · $badgeTag")
             .setColor(themeSpec.accentColor)
             .setColorized(true)
             .setLargeIcon(effectiveArt)
             .setContentIntent(open)
-            .setOngoing(true)
+            .setDeleteIntent(stopPi)
+            .setOngoing(playing || isWebAudioMix)
+            .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .build()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // Android 12–16: SystemUI Squiggly Media Player styled automatically from MediaSession + 512px Liquid artwork
+            builder
+                .addAction(R.drawable.ic_notif_prev, "Previous", prevPi)
+                .addAction(
+                    if (playing) R.drawable.ic_notif_pause else R.drawable.ic_notif_play,
+                    if (playing) "Pause" else "Play",
+                    togglePi
+                )
+                .addAction(R.drawable.ic_notif_next, "Next", nextPi)
+                .addAction(R.drawable.ic_notif_close, "Stop", stopPi)
+                .setStyle(
+                    MediaStyle()
+                        .setMediaSession(mediaSession?.sessionToken)
+                        .setShowActionsInCompactView(0, 1, 2)
+                )
+        } else {
+            // Android 7.1 – Android 11: Custom Liquid 3D Media Notification bar with rounded artwork,
+            // theme-synced accents, MGarmac-o DSP badge, and API 25-safe pre-tinted PNG transport controls.
+            val roundedSmall = try {
+                LiquidThemePalette.createRoundedBitmap(effectiveArt, 128, 24f)
+            } catch (_: Throwable) {
+                effectiveArt
+            }
+            val playRes = if (playing) R.drawable.ic_widget_pause_png else R.drawable.ic_widget_play_png
+            val playBmp = TigerBeatsStudioWidgetProvider.renderTintedPngIcon(this, playRes, themeSpec.playIconTintColor)
+            val prevBmp = TigerBeatsStudioWidgetProvider.renderTintedPngIcon(this, R.drawable.ic_widget_prev_png, themeSpec.iconTintColor)
+            val nextBmp = TigerBeatsStudioWidgetProvider.renderTintedPngIcon(this, R.drawable.ic_widget_next_png, themeSpec.iconTintColor)
+
+            val compact = RemoteViews(packageName, R.layout.notification_tigerbeats_compact).apply {
+                setImageViewBitmap(R.id.notif_art, roundedSmall)
+                setTextViewText(R.id.notif_badge, "TIGERBEATS · ${badgeTag.uppercase()}")
+                setTextColor(R.id.notif_badge, themeSpec.accentColor)
+                setTextViewText(R.id.notif_title, title)
+                setTextColor(R.id.notif_title, themeSpec.titleColor)
+                setTextViewText(R.id.notif_artist, artist)
+                setTextColor(R.id.notif_artist, themeSpec.subtitleColor)
+                setInt(R.id.notif_prev, "setBackgroundResource", themeSpec.widgetSecondaryBtnRes)
+                setInt(R.id.notif_play_pause, "setBackgroundResource", themeSpec.widgetPlayBtnRes)
+                setInt(R.id.notif_next, "setBackgroundResource", themeSpec.widgetSecondaryBtnRes)
+                if (playBmp != null) setImageViewBitmap(R.id.notif_play_pause, playBmp) else setImageViewResource(R.id.notif_play_pause, playRes)
+                if (prevBmp != null) setImageViewBitmap(R.id.notif_prev, prevBmp) else setImageViewResource(R.id.notif_prev, R.drawable.ic_widget_prev_png)
+                if (nextBmp != null) setImageViewBitmap(R.id.notif_next, nextBmp) else setImageViewResource(R.id.notif_next, R.drawable.ic_widget_next_png)
+                setViewVisibility(R.id.notif_prev, if (isWebAudioMix) View.GONE else View.VISIBLE)
+                setViewVisibility(R.id.notif_next, if (isWebAudioMix) View.GONE else View.VISIBLE)
+                setOnClickPendingIntent(R.id.notif_prev, prevPi)
+                setOnClickPendingIntent(R.id.notif_play_pause, togglePi)
+                setOnClickPendingIntent(R.id.notif_next, nextPi)
+            }
+
+            val expanded = RemoteViews(packageName, R.layout.notification_tigerbeats_expanded).apply {
+                setImageViewBitmap(R.id.notif_exp_art, roundedSmall)
+                setTextViewText(R.id.notif_exp_brand, "TIGERBEATS · ${themeSpec.displayLabel.uppercase()}")
+                setTextColor(R.id.notif_exp_brand, themeSpec.accentColor)
+                setInt(R.id.notif_exp_engine_pill, "setBackgroundResource", themeSpec.widgetBadgeBgRes)
+                setTextViewText(R.id.notif_exp_engine_pill, badgeTag.uppercase())
+                setTextColor(R.id.notif_exp_engine_pill, themeSpec.badgeTextColor)
+                setTextViewText(R.id.notif_exp_title, title)
+                setTextColor(R.id.notif_exp_title, themeSpec.titleColor)
+                setTextViewText(R.id.notif_exp_artist, artist)
+                setTextColor(R.id.notif_exp_artist, themeSpec.subtitleColor)
+                setTextViewText(R.id.notif_exp_mode_label, engineDetail)
+                setTextColor(R.id.notif_exp_mode_label, themeSpec.subtitleColor)
+                setInt(R.id.notif_exp_prev, "setBackgroundResource", themeSpec.widgetSecondaryBtnRes)
+                setInt(R.id.notif_exp_play_pause, "setBackgroundResource", themeSpec.widgetPlayBtnRes)
+                setInt(R.id.notif_exp_next, "setBackgroundResource", themeSpec.widgetSecondaryBtnRes)
+                setInt(R.id.notif_exp_close, "setBackgroundResource", themeSpec.widgetSecondaryBtnRes)
+                setTextColor(R.id.notif_exp_close, themeSpec.iconTintColor)
+                if (playBmp != null) setImageViewBitmap(R.id.notif_exp_play_pause, playBmp) else setImageViewResource(R.id.notif_exp_play_pause, playRes)
+                if (prevBmp != null) setImageViewBitmap(R.id.notif_exp_prev, prevBmp) else setImageViewResource(R.id.notif_exp_prev, R.drawable.ic_widget_prev_png)
+                if (nextBmp != null) setImageViewBitmap(R.id.notif_exp_next, nextBmp) else setImageViewResource(R.id.notif_exp_next, R.drawable.ic_widget_next_png)
+                setViewVisibility(R.id.notif_exp_prev, if (isWebAudioMix) View.GONE else View.VISIBLE)
+                setViewVisibility(R.id.notif_exp_next, if (isWebAudioMix) View.GONE else View.VISIBLE)
+                setOnClickPendingIntent(R.id.notif_exp_prev, prevPi)
+                setOnClickPendingIntent(R.id.notif_exp_play_pause, togglePi)
+                setOnClickPendingIntent(R.id.notif_exp_next, nextPi)
+                setOnClickPendingIntent(R.id.notif_exp_close, stopPi)
+            }
+
+            builder
+                .setCustomContentView(compact)
+                .setCustomBigContentView(expanded)
+                .setStyle(
+                    DecoratedMediaCustomViewStyle()
+                        .setMediaSession(mediaSession?.sessionToken)
+                )
+        }
+        return builder.build()
+    }
+
+    private fun showWebAudioKeepAliveNotification() {
+        val themeSpec = LiquidThemePalette.forContext(this)
+        val effectiveArt = LiquidThemePalette.createFallbackArtwork(this, themeSpec)
+        mediaSession?.let { session ->
+            session.isActive = true
+            val actions = PlaybackStateCompat.ACTION_PLAY or
+                PlaybackStateCompat.ACTION_PAUSE or
+                PlaybackStateCompat.ACTION_PLAY_PAUSE or
+                PlaybackStateCompat.ACTION_STOP
+            session.setPlaybackState(
+                PlaybackStateCompat.Builder()
+                    .setActions(actions)
+                    .setState(PlaybackStateCompat.STATE_PLAYING, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1f)
+                    .build()
+            )
+            session.setMetadata(
+                MediaMetadataCompat.Builder()
+                    .putString(MediaMetadataCompat.METADATA_KEY_TITLE, webAudioTitle)
+                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, webAudioArtist)
+                    .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "MGarmac-o · Studio Mix")
+                    .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, effectiveArt)
+                    .putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, effectiveArt)
+                    .build()
+            )
+        }
+        val notification = buildStyledMediaNotification(
+            title = webAudioTitle,
+            artist = webAudioArtist,
+            badgeTag = "Studio Mix",
+            engineDetail = "MGarmac-o DAW Live Mix",
+            playing = true,
+            effectiveArt = effectiveArt,
+            themeSpec = themeSpec,
+            isWebAudioMix = true
+        )
         if (!foreground) {
             promoteForeground(notification)
         } else {
             getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, notification)
         }
+        TigerBeatsStudioWidgetProvider.updateAllWidgets(
+            this,
+            webAudioTitle,
+            webAudioArtist,
+            "Studio Mix",
+            true,
+            null
+        )
     }
 
     private fun publishSnapshot(state: String, position: Long, duration: Long, error: String?) {
@@ -1535,9 +1698,9 @@ class ArmacoPlaybackService : Service() {
         mainHandler.removeCallbacksAndMessages(null)
         bgExecutor.shutdownNow()
         unregisterAudioRouteMonitors()
-        abandonWebAudioFocus()
         try { unregisterReceiver(noisyReceiver) } catch (_: Exception) {}
         webAudioKeepAliveActive = false
+        webAudioKeepAliveRunning = false
         releasePlayer()
         releasePlaybackLocks()
         if (foreground) publishSnapshot("stopped", 0, 0, null)
@@ -1603,6 +1766,14 @@ class ArmacoPlaybackService : Service() {
         private var snapshot: JSONObject? = null
         @Volatile
         var uiListening: Boolean = false
+        @Volatile
+        var webAudioKeepAliveRunning: Boolean = false
+
+        fun isAnyPlaybackActive(): Boolean {
+            if (webAudioKeepAliveRunning) return true
+            val st = snapshot?.optString("state").orEmpty()
+            return st == "playing" || st == "loading"
+        }
 
         fun playbackSnapshot(): JSONObject? = snapshot
 

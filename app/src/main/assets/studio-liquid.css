@@ -367,25 +367,25 @@
   --liquid-pill-bg: rgba(13, 14, 20, 0.86);
 }
 
-/* Daylight Couture Theme (Creamy Rose — Porcelain Silk × Rose Quartz × Champagne Gold × Velvet Slate) */
+/* Creamy Rose × Blue-Silver Space Theme (Sakura Pink Glow × Cosmic Sapphire-Silver Glass) */
 :root.light-theme {
-  --tb-bg-deep: #FFF8F5;
-  --tb-bg-carbon: #FCEBF0;
-  --tb-surface-1: rgba(255, 250, 248, 0.90);
-  --tb-surface-2: rgba(253, 236, 242, 0.88);
-  --tb-chrome: #9D174D;
-  --tb-chrome-dim: rgba(212, 155, 75, 0.30);
-  --tb-accent: #D7194B;
-  --tb-accent-rgb: 215, 25, 75;
-  --tb-accent-2: #D49B4B;
-  --tb-accent-2-rgb: 212, 155, 75;
-  --tb-accent-3: #64748B;
-  --tb-text: #2A0E1E;
-  --tb-text-muted: #6E334E;
-  --liquid-rim: 215, 25, 75;
-  --liquid-rim-2: 212, 155, 75;
-  --liquid-light: #7A1440;
-  --liquid-specular: rgba(255, 255, 255, 0.96);
+  --tb-bg-deep: #0E1730;
+  --tb-bg-carbon: #16244A;
+  --tb-surface-1: rgba(16, 28, 58, 0.86);
+  --tb-surface-2: rgba(26, 42, 82, 0.88);
+  --tb-chrome: #DCE9FA;
+  --tb-chrome-dim: rgba(186, 214, 255, 0.36);
+  --tb-accent: #FF5C9A;
+  --tb-accent-rgb: 255, 92, 154;
+  --tb-accent-2: #93C5FD;
+  --tb-accent-2-rgb: 147, 197, 253;
+  --tb-accent-3: #C7DBF8;
+  --tb-text: #EEF5FF;
+  --tb-text-muted: #B9D0F0;
+  --liquid-rim: 255, 92, 154;
+  --liquid-rim-2: 147, 197, 253;
+  --liquid-light: #FFD6EA;
+  --liquid-specular: rgba(214, 234, 255, 0.44);
 }
 
 /* Token-Driven Dark Foundations (No Homogenized Texture or Forced Radii!) */

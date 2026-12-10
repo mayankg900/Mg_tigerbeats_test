@@ -6,7 +6,7 @@
 <meta name="author" content="MG">
 <meta name="copyright" content="© MG. All Rights Reserved.">
 <meta name="brand" content="MG · Legendarious Studio DAW">
-<meta name="description" content="MG × Tiger Beats — Legendarious Studio DAW V9.3 Standalone. Production-honest Digital Audio Workstation with an on-device media converter, 4-Band Filter Split Stem Bus, Full Mixer Console, and mastering tools.">
+<meta name="description" content="MG × Tiger Beats — Armaco MG Edition V9.4 Liquid 3D. Whole-device MGarmac-o 3D audio engine, Studio DAW, on-device media converter, 4-Band Filter Split Stem Bus, Full Mixer Console, and mastering tools.">
 <title>TigerBeats Studio — Armaco MG Edition (V9.4 Liquid 3D)</title>
 <script src="tailwindcss.js"></script>
 <script defer src="verification.js"></script>
@@ -59,13 +59,13 @@ if (typeof tailwind !== "undefined") tailwind.config = {
 @keyframes tiger-heart-beat { 0%, 100% { transform: scale(1); } 18% { transform: scale(1.18); } 34% { transform: scale(0.96); } 52% { transform: scale(1.12); } }
 .tiger-heart { display: inline-block; animation: tiger-heart-beat 1.7s ease-in-out infinite; transform-origin: center; }
 html.light-theme {
-  --bg-deep: #F1F5F9;
-  --bg-panel: rgba(255, 255, 255, 0.92);
-  --bg-card: rgba(248, 250, 252, 0.96);
-  --text-main: #0F172A;
-  --text-muted: #475569;
-  --border-subtle: rgba(2, 132, 199, 0.28);
-  --border-gold: rgba(217, 119, 6, 0.35);
+  --bg-deep: #0E1730;
+  --bg-panel: rgba(16, 28, 58, 0.84);
+  --bg-card: rgba(22, 38, 74, 0.88);
+  --text-main: #EEF5FF;
+  --text-muted: #B9D0F0;
+  --border-subtle: rgba(255, 114, 182, 0.48);
+  --border-gold: rgba(186, 214, 255, 0.42);
 }
 html.diwali-theme {
   --bg-deep: #170b12;
@@ -94,8 +94,8 @@ html.light-theme body {
 }
 html.light-theme .studio-panel {
   background: var(--bg-panel);
-  border-color: rgba(100, 116, 139, 0.25);
-  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+  border-color: rgba(255, 114, 182, 0.48);
+  box-shadow: 0 12px 30px rgba(6, 12, 30, 0.52), 0 0 24px rgba(244, 114, 182, 0.28);
 }
 html.light-theme .bg-slate-950,
 html.light-theme .bg-slate-950\/95,
@@ -107,24 +107,24 @@ html.light-theme .bg-slate-900,
 html.light-theme .bg-slate-900\/95,
 html.light-theme .bg-slate-900\/90,
 html.light-theme .bg-slate-900\/80 {
-  background-color: #E2E8F0 !important;
-  color: #0F172A !important;
-  border-color: #CBD5E1 !important;
+  background-color: rgba(16, 28, 58, 0.86) !important;
+  color: #EEF5FF !important;
+  border-color: rgba(255, 114, 182, 0.46) !important;
 }
 html.light-theme .text-slate-100,
 html.light-theme .text-slate-200,
 html.light-theme .text-slate-300,
 html.light-theme .text-white {
-  color: #0F172A !important;
+  color: #EEF5FF !important;
 }
 html.light-theme .text-slate-400,
 html.light-theme .text-slate-500 {
-  color: #475569 !important;
+  color: #B9D0F0 !important;
 }
 html.light-theme .daw-btn {
-  background: #E2E8F0;
-  color: #0F172A;
-  border-color: #94A3B8;
+  background: linear-gradient(145deg, rgba(28, 46, 88, 0.88), rgba(14, 24, 52, 0.92));
+  color: #EDF4FF;
+  border-color: rgba(255, 114, 182, 0.48);
 }
 *, *::before, *::after { box-sizing: border-box; }
 html, body {
@@ -1496,17 +1496,19 @@ html.low-ram-guard *::after {
         </div>
         <button type="button" id="btnV9UpdateEngine" class="text-[9.5px] mono px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 font-bold hover:bg-cyan-500/25">↻ Update</button>
       </div>
-      <p id="v9EngineDetail" class="hidden"></p>
+      <p id="v9EngineDetail" class="text-[9.5px] mono text-slate-400 empty:hidden"></p>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <label class="flex flex-col gap-1 text-[10px] text-slate-400">Output Format &amp; Source
           <select id="v9Mode" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs mono text-emerald-300" aria-label="Conversion format mode">
             <option value="yt-mp3" selected>YouTube → MP3 (libmp3lame)</option>
             <option value="yt-mp4">YouTube → MP4 (HD Video)</option>
             <option value="yt-m4a">YouTube → M4A (AAC HQ)</option>
+            <option value="yt-opus">YouTube → OPUS (Hi-Fi VBR)</option>
             <option value="yt-wav">YouTube → WAV (Studio 16-bit)</option>
             <option value="yt-flac">YouTube → FLAC (Lossless)</option>
             <option value="audio-mp3">Local Audio/Video → MP3</option>
             <option value="audio-m4a">Local Audio/Video → M4A</option>
+            <option value="audio-opus">Local Audio/Video → OPUS</option>
             <option value="audio-wav">Local Audio/Video → WAV</option>
             <option value="audio-flac">Local Audio/Video → FLAC</option>
             <option value="video-mp4">Local Video → MP4 (H.264)</option>
@@ -1533,7 +1535,39 @@ html.low-ram-guard *::after {
       <div id="v9UploadWrap" class="hidden flex-col gap-1">
         <button type="button" id="btnV9PickMedia" class="daw-btn daw-btn-blue w-full py-2.5 px-3 text-xs font-bold">📂 CHOOSE LOCAL AUDIO OR VIDEO</button>
         <p id="v9SelectedMedia" class="text-[10px] text-slate-400 truncate">No local media selected.</p>
+        <p id="v9MediaProbeInfo" class="hidden text-[9.5px] mono text-cyan-300 bg-slate-900/90 border border-cyan-500/30 rounded-lg px-2.5 py-1"></p>
       </div>
+      <!-- FFMPEG STUDIO DSP, METADATA & PRECISION TRIM -->
+      <details id="v9FfmpegStudioOpts" class="bg-slate-900/80 border border-slate-800 rounded-lg px-3 py-2">
+        <summary class="cursor-pointer select-none text-[10px] mono font-bold tracking-wider text-cyan-300 flex items-center justify-between">
+          <span>🎛️ FFMPEG STUDIO DSP · LOUDNORM · TRIM · TAGS</span>
+          <span class="text-[9px] text-slate-400">Optional</span>
+        </summary>
+        <div class="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label class="flex items-center gap-2 text-[10.5px] text-slate-200 bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-2 cursor-pointer">
+            <input id="v9Normalize" type="checkbox" class="accent-emerald-400 w-4 h-4">
+            <span><strong>EBU R128 Normalize</strong> <span class="text-slate-400">(-14 LUFS)</span></span>
+          </label>
+          <label id="v9SampleRateWrap" class="flex flex-col gap-1 text-[10px] text-slate-400">Sample Rate
+            <select id="v9SampleRate" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs mono text-cyan-200" aria-label="Audio sample rate">
+              <option value="0" selected>Auto (Source / Codec Native)</option>
+              <option value="44100">44.1 kHz (CD Studio)</option>
+              <option value="48000">48.0 kHz (Hi-Res / Video)</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1 text-[10px] text-slate-400">Artist Metadata Tag <span class="text-slate-500">(ID3 / MP4 / Vorbis)</span>
+            <input id="v9ArtistTag" type="text" maxlength="90" autocomplete="off" placeholder="Optional artist name" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs mono text-white outline-none focus:border-cyan-400">
+          </label>
+          <div class="grid grid-cols-2 gap-1.5">
+            <label class="flex flex-col gap-1 text-[10px] text-slate-400">Trim Start (sec)
+              <input id="v9TrimStart" type="number" min="0" step="0.5" placeholder="0" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs mono text-white outline-none focus:border-emerald-400">
+            </label>
+            <label class="flex flex-col gap-1 text-[10px] text-slate-400">Trim End (sec)
+              <input id="v9TrimEnd" type="number" min="0" step="0.5" placeholder="Full" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs mono text-white outline-none focus:border-emerald-400">
+            </label>
+          </div>
+        </div>
+      </details>
       <div class="flex flex-wrap gap-2">
         <button type="button" id="btnV9Start" class="daw-btn daw-btn-emerald flex-1 py-2.5 px-3 text-xs font-extrabold">⚡ START ON-DEVICE CONVERSION</button>
         <button type="button" id="btnV9Cancel" disabled class="daw-btn daw-btn-danger py-2.5 px-4 text-xs font-bold opacity-50">CANCEL</button>
@@ -1659,7 +1693,7 @@ html.low-ram-guard *::after {
       <div class="flex items-center gap-2">
         <span class="font-display font-black text-sm tracking-widest bg-gradient-to-r from-cyan-400 via-emerald-400 to-amber-300 bg-clip-text text-transparent">TIGER BEATS · STUDIO DAW</span>
         <span class="text-[10px] mono px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-semibold">V9.4 LIQUID 3D · ARMACO EDITION</span>
-        <button type="button" id="btnWhatsNew" aria-label="Open What's New in V9.3 modal" class="text-[10px] mono px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40 hover:bg-amber-400/30 cursor-pointer" title="View V9.3 Studio Updates">✨ WHAT'S NEW V9.4</button>
+        <button type="button" id="btnWhatsNew" aria-label="Open What's New in V9.4 modal" class="text-[10px] mono px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40 hover:bg-amber-400/30 cursor-pointer" title="View V9.4 Studio Updates">✨ WHAT'S NEW V9.4</button>
         <button id="btnQuickTour" type="button" class="text-[10px] mono px-1.5 py-0.5 rounded bg-cyan-400/15 text-cyan-200 border border-cyan-400/35 hover:bg-cyan-400/25 cursor-pointer" aria-label="Start the TigerBeats Studio guided tour">🧭 QUICK TOUR</button>
         <button id="btnSettingsPrimary" type="button" aria-label="Open app settings" class="text-[10px] mono px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/50 hover:bg-cyan-500/30 cursor-pointer shadow-[0_0_12px_rgba(0,229,255,0.2)] font-bold" title="Theme, download folder, and cache settings">⚙ SETTINGS</button>
         <button id="btnDeviceModeQuick" type="button" aria-label="Switch Tablet, Android Phone, or Auto layout mode" class="text-[10px] mono px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-200 border border-indigo-400/45 hover:bg-indigo-500/30 cursor-pointer font-semibold" title="Switch between Auto, Tablet Split Mode, and Android Phone Mode">🖥️ MODE: AUTO</button>
@@ -2607,40 +2641,40 @@ html.low-ram-guard *::after {
   </div>
 </div>
 
-<!-- ======================== WHAT'S NEW IN V9.3 MODAL ======================== -->
-<div id="whatsNewModal" role="dialog" aria-modal="true" aria-label="What's New in V9.3" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/85 backdrop-blur-md p-4">
+<!-- ======================== WHAT'S NEW IN V9.4 MODAL ======================== -->
+<div id="whatsNewModal" role="dialog" aria-modal="true" aria-label="What's New in V9.4" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/85 backdrop-blur-md p-4">
   <div class="studio-panel studio-panel-blue rounded-2xl max-w-2xl w-full p-5 flex flex-col gap-3 border border-cyan-500/40 shadow-2xl max-h-[90vh] overflow-y-auto">
     <div class="flex items-center justify-between border-b border-slate-800 pb-2">
       <div>
-        <span class="text-[10px] mono uppercase tracking-widest text-amber-300">MG × TIGER BEATS · PRODUCTION-HONEST UPGRADE</span>
+        <span class="text-[10px] mono uppercase tracking-widest text-amber-300">MG × TIGER BEATS · ARMACO V9.4 LIQUID 3D UPGRADE</span>
         <h2 class="font-display font-bold text-base tracking-widest text-cyan-400">✨ WHAT'S NEW IN TIGERBEATS ARMACO EDITION V9.4</h2>
       </div>
       <button type="button" id="btnCloseWhatsNew" aria-label="Close What's New Modal" class="daw-btn px-2.5 py-1">✕</button>
     </div>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-300">
       <div class="bg-slate-900/85 p-3 rounded-lg border border-slate-800">
-        <div class="font-bold text-cyan-300 mb-1">1. Real Stem-Sum Bus &amp; Full Mixer Console</div>
-        <p class="text-[11px] text-slate-400">Rebuilt graph with 4 parallel stem filter paths wired to dedicated <code class="mono text-cyan-200">GainNode</code>s (<code class="mono">setTargetAtTime(v, now, 0.02)</code>), per-stem −60 to +12 dB faders, Multi-Solo, Mute, Pan, peak-hold VU meters, and Master L/R VU + LUFS.</p>
+        <div class="font-bold text-cyan-300 mb-1">1. Whole-Device MGarmac-o 3D Audio Engine</div>
+        <p class="text-[11px] text-slate-400">Tap <code class="mono text-cyan-200">MGarmac-o Sys</code> to enhance YouTube, Spotify, Netflix &amp; games system-wide with 10-band EQ (31 Hz–16 kHz), 3-band MBC, −0.5 dB brickwall limiter, 3D surround, auto speaker/Bluetooth tuning, call-safe pause &amp; Session 0 mode.</p>
       </div>
       <div class="bg-slate-900/85 p-3 rounded-lg border border-slate-800">
-        <div class="font-bold text-emerald-300 mb-1">2. 4× Oversampled True-Peak Limiter (−1.0 dBTP)</div>
-        <p class="text-[11px] text-slate-400">Custom <code class="mono text-emerald-200">AudioWorklet</code> with 2 ms lookahead, 4× windowed-sinc inter-sample peak detection, ~50 ms smooth release, and 16-bit TPDF dither. All <code class="mono">Math.tanh</code> soft-clip stages removed.</p>
+        <div class="font-bold text-rose-300 mb-1">2. Realistic Water &amp; Rose Petals Wave</div>
+        <p class="text-[11px] text-slate-400">Solid deep-water liquid wave visualizer along the bottom player with realistic drifting rose petals, glowing surface highlights, and smooth audio-reactive motion.</p>
       </div>
       <div class="bg-slate-900/85 p-3 rounded-lg border border-slate-800">
-        <div class="font-bold text-amber-300 mb-1">3. Honest Naming &amp; Transparent Tooltips</div>
-        <p class="text-[11px] text-slate-400">Renamed to <b>"4-Band Filter Split (approximate, not source separation)"</b> and <b>"Curated DSP Presets"</b>. Every control documents its exact DSP stage.</p>
+        <div class="font-bold text-emerald-300 mb-1">3. Smooth System Notification Chimes</div>
+        <p class="text-[11px] text-slate-400">Redesigned in-app <code class="mono text-emerald-200">[ SYSTEM ]</code> notification sound with low-pass filtered warm sine tones, gentle fade-in/out envelopes, and balanced comfortable volume, plus silent Android service notifications.</p>
       </div>
       <div class="bg-slate-900/85 p-3 rounded-lg border border-slate-800">
-        <div class="font-bold text-purple-300 mb-1">4. Sample-Rate Selector (44.1k / 48k / 96k)</div>
-        <p class="text-[11px] text-slate-400">Switch project &amp; render sample rates up to 96 kHz (strictly capped at 96 kHz to prevent 192 kHz browser OOM, with &gt;500 MB RAM warning).</p>
+        <div class="font-bold text-amber-300 mb-1">4. Studio AI Co-Producer &amp; Synced Lyrics</div>
+        <p class="text-[11px] text-slate-400">Integrated Gemini AI mix assistant and track blueprint generator, live synced LRCLIB lyrics with custom <code class="mono text-amber-200">.lrc</code> editor, and one-tap DAW mix presets.</p>
       </div>
       <div class="bg-slate-900/85 p-3 rounded-lg border border-slate-800">
-        <div class="font-bold text-rose-300 mb-1">5. Real ITU-R BS.1770-4 LUFS Metering Worklet</div>
-        <p class="text-[11px] text-slate-400"><code class="mono text-rose-200">MeterTap</code> AudioWorklet computes K-weighted integrated &amp; momentary LUFS, 4× true peak (dBTP), stereo phase correlation, and RMS.</p>
+        <div class="font-bold text-purple-300 mb-1">5. Ad-Free YouTube Browser &amp; Converter</div>
+        <p class="text-[11px] text-slate-400">In-app YouTube discovery with Ad Shield, instant background playback, Skip Silence &amp; Loudness Boost, and fast on-device MP3 / M4A / WAV conversion.</p>
       </div>
       <div class="bg-slate-900/85 p-3 rounded-lg border border-slate-800">
-        <div class="font-bold text-cyan-300 mb-1">6. Memory Cap &amp; Built-In 48 kHz Null Test</div>
-        <p class="text-[11px] text-slate-400">Undo history capped at 3 <code class="mono">ArrayBuffer</code> snapshots with live RAM telemetry in MB, plus a one-click 48 kHz Real-Time vs. Offline Null Test (target ≤ −70 dBFS) and Automated Smoke Test.</p>
+        <div class="font-bold text-cyan-300 mb-1">6. Pro Mastering Console &amp; Stability</div>
+        <p class="text-[11px] text-slate-400">4-band stem console, 4× oversampled −1.0 dBTP true-peak limiter, ITU-R BS.1770-4 LUFS metering, 96 kHz export, Google Drive/Cloud sync, and hardened Android &amp; GitHub build reliability.</p>
       </div>
     </div>
     <div class="flex justify-end pt-1">
@@ -2708,11 +2742,11 @@ html.low-ram-guard *::after {
       <div class="tb-settings-subcard">
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <div class="text-xs font-bold text-slate-100">Auto-Open Local Songs in DAW</div>
-            <div class="text-[10px] text-slate-400">Off plays instantly · On opens full waveform editor</div>
+            <div class="text-xs font-bold text-slate-100">Auto-Mix Library Songs (Default ON)</div>
+            <div class="text-[10px] text-slate-400">On auto-mixes &amp; plays library songs · Off uses quick stream</div>
           </div>
           <label class="relative inline-flex items-center cursor-pointer shrink-0">
-            <input type="checkbox" id="chkAutoMixLocalAudio" class="sr-only peer" aria-label="Auto-mix local audio">
+            <input type="checkbox" id="chkAutoMixLocalAudio" checked class="sr-only peer" aria-label="Auto-mix local audio">
             <div class="w-11 h-6 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
           </label>
         </div>
@@ -3066,8 +3100,8 @@ html.low-ram-guard *::after {
     <!-- Footer Actions -->
     <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
       <label class="flex items-center gap-1.5 text-[11px] mono text-slate-300 cursor-pointer">
-        <input type="checkbox" id="slChimeToggle" checked class="accent-cyan-400" aria-label="Enable sleep timer chime">
-        <span>System Hologram Sound Chime</span>
+        <input type="checkbox" id="slChimeToggle" checked class="accent-cyan-400" aria-label="Enable smooth system notification chime">
+        <span>Smooth System Notification Chime</span>
       </label>
       <div class="flex items-center gap-2">
         <button type="button" id="btnSlOpenGoogle" class="daw-btn daw-btn-emerald py-1.5 px-3 text-xs">👤 Google Profile Sync</button>
@@ -4012,45 +4046,64 @@ window.S = S;
 /* ============================================================================
  * TOAST NOTIFICATIONS & FAIL-SAFE AUDIO WRAPPER
  * ============================================================================ */
-/* Synthesize a crisp Solo Leveling [ SYSTEM ] Holographic Crystalline Chime */
+/* Synthesize a soft, smooth, low-pass filtered [ SYSTEM ] notification tone */
 let lastSlChimeMs = 0;
 function playSoloLevelingChime(type = 'info') {
   try {
     const chk = $('slChimeToggle');
     if (chk && !chk.checked) return;
     const nowMs = performance.now();
-    if (nowMs - lastSlChimeMs < 180) return;
+    if (nowMs - lastSlChimeMs < 400) return;
     lastSlChimeMs = nowMs;
     const ctx = S.ctx;
     if (!ctx || ctx.state !== 'running') return;
-    const t = ctx.currentTime;
-    const osc1 = ctx.createOscillator();
-    const osc2 = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc1.type = 'sine';
-    osc2.type = 'triangle';
+    const t = ctx.currentTime + 0.005;
+
+    // Warm low-pass filter removes harsh high harmonics on phone speakers & headphones
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.setValueAtTime(1150, t);
+    lpf.Q.setValueAtTime(0.5, t);
+    lpf.connect(ctx.destination);
+
+    const playSoftTone = (startFreq, endFreq, startOffset, duration, peakGain) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const startTime = t + startOffset;
+      const attackTime = Math.min(0.042, duration * 0.28);
+      const stopTime = startTime + duration + 0.03;
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(startFreq, startTime);
+      if (endFreq !== startFreq) {
+        osc.frequency.exponentialRampToValueAtTime(endFreq, startTime + duration * 0.65);
+      }
+
+      // Click-free smooth attack and silky exponential tail
+      gain.gain.setValueAtTime(0.00001, startTime);
+      gain.gain.linearRampToValueAtTime(peakGain, startTime + attackTime);
+      gain.gain.exponentialRampToValueAtTime(0.00001, startTime + duration);
+
+      osc.connect(gain);
+      gain.connect(lpf);
+      osc.start(startTime);
+      osc.stop(stopTime);
+    };
+
     if (type === 'err') {
-      osc1.frequency.setValueAtTime(320, t);
-      osc1.frequency.exponentialRampToValueAtTime(190, t + 0.16);
-      osc2.frequency.setValueAtTime(160, t);
+      // Calm, mellow descending soft chime
+      playSoftTone(311.13, 246.94, 0.0, 0.24, 0.011);
+      playSoftTone(196.0, 174.61, 0.03, 0.25, 0.005);
     } else if (type === 'quest') {
-      osc1.frequency.setValueAtTime(587.33, t); // D5
-      osc1.frequency.setValueAtTime(880.0, t + 0.07); // A5
-      osc1.frequency.setValueAtTime(1174.66, t + 0.14); // D6
-      osc2.frequency.setValueAtTime(293.66, t);
+      // Gentle, velvety 3-note overlapping sine chime (G4 -> B4 -> D5)
+      playSoftTone(392.0, 392.0, 0.0, 0.24, 0.010);
+      playSoftTone(493.88, 493.88, 0.085, 0.26, 0.011);
+      playSoftTone(587.33, 587.33, 0.17, 0.32, 0.012);
     } else {
-      osc1.frequency.setValueAtTime(783.99, t); // G5
-      osc1.frequency.exponentialRampToValueAtTime(1174.66, t + 0.11); // D6
-      osc2.frequency.setValueAtTime(392.0, t);
+      // Smooth glassy water-drop fifth (G4 -> C5) with soft warm undertone
+      playSoftTone(392.0, 523.25, 0.0, 0.24, 0.011);
+      playSoftTone(261.63, 261.63, 0.015, 0.26, 0.0045);
     }
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.045, t + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + (type === 'quest' ? 0.28 : 0.18));
-    osc1.connect(g);
-    osc2.connect(g);
-    g.connect(ctx.destination);
-    osc1.start(t); osc2.start(t);
-    osc1.stop(t + 0.3); osc2.stop(t + 0.3);
   } catch (_) {}
 }
 
@@ -9180,7 +9233,7 @@ function openSettings() {
     btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
   });
   if ($('chkAutoMixLocalAudio')) {
-    $('chkAutoMixLocalAudio').checked = localStorage.getItem('tigerbeats_auto_mix_local') === '1';
+    $('chkAutoMixLocalAudio').checked = localStorage.getItem('tigerbeats_auto_mix_local') !== '0';
   }
   if (typeof window.__tbRefreshSettingsYouTubeShield === 'function') {
     window.__tbRefreshSettingsYouTubeShield();
@@ -10367,7 +10420,7 @@ window.__armacoOnLowMemoryPressure = function(level) {
   } catch (_) {}
 };
 
-// Lightweight AudioContext auto-recovery watchdog during active DAW/mix playback under harsh CPU/RAM spikes
+// Lightweight AudioContext auto-recovery watchdog during active DAW/mix playback under harsh CPU/RAM spikes or screen-off
 setInterval(() => {
   if (S.playing && !S.nativeDevicePlayback && S.ctx) {
     const st = S.ctx.state;
@@ -10375,7 +10428,7 @@ setInterval(() => {
       S.ctx.resume().catch(() => {});
     }
   }
-}, 2500);
+}, 1200);
 function loop(t) {
   _dawLoopScheduled = false;
   if (document.hidden) return;
@@ -10513,10 +10566,28 @@ window.onNativeDevicePlaybackUpdate = function(update, receivedAt) {
   if (typeof update.floatDspActive === 'boolean') S.floatDspActive = update.floatDspActive;
   if (typeof window.__refreshNoiseCancelBadges === 'function') window.__refreshNoiseCancelBadges();
 
+  // Interactive notification bar & MediaSession controls for active WebAudio Mix playback
+  if (typeof update.webAudioCommand === 'string' && update.webAudioCommand) {
+    const cmd = update.webAudioCommand;
+    if (!S.nativeDevicePlayback) {
+      if (cmd === 'toggle') {
+        if (S.playing) pause(); else if (S.playBuf) play();
+      } else if (cmd === 'pause') {
+        if (S.playing) pause();
+      } else if (cmd === 'stop') {
+        stopSource();
+        S.playPos = 0;
+        updateProgressUI();
+      }
+    }
+    return;
+  }
+
   // If Android OS revokes audio focus (incoming call / other media app) while WebAudio DAW is playing in background, pause cleanly
   if (update.audioFocusLost === true && !S.nativeDevicePlayback && S.playing) {
-    try { pausePlayback(); } catch (_) {}
+    try { pause(); } catch (_) {}
     toast('Audio paused — phone call or another app took audio focus');
+    return;
   }
 
   const { state, uri, requestId } = update;
@@ -10927,6 +10998,12 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
       activateSongPlayerVersion(nativeProfileForMix.id);
       setPlaybackRateSmooth(nativeProfileForMix.speed);
     } else setPresetButtonState(S.vibeMode);
+    // Automatically start playback right after library auto-mix finishes decoding so user never has to tap Play/Mix twice
+    setTimeout(() => {
+      if (request === crateLoadRequest && !S.nativeDevicePlayback && !S.playing && S.playBuf) {
+        play();
+      }
+    }, 35);
   };
   const stillCurrent = () => request === crateLoadRequest
     && (!S.nativeDevicePlayback || (S.nativeUri === previousNativeTrack && S.nativeRequest === previousNativeRequest));
@@ -10963,7 +11040,7 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
   const item = S.storageCrateSongs.get(val);
   if (!item) return;
 
-  if (localStorage.getItem('tigerbeats_auto_mix_local') === '1') {
+  if (localStorage.getItem('tigerbeats_auto_mix_local') !== '0') {
     forceStudioDecode = true;
   }
 
@@ -13142,15 +13219,17 @@ function v9SetMessage(message, isError = false) {
 function v9SyncModeFields() {
   const mode = $('v9Mode') ? $('v9Mode').value : 'yt-mp3';
   const isYt = mode.startsWith('yt-');
-  const usesBitrate = ['yt-mp3', 'yt-m4a', 'audio-mp3', 'audio-m4a'].includes(mode);
+  const usesBitrate = ['yt-mp3', 'yt-m4a', 'yt-opus', 'audio-mp3', 'audio-m4a', 'audio-opus'].includes(mode);
   const needsLocalFile = mode.startsWith('audio-') || mode === 'video-mp4';
+  const isVideoMode = ['yt-mp4', 'video-mp4'].includes(mode);
   if ($('v9UrlWrap')) $('v9UrlWrap').classList.toggle('hidden', !isYt);
   if ($('v9UploadWrap')) {
     $('v9UploadWrap').classList.toggle('hidden', !needsLocalFile);
     $('v9UploadWrap').classList.toggle('flex', needsLocalFile);
   }
   if ($('v9BitrateWrap')) $('v9BitrateWrap').classList.toggle('hidden', !usesBitrate);
-  if ($('v9QualityWrap')) $('v9QualityWrap').classList.toggle('hidden', !['yt-mp4', 'video-mp4'].includes(mode));
+  if ($('v9QualityWrap')) $('v9QualityWrap').classList.toggle('hidden', !isVideoMode);
+  if ($('v9SampleRateWrap')) $('v9SampleRateWrap').classList.toggle('hidden', isVideoMode || mode.endsWith('-opus'));
   if ($('btnV9PickMedia')) $('btnV9PickMedia').textContent = mode === 'video-mp4' ? '📂 CHOOSE LOCAL VIDEO' : '📂 CHOOSE LOCAL AUDIO OR VIDEO';
 }
 
@@ -13250,10 +13329,19 @@ function v9StartConversion() {
   v9SetProgress(4, 'STARTING', 'Starting on-device conversion…');
   const rawQ = $('v9Quality') ? $('v9Quality').value : '0';
   const parsedQ = rawQ === '' || Number.isNaN(Number(rawQ)) ? 0 : Number(rawQ);
-  const accepted = window.AndroidBridge.startNativeConversion(input, mode,
-    Number(($('v9Bitrate') && $('v9Bitrate').value) || 192),
-    parsedQ,
-    String(($('v9OutputName') && $('v9OutputName').value) || '').trim());
+  const bitrateVal = Number(($('v9Bitrate') && $('v9Bitrate').value) || 192);
+  const outNameVal = String(($('v9OutputName') && $('v9OutputName').value) || '').trim();
+  const normVal = Boolean($('v9Normalize') && $('v9Normalize').checked);
+  const srVal = Number(($('v9SampleRate') && $('v9SampleRate').value) || 0) || 0;
+  const artistVal = String(($('v9ArtistTag') && $('v9ArtistTag').value) || '').trim();
+  const trimStartVal = Number(($('v9TrimStart') && $('v9TrimStart').value) || 0) || 0;
+  const trimEndVal = Number(($('v9TrimEnd') && $('v9TrimEnd').value) || 0) || 0;
+  const accepted = typeof window.AndroidBridge.startNativeConversionAdvanced === 'function'
+    ? window.AndroidBridge.startNativeConversionAdvanced(
+        input, mode, bitrateVal, parsedQ, outNameVal, '',
+        normVal, srVal, artistVal, trimStartVal, trimEndVal
+      )
+    : window.AndroidBridge.startNativeConversion(input, mode, bitrateVal, parsedQ, outNameVal);
   if (!accepted) {
     v9NativeBusy = false; v9ActiveJobId = null; v9SetBusy(false);
     const nativeErr = (typeof window.AndroidBridge.getLastConversionStartError === 'function'
@@ -13521,7 +13609,37 @@ async function v9LoadNativeMp3IntoStudio(targetScreen, customUri, customName) {
 window.onNativeMediaPicked = function(uri, name, mime) {
   v9SelectedMediaUri = String(uri || '');
   if ($('v9SelectedMedia')) $('v9SelectedMedia').textContent = v9SelectedMediaUri ? ('Selected: ' + (name || 'local media') + ' · ' + (mime || 'media')) : 'No local media selected.';
-  if (v9SelectedMediaUri) v9SetMessage('Local media selected. Start conversion when ready.');
+  if ($('v9MediaProbeInfo')) {
+    $('v9MediaProbeInfo').textContent = '';
+    $('v9MediaProbeInfo').classList.add('hidden');
+  }
+  if (v9SelectedMediaUri) v9SetMessage('Local media selected. Probing codec metadata…');
+};
+
+window.onNativeMediaProbed = function(jsonStr) {
+  const el = $('v9MediaProbeInfo');
+  if (!el) return;
+  try {
+    const info = typeof jsonStr === 'string' ? JSON.parse(jsonStr || '{}') : (jsonStr || {});
+    const parts = [];
+    if (info.audioCodec) parts.push(info.audioCodec);
+    if (info.sampleRate) parts.push((info.sampleRate / 1000).toFixed(1).replace(/\.0$/, '') + ' kHz');
+    if (info.channels) parts.push(info.channels === 2 ? 'Stereo' : (info.channels === 1 ? 'Mono' : (info.channels + 'ch')));
+    if (info.bitrateKbps) parts.push(info.bitrateKbps + ' kbps');
+    if (info.width && info.height) parts.push(info.width + '×' + info.height);
+    if (info.durationSec) {
+      const m = Math.floor(info.durationSec / 60);
+      const s = Math.floor(info.durationSec % 60);
+      parts.push(m + ':' + String(s).padStart(2, '0'));
+    }
+    if (parts.length) {
+      el.textContent = '📊 Source Probe · ' + parts.join(' · ');
+      el.classList.remove('hidden');
+    }
+    if (info.artist && $('v9ArtistTag') && !$('v9ArtistTag').value) {
+      $('v9ArtistTag').placeholder = 'Source: ' + info.artist;
+    }
+  } catch (_) {}
 };
 
 window.onNativeConversionUpdate = function(message, state, progress, uri, name) {
@@ -13564,7 +13682,7 @@ window.openYouTubeHubWithUrl = function(url, mode) {
   if (typeof switchV7Screen === 'function') switchV7Screen('youtube');
   if ($('v7YtInput')) $('v7YtInput').value = value;
   if ($('v9YtUrl')) $('v9YtUrl').value = value;
-  if ($('v9Mode') && ['yt-mp3', 'yt-mp4', 'yt-m4a', 'yt-wav', 'yt-flac'].includes(String(mode || ''))) $('v9Mode').value = String(mode);
+  if ($('v9Mode') && ['yt-mp3', 'yt-mp4', 'yt-m4a', 'yt-opus', 'yt-wav', 'yt-flac'].includes(String(mode || ''))) $('v9Mode').value = String(mode);
   v9SyncModeFields();
   if ($('v9NativeConverter')) $('v9NativeConverter').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 };
@@ -15256,20 +15374,17 @@ else boot();
     min-height: 40px !important;
   }
 
-  /* 4. REQUIREMENT 10: CREAMY SILK & PINK ROSE-GOLD GLOW LIGHT MODE (Zero Washed-Out Gray/White!) */
+  /* 4. REQUIREMENT 10: CREAMY ROSE SAKURA × BLUE-SILVER SPACE SURFACES & RADIANT PINK UI GLOW */
   html.light-theme,
   html.light-theme body {
-    --bg-deep: #FFF6F4 !important;
-    --bg-panel: rgba(255, 244, 248, 0.92) !important;
-    --bg-card: rgba(255, 236, 243, 0.92) !important;
-    --text-main: #3B0A22 !important;
-    --text-muted: #701A40 !important;
-    background:
-      radial-gradient(950px circle at 14% 10%, rgba(251, 113, 133, 0.26), transparent 55%),
-      radial-gradient(850px circle at 88% 18%, rgba(244, 114, 182, 0.25), transparent 55%),
-      radial-gradient(900px circle at 50% 90%, rgba(253, 186, 116, 0.22), transparent 60%),
-      linear-gradient(155deg, #FFF9F5 0%, #FDE8EF 48%, #FCE7F3 100%) !important;
-    color: #3B0A22 !important;
+    --bg-deep: #0E1730 !important;
+    --bg-panel: rgba(16, 28, 58, 0.84) !important;
+    --bg-card: rgba(24, 40, 78, 0.88) !important;
+    --text-main: #EEF5FF !important;
+    --text-muted: #B9D0F0 !important;
+    background-color: #0E1730 !important;
+    background-image: none !important;
+    color: #EEF5FF !important;
   }
 
   html.light-theme .studio-panel,
@@ -15287,57 +15402,60 @@ else boot();
   html.light-theme .bg-slate-900\/95,
   html.light-theme .bg-slate-900\/90,
   html.light-theme .bg-slate-900\/80 {
-    background: linear-gradient(145deg, rgba(255, 250, 248, 0.95) 0%, rgba(255, 232, 241, 0.91) 100%) !important;
-    color: #3B0A22 !important;
-    border: 1.5px solid rgba(225, 29, 116, 0.28) !important;
+    background:
+      radial-gradient(circle at 16% 10%, rgba(196, 224, 255, 0.20), transparent 46%),
+      radial-gradient(circle at 86% 90%, rgba(255, 92, 154, 0.18), transparent 50%),
+      linear-gradient(150deg, rgba(16, 28, 58, 0.88) 0%, rgba(26, 42, 82, 0.86) 54%, rgba(12, 22, 46, 0.92) 100%) !important;
+    color: #EEF5FF !important;
+    border: 1.5px solid rgba(255, 114, 182, 0.54) !important;
     box-shadow:
-      0 16px 36px -8px rgba(225, 29, 116, 0.18),
-      0 0 24px rgba(251, 113, 133, 0.24),
-      inset 0 2px 2px rgba(255, 255, 255, 0.96),
-      inset 0 -1.5px 3px rgba(244, 114, 182, 0.26) !important;
+      0 16px 38px -8px rgba(6, 12, 30, 0.66),
+      0 0 34px rgba(244, 114, 182, 0.36),
+      inset 0 1.5px 2px rgba(214, 234, 255, 0.42),
+      inset 0 -1.5px 3px rgba(255, 92, 154, 0.34) !important;
   }
 
   html.light-theme .text-white,
   html.light-theme .text-slate-100,
   html.light-theme .text-slate-200,
   html.light-theme .text-slate-300 {
-    color: #3B0A22 !important;
+    color: #EEF5FF !important;
   }
   html.light-theme .text-slate-400,
   html.light-theme .text-slate-500 {
-    color: #831843 !important;
+    color: #B9D0F0 !important;
   }
   html.light-theme .text-cyan-300,
   html.light-theme .text-cyan-400,
   html.light-theme .text-sky-400 {
-    color: #BE185D !important;
+    color: #FF85C0 !important;
   }
   html.light-theme .text-emerald-300,
   html.light-theme .text-emerald-400 {
-    color: #9D174D !important;
+    color: #93C5FD !important;
   }
   html.light-theme .daw-btn,
   html.light-theme .vibe-version-btn {
-    background: linear-gradient(145deg, #FFF5F7, #FCE7F3) !important;
-    color: #4C0519 !important;
-    border: 1px solid rgba(225, 29, 116, 0.35) !important;
-    box-shadow: 0 6px 14px rgba(225, 29, 116, 0.14), inset 0 1.5px 1px #FFFFFF !important;
+    background: linear-gradient(145deg, rgba(30, 48, 92, 0.88), rgba(14, 24, 52, 0.92)) !important;
+    color: #EDF4FF !important;
+    border: 1px solid rgba(255, 114, 182, 0.50) !important;
+    box-shadow: 0 6px 18px rgba(6, 12, 30, 0.48), 0 0 16px rgba(244, 114, 182, 0.30), inset 0 1px 1px rgba(214, 234, 255, 0.36) !important;
   }
   html.light-theme .daw-btn-blue,
   html.light-theme .daw-btn-emerald,
   html.light-theme #btnV7YtSearch,
   html.light-theme .v7-nav-tab.active {
-    background: linear-gradient(135deg, #E11D74 0%, #FB7185 55%, #F472B6 100%) !important;
+    background: linear-gradient(135deg, #FF5C9A 0%, #E11D74 52%, #BE185D 100%) !important;
     color: #FFFFFF !important;
-    border-color: rgba(255, 255, 255, 0.7) !important;
-    box-shadow: 0 10px 24px rgba(225, 29, 116, 0.35), 0 0 18px rgba(251, 113, 133, 0.45) !important;
+    border-color: rgba(255, 198, 226, 0.88) !important;
+    box-shadow: 0 10px 26px rgba(225, 29, 116, 0.52), 0 0 28px rgba(255, 92, 154, 0.62) !important;
   }
   html.light-theme input,
   html.light-theme select,
   html.light-theme textarea {
-    background: rgba(255, 252, 250, 0.96) !important;
-    color: #3B0A22 !important;
-    border: 1px solid rgba(225, 29, 116, 0.36) !important;
+    background: rgba(14, 26, 54, 0.92) !important;
+    color: #EEF5FF !important;
+    border: 1px solid rgba(255, 114, 182, 0.50) !important;
   }
 
   /* 5. REDESIGNED BOTTOM NAVIGATION BAR & FLOATING MINI-PLAYER (Screenshot 4 Red Circles & Screenshot 32) */
@@ -15375,9 +15493,11 @@ else boot();
   }
   html.light-theme .v94-bottom-nav-dock,
   html.light-theme #v7MiniPlayer {
-    background: linear-gradient(145deg, rgba(255, 245, 248, 0.96), rgba(253, 226, 238, 0.94)) !important;
-    border-color: rgba(225, 29, 116, 0.38) !important;
-    box-shadow: 0 18px 42px rgba(157, 23, 77, 0.24), inset 0 2px 2px #FFFFFF !important;
+    background:
+      radial-gradient(circle at 18% 0%, rgba(196, 224, 255, 0.20), transparent 50%),
+      linear-gradient(145deg, rgba(14, 24, 52, 0.90), rgba(24, 40, 78, 0.88)) !important;
+    border-color: rgba(255, 114, 182, 0.54) !important;
+    box-shadow: 0 18px 42px rgba(6, 12, 30, 0.68), 0 0 30px rgba(244, 114, 182, 0.38), inset 0 1.5px 2px rgba(214, 234, 255, 0.38) !important;
   }
   .v7-nav-tab {
     padding: 8px 14px !important;
@@ -15428,8 +15548,9 @@ else boot();
     overflow-x: auto;
   }
   html.light-theme #v94DawStageBar {
-    background: linear-gradient(145deg, rgba(255, 245, 248, 0.95), rgba(253, 228, 239, 0.92)) !important;
-    border-color: rgba(225, 29, 116, 0.34) !important;
+    background: linear-gradient(145deg, rgba(16, 28, 58, 0.90), rgba(26, 42, 82, 0.88)) !important;
+    border-color: rgba(255, 114, 182, 0.52) !important;
+    box-shadow: 0 10px 26px rgba(6, 12, 30, 0.56), 0 0 22px rgba(244, 114, 182, 0.30) !important;
   }
   .v94-stage-btn {
     padding: 7px 14px;
@@ -15444,9 +15565,9 @@ else boot();
     transition: all 0.2s var(--v94-spring);
   }
   html.light-theme .v94-stage-btn {
-    background: #FFF5F8;
-    color: #701A40;
-    border-color: rgba(225, 29, 116, 0.28);
+    background: rgba(24, 40, 78, 0.84);
+    color: #E6F0FF;
+    border-color: rgba(186, 214, 255, 0.34);
   }
   .v94-stage-btn.active {
     background: linear-gradient(135deg, #00E5FF 0%, #10B981 55%, #F43F5E 100%) !important;
@@ -15455,8 +15576,10 @@ else boot();
     box-shadow: 0 6px 18px rgba(0, 229, 255, 0.42);
   }
   html.light-theme .v94-stage-btn.active {
-    background: linear-gradient(135deg, #E11D74 0%, #FB7185 100%) !important;
+    background: linear-gradient(135deg, #FF5C9A 0%, #E11D74 100%) !important;
     color: #FFFFFF !important;
+    border-color: rgba(255, 198, 226, 0.88) !important;
+    box-shadow: 0 6px 20px rgba(255, 92, 154, 0.52) !important;
   }
 
   /* 7. REQUIREMENT 2 & 10: MODERN LIQUID 3D HOME WIDGET DOCK & NOTIFICATION BAR PILL */
@@ -15496,9 +15619,10 @@ else boot();
     gap: 8px;
   }
   html.light-theme #v94MediaNotificationBanner {
-    background: linear-gradient(145deg, rgba(255, 242, 247, 0.96), rgba(252, 222, 236, 0.94)) !important;
-    border-color: rgba(225, 29, 116, 0.4) !important;
-    color: #3B0A22 !important;
+    background: linear-gradient(145deg, rgba(16, 28, 58, 0.92), rgba(28, 44, 84, 0.90)) !important;
+    border-color: rgba(255, 114, 182, 0.54) !important;
+    box-shadow: 0 14px 32px rgba(6, 12, 30, 0.62), 0 0 24px rgba(244, 114, 182, 0.34) !important;
+    color: #EEF5FF !important;
   }
 
   /* 8. REQUIREMENT 9: YOUTUBE MUSIC-STYLE INSTANT LOCAL AUDIO MINI-PLAYER SHEET */
@@ -15525,9 +15649,10 @@ else boot();
     pointer-events: auto;
   }
   html.light-theme #v94ExternalAudioSheet {
-    background: linear-gradient(145deg, rgba(255, 246, 249, 0.98), rgba(253, 224, 237, 0.96)) !important;
-    color: #3B0A22 !important;
-    border-color: rgba(225, 29, 116, 0.5) !important;
+    background: linear-gradient(145deg, rgba(14, 24, 52, 0.96), rgba(26, 42, 82, 0.94)) !important;
+    color: #EEF5FF !important;
+    border-color: rgba(255, 114, 182, 0.58) !important;
+    box-shadow: 0 28px 64px rgba(6, 12, 30, 0.85), 0 0 34px rgba(244, 114, 182, 0.42), inset 0 1.5px 1.5px rgba(214, 234, 255, 0.38) !important;
   }
 </style>
 
@@ -15749,25 +15874,27 @@ else boot();
     100% { transform: scaleY(1.16); }
   }
 
-  /* 3. Creamy Pink Glow (`html.light-theme`) — Warm Rose-Silk Anti-Glare Surfaces (Section 4.2) */
+  /* 3. Creamy Rose Sakura × Blue-Silver Space (`html.light-theme`) — Cosmic Blue-Silver Glass with Pink Glow */
   html.light-theme body {
-    background:
-      radial-gradient(950px circle at 18% 15%, rgba(244, 114, 182, 0.20), transparent 58%),
-      radial-gradient(850px circle at 82% 80%, rgba(251, 113, 133, 0.18), transparent 58%),
-      linear-gradient(160deg, #FAF0EE 0%, #F7E2E8 48%, #F4DCE4 100%) !important;
-    color: #3B0A22 !important;
+    background-color: #0E1730 !important;
+    background-image: none !important;
+    color: #EEF5FF !important;
   }
   html.light-theme .studio-panel,
   html.light-theme #v9NativeConverter,
   html.light-theme .v94-bottom-nav-dock {
-    background: linear-gradient(155deg, rgba(251, 236, 241, 0.48) 0%, rgba(246, 224, 233, 0.54) 100%) !important;
+    background:
+      radial-gradient(circle at 18% 8%, rgba(196, 224, 255, 0.20), transparent 46%),
+      radial-gradient(circle at 86% 90%, rgba(255, 92, 154, 0.16), transparent 50%),
+      linear-gradient(155deg, rgba(16, 28, 58, 0.84) 0%, rgba(24, 40, 78, 0.82) 52%, rgba(11, 20, 44, 0.90) 100%) !important;
     backdrop-filter: blur(2px) !important;
     -webkit-backdrop-filter: blur(2px) !important;
-    border-color: rgba(225, 29, 116, 0.35) !important;
+    border-color: rgba(255, 114, 182, 0.54) !important;
     box-shadow:
-      inset 0 1.5px 2px rgba(255, 255, 255, 0.85),
-      0 16px 36px -10px rgba(131, 24, 67, 0.14) !important;
-    color: #3B0A22 !important;
+      inset 0 1.5px 2px rgba(214, 234, 255, 0.40),
+      0 16px 38px -10px rgba(6, 12, 30, 0.64),
+      0 0 32px rgba(244, 114, 182, 0.36) !important;
+    color: #EEF5FF !important;
   }
 
   /* 4. Aurora Sakura (`html.armaco-violet-theme`) lives cleanly in obsidian-fury-theme.css */
@@ -15856,9 +15983,10 @@ else boot();
     box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.18) !important;
   }
   html.light-theme .v94-dev-signature-card {
-    background: linear-gradient(135deg, rgba(252, 238, 243, 0.95), rgba(246, 222, 232, 0.92)) !important;
-    border-color: rgba(225, 29, 116, 0.35) !important;
-    color: #3B0A22 !important;
+    background: linear-gradient(135deg, rgba(16, 28, 58, 0.90), rgba(26, 42, 82, 0.88)) !important;
+    border-color: rgba(255, 114, 182, 0.50) !important;
+    box-shadow: 0 14px 32px rgba(6, 12, 30, 0.60), 0 0 22px rgba(244, 114, 182, 0.28) !important;
+    color: #EEF5FF !important;
   }
   .v94-heart-tap-btn {
     display: inline-flex;
@@ -15893,8 +16021,9 @@ else boot();
     z-index: 30;
   }
   html.light-theme #v95ArmacoThemeRibbon {
-    background: linear-gradient(145deg, rgba(252, 238, 243, 0.96), rgba(246, 222, 232, 0.92)) !important;
-    border-color: rgba(225, 29, 116, 0.35) !important;
+    background: linear-gradient(145deg, rgba(16, 28, 58, 0.90), rgba(26, 42, 82, 0.88)) !important;
+    border-color: rgba(255, 114, 182, 0.50) !important;
+    box-shadow: 0 10px 26px rgba(6, 12, 30, 0.56), 0 0 22px rgba(244, 114, 182, 0.28) !important;
   }
   .v95-theme-pill {
     padding: 6px 12px;
@@ -15909,9 +16038,9 @@ else boot();
     transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   }
   html.light-theme .v95-theme-pill {
-    background: #FAF0EE;
-    color: #701A40;
-    border-color: rgba(225, 29, 116, 0.28);
+    background: rgba(26, 44, 84, 0.84);
+    color: #E6F0FF;
+    border-color: rgba(186, 214, 255, 0.34);
   }
   .v95-theme-pill.active {
     background: linear-gradient(135deg, #00F2FE 0%, #10B981 55%, #F43F5E 100%) !important;
@@ -15931,8 +16060,9 @@ else boot();
     gap: 10px;
   }
   html.light-theme #v95YtQuickBar {
-    background: linear-gradient(145deg, rgba(252, 238, 243, 0.96), rgba(246, 222, 232, 0.92)) !important;
-    border-color: rgba(225, 29, 116, 0.38) !important;
+    background: linear-gradient(145deg, rgba(16, 28, 58, 0.90), rgba(26, 42, 82, 0.88)) !important;
+    border-color: rgba(255, 114, 182, 0.50) !important;
+    box-shadow: 0 12px 28px rgba(6, 12, 30, 0.58), 0 0 22px rgba(244, 114, 182, 0.28) !important;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -16984,38 +17114,40 @@ else boot();
     const speedMult = 1.0 + audioEnergy * 1.85;
 
     if (isLightPink) {
-      // 1. Silky 3D Flowing Wave Folds (Continuous gentle drift when paused, bass-reactive when playing)
-      for (let layer = 0; layer < 3; layer++) {
-        const baseY = h * (0.28 + layer * 0.26);
-        const amp = (24 + layer * 12) * (1 + audioEnergy * 0.75);
-        const grad = ctx.createLinearGradient(0, baseY - amp, w, baseY + amp);
-        grad.addColorStop(0, 'rgba(244, 114, 182, 0.09)');
-        grad.addColorStop(0.5, 'rgba(251, 113, 133, 0.14)');
-        grad.addColorStop(1, 'rgba(253, 164, 175, 0.09)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.moveTo(0, h);
-        for (let x = 0; x <= w; x += 24) {
-          const nx = x / w;
-          const y = baseY +
-            Math.sin(nx * 5.2 + phase * (0.55 + layer * 0.18) * speedMult) * amp +
-            Math.cos(nx * 9.0 - phase * 0.4 * speedMult) * (amp * 0.36);
-          ctx.lineTo(x, y);
-        }
-        ctx.lineTo(w, h);
-        ctx.closePath();
-        ctx.fill();
-      }
+      // CREAMY ROSE SAKURA × BLUE-SILVER SPACE — Subtle Background Shimmer + Drifting Sakura Blossoms + Starlight Motes
+      // 1. Gentle reduced pink glow halo (keeps background crisp while harmonizing with blue-silver space UI)
+      const glowX = w * (0.42 + Math.sin(phase * 0.18) * 0.10);
+      const upperPinkGlow = ctx.createRadialGradient(glowX, h * 0.24, 6, glowX, h * 0.28, w * 0.68);
+      upperPinkGlow.addColorStop(0, `rgba(255, 114, 178, ${(0.09 + audioEnergy * 0.05).toFixed(3)})`);
+      upperPinkGlow.addColorStop(0.52, `rgba(186, 214, 255, ${(0.05 + audioEnergy * 0.03).toFixed(3)})`);
+      upperPinkGlow.addColorStop(1, 'rgba(14, 24, 52, 0)');
+      ctx.fillStyle = upperPinkGlow;
+      ctx.fillRect(0, 0, w, h * 0.62);
 
-      // 2. Delicate Petite Floating Sakura Blossoms (Sprite-cached for silky 60fps smoothness)
+      // 2. Delicate Petite Floating Sakura Blossoms (Zero-GC sprite-cached for silky 60fps breeze drift)
       for (let i = 0; i < CREAMY_FLOWERS.length; i++) {
         const fl = CREAMY_FLOWERS[i];
-        const sway = Math.sin(phase * 0.75 + fl.swayPhase) * 0.004;
+        const sway = Math.sin(phase * 0.68 + fl.swayPhase) * 0.0045;
         fl.x = (fl.x + (fl.driftX + sway) * dt * speedMult + 1.0) % 1.0;
-        fl.y = (fl.y + fl.driftY * dt * speedMult) % 1.0;
+        fl.y = (fl.y + fl.driftY * 0.85 * dt * speedMult) % 1.0;
         fl.rot += fl.rotSpeed * dt * speedMult;
-        const pulseSize = fl.size * (1.0 + audioEnergy * 0.18);
-        drawSakuraBlossom(ctx, fl.x * w, fl.y * h, pulseSize, fl.rot, fl.alpha + audioEnergy * 0.12);
+        const pulseSize = fl.size * (0.94 + audioEnergy * 0.16);
+        drawSakuraBlossom(ctx, fl.x * w, fl.y * h, pulseSize, fl.rot, Math.min(0.86, fl.alpha + audioEnergy * 0.10));
+      }
+
+      // 3. Blue-Silver Space Starlight & Soft Sakura-Pink Dust Motes
+      for (let s = 0; s < 12; s++) {
+        const isSpaceStar = s % 2 === 0;
+        const sx = ((s * 0.16 + 0.07 + Math.sin(phase * 0.24 + s * 1.4) * 0.024 + 1) % 1) * w;
+        const sy = ((s * 0.14 + 0.10 + Math.cos(phase * 0.22 + s * 1.1) * 0.022 + 1) % 1) * h;
+        const twinkle = 0.26 + 0.74 * Math.abs(Math.sin(phase * (0.95 + (s % 3) * 0.32) + s * 1.7));
+        const r = (isSpaceStar ? 1.6 : 1.9) * (0.92 + audioEnergy * 0.34);
+        ctx.fillStyle = isSpaceStar
+          ? `rgba(196, 224, 255, ${(0.76 * twinkle).toFixed(3)})`
+          : `rgba(255, 134, 192, ${(0.68 * twinkle).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fill();
       }
     } else if (isViolet) {
       // CYBER AURORA SAKURA — Luminous Northern Lights Curtains + Floating Glowing Sakura Flowers

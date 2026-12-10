@@ -25,6 +25,9 @@ object UBlockLiteEngine {
     private const val KEY_LIST_ANNOYANCES = "ubol_list_annoyances"
     private const val KEY_PAUSED_HOSTS = "ubol_paused_hosts"
     private const val KEY_LIFETIME_BLOCKED = "ubol_lifetime_blocked"
+    private const val KEY_BLOCK_3P_COOKIES = "privacy_block_3p_cookies"
+    private const val KEY_STRIP_TRACKERS = "privacy_strip_url_trackers"
+    private const val KEY_ANTI_FINGERPRINT = "privacy_anti_fingerprint"
 
     enum class FilterMode(val id: String, val label: String, val summary: String) {
         BASIC("basic", "Basic", "Fast network ad & tracker blocking only"),
@@ -44,15 +47,19 @@ object UBlockLiteEngine {
         val easyList: Boolean = true,
         val easyPrivacy: Boolean = true,
         val annoyances: Boolean = true,
+        val blockThirdPartyCookies: Boolean = true,
+        val stripTrackingParams: Boolean = true,
+        val fingerprintHardening: Boolean = true,
         val pausedHosts: Set<String> = emptySet()
     ) {
         fun activeRuleCount(): Int {
             if (!enabled) return 0
             var total = 0
-            if (ublockYouTube) total += YOUTUBE_AD_HOSTS.size + YOUTUBE_AD_PATHS.size + 24
+            if (ublockYouTube) total += YOUTUBE_AD_HOSTS.size + YOUTUBE_AD_PATHS.size + 32
             if (easyList) total += EASYLIST_HOSTS.size
             if (easyPrivacy) total += EASYPRIVACY_HOSTS.size + PRIVACY_PATHS.size
-            if (annoyances || mode == FilterMode.COMPLETE) total += ANNOYANCE_HOSTS.size + 18
+            if (annoyances || mode == FilterMode.COMPLETE) total += ANNOYANCE_HOSTS.size + 22
+            if (stripTrackingParams) total += TRACKING_QUERY_PARAMS.size
             return total
         }
     }
@@ -70,15 +77,25 @@ object UBlockLiteEngine {
     private val sessionBlocked = AtomicInteger(0)
     private val lifetimeBlocked = AtomicLong(0L)
 
-    // 1) uBlock Filters — YouTube & Google Video Ads
+    // URL Tracking Parameters stripped automatically before navigation (excluding OAuth/auth URLs)
+    private val TRACKING_QUERY_PARAMS = setOf(
+        "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id", "utm_name",
+        "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "yclid", "twclid", "ttclid",
+        "igshid", "igsh", "mc_cid", "mc_eid", "_hsenc", "_hsmi", "hsctatracking", "vero_id",
+        "mkt_tok", "oly_enc_id", "oly_anon_id", "ref_src", "ref_url", "spm", "si", "pp"
+    )
+
+    // 1) uBlock Filters — YouTube & Google Video Ads (2025–2026)
     private val YOUTUBE_AD_HOSTS = setOf(
         "doubleclick.net",
         "googleads.g.doubleclick.net",
+        "googleads4.g.doubleclick.net",
         "pubads.g.doubleclick.net",
         "securepubads.g.doubleclick.net",
         "ad.doubleclick.net",
         "m.doubleclick.net",
         "static.doubleclick.net",
+        "stats.g.doubleclick.net",
         "googlesyndication.com",
         "pagead2.googlesyndication.com",
         "tpc.googlesyndication.com",
@@ -87,20 +104,26 @@ object UBlockLiteEngine {
         "adservice.google.com",
         "imasdk.googleapis.com",
         "s0.2mdn.net",
-        "ads.youtube.com"
+        "ads.youtube.com",
+        "ads.tiktok.com",
+        "static.ads-twitter.com",
+        "ads-api.twitter.com"
     )
 
     private val YOUTUBE_AD_PATHS = listOf(
         "youtube.com/pagead/",
+        "m.youtube.com/pagead/",
         "google.com/pagead/",
         "youtube.com/pcs/activeview",
         "youtube.com/api/stats/ads",
+        "s.youtube.com/api/stats/ads",
         "youtube.com/api/stats/atr",
         "youtube.com/api/stats/delayplay",
         "youtube.com/ad_data_204",
         "youtube.com/ptracking",
         "youtube.com/get_midroll_info",
         "youtube.com/youtubei/v1/player/ad_break",
+        "youtube.com/youtubei/v1/ad_break",
         "googlevideo.com/ptracking"
     )
 
@@ -188,14 +211,31 @@ object UBlockLiteEngine {
         "agkn.com",
         "narrative.io",
         "crwdcntrl.net",
-        "connect.facebook.net"
+        "connect.facebook.net",
+        "pixel.facebook.com",
+        "analytics.twitter.com",
+        "snap.licdn.com",
+        "px.ads.linkedin.com",
+        "ct.pinterest.com",
+        "sc-static.net",
+        "tr.snapchat.com",
+        "browser-intake-datadoghq.com",
+        "sentry.io",
+        "ingest.sentry.io",
+        "sdk.iad-01.braze.com",
+        "wzrkt.com",
+        "clevertap-prod.com",
+        "c.bing.com",
+        "sb.scorecardresearch.com"
     )
 
     private val PRIVACY_PATHS = listOf(
         "youtube.com/youtubei/v1/log_event",
         "youtube.com/api/stats/qoe",
         "play.google.com/log",
-        "facebook.com/tr"
+        "facebook.com/tr",
+        "/collect?v=2&tid=",
+        "/g/collect?"
     )
 
     // 4) uBlock Annoyances — Cookie Banners, Push Nags, Funding Choices
@@ -225,6 +265,9 @@ object UBlockLiteEngine {
                         easyList = p.getBoolean(KEY_LIST_EASYLIST, true),
                         easyPrivacy = p.getBoolean(KEY_LIST_PRIVACY, true),
                         annoyances = p.getBoolean(KEY_LIST_ANNOYANCES, true),
+                        blockThirdPartyCookies = p.getBoolean(KEY_BLOCK_3P_COOKIES, true),
+                        stripTrackingParams = p.getBoolean(KEY_STRIP_TRACKERS, true),
+                        fingerprintHardening = p.getBoolean(KEY_ANTI_FINGERPRINT, true),
                         pausedHosts = p.getStringSet(KEY_PAUSED_HOSTS, emptySet())?.toSet() ?: emptySet()
                     )
                     lifetimeBlocked.set(p.getLong(KEY_LIFETIME_BLOCKED, 0L))
@@ -249,9 +292,65 @@ object UBlockLiteEngine {
             .putBoolean(KEY_LIST_EASYLIST, updated.easyList)
             .putBoolean(KEY_LIST_PRIVACY, updated.easyPrivacy)
             .putBoolean(KEY_LIST_ANNOYANCES, updated.annoyances)
+            .putBoolean(KEY_BLOCK_3P_COOKIES, updated.blockThirdPartyCookies)
+            .putBoolean(KEY_STRIP_TRACKERS, updated.stripTrackingParams)
+            .putBoolean(KEY_ANTI_FINGERPRINT, updated.fingerprintHardening)
             .putStringSet(KEY_PAUSED_HOSTS, updated.pausedHosts)
             .apply()
         return updated
+    }
+
+    /**
+     * Strips cross-site tracking parameters (utm_*, fbclid, gclid, si, pp, igshid, etc.)
+     * while preserving functional params (v, list, t, search_query, OAuth state/nonce).
+     */
+    fun stripTrackingParams(rawUrl: String, config: Config = cachedConfig): String {
+        if (!config.enabled || !config.stripTrackingParams) return rawUrl
+        val qIdx = rawUrl.indexOf('?')
+        if (qIdx < 0) return rawUrl
+        val hashIdx = rawUrl.indexOf('#', qIdx)
+        val base = rawUrl.substring(0, qIdx)
+        val query = if (hashIdx >= 0) rawUrl.substring(qIdx + 1, hashIdx) else rawUrl.substring(qIdx + 1)
+        val fragment = if (hashIdx >= 0) rawUrl.substring(hashIdx) else ""
+        if (query.isBlank()) return rawUrl
+        var stripped = false
+        val kept = ArrayList<String>()
+        for (part in query.split('&')) {
+            if (part.isEmpty()) continue
+            val key = part.substringBefore('=').lowercase(Locale.ROOT)
+            if (TRACKING_QUERY_PARAMS.contains(key) || key.startsWith("utm_")) {
+                stripped = true
+            } else {
+                kept.add(part)
+            }
+        }
+        if (!stripped) return rawUrl
+        return if (kept.isEmpty()) base + fragment else "$base?${kept.joinToString("&")}$fragment"
+    }
+
+    /**
+     * Privacy hardening JS injected before page scripts:
+     * - Exposes DNT & Global Privacy Control (GPC) signals
+     * - Drops navigator.sendBeacon calls targeting ad/telemetry endpoints
+     * - Neutralizes battery/hardware fingerprinting APIs
+     */
+    fun buildPrivacyHardeningJs(context: Context, pageUrl: String?): String {
+        val cfg = ensureLoaded(context)
+        if (!cfg.enabled || !cfg.fingerprintHardening) return ""
+        if (isSitePaused(context, pageUrl)) return ""
+        return "(function(){try{" +
+            "if(window.__tbPrivacyShieldInstalled)return;window.__tbPrivacyShieldInstalled=true;" +
+            "try{Object.defineProperty(navigator,'doNotTrack',{get:function(){return '1';},configurable:true});}catch(e){}" +
+            "try{Object.defineProperty(navigator,'globalPrivacyControl',{get:function(){return true;},configurable:true});}catch(e){}" +
+            "try{if(navigator.getBattery){navigator.getBattery=function(){return Promise.resolve({charging:true,chargingTime:0,dischargingTime:Infinity,level:1,addEventListener:function(){},removeEventListener:function(){}});};}}catch(e){}" +
+            "try{Object.defineProperty(navigator,'hardwareConcurrency',{get:function(){return 4;},configurable:true});}catch(e){}" +
+            "try{Object.defineProperty(navigator,'deviceMemory',{get:function(){return 4;},configurable:true});}catch(e){}" +
+            "try{if(navigator.sendBeacon){var ob=navigator.sendBeacon.bind(navigator);" +
+            "navigator.sendBeacon=function(u,d){try{var s=String(u||'').toLowerCase();" +
+            "if(s.indexOf('log_event')!==-1||s.indexOf('stats/ads')!==-1||s.indexOf('stats/qoe')!==-1||s.indexOf('doubleclick')!==-1||s.indexOf('google-analytics')!==-1||s.indexOf('facebook.com/tr')!==-1||s.indexOf('clarity.ms')!==-1||s.indexOf('hotjar')!==-1||s.indexOf('pagead')!==-1){" +
+            "if(window.TbStreamSniffer&&window.TbStreamSniffer.onAdBlocked){window.TbStreamSniffer.onAdBlocked(1);}" +
+            "return true;}}catch(e){}return ob(u,d);};}}catch(e){}" +
+            "}catch(e){}})();"
     }
 
     fun normalizeHost(urlOrHost: String?): String {
@@ -334,7 +433,8 @@ object UBlockLiteEngine {
                 }
             }
             if (lower.contains("googlevideo.com/videoplayback") &&
-                (lower.contains("&oad=") || lower.contains("?oad=") || lower.contains("adformat=") || lower.contains("&ad_type=") || lower.contains("is_ad=1"))
+                (lower.contains("&oad=") || lower.contains("?oad=") || lower.contains("adformat=") ||
+                    lower.contains("&ad_type=") || lower.contains("is_ad=1") || lower.contains("&adurl="))
             ) {
                 return BlockDecision(true, "uBlock YouTube", "googlevideo:adformat")
             }
@@ -416,6 +516,8 @@ object UBlockLiteEngine {
             ".adsbygoogle,.ad-container,.ad-banner,.sponsored-content,.taboola-widget,.outbrain-widget," +
             "iframe[src*=\"doubleclick.net\"],iframe[src*=\"googlesyndication.com\"]," +
             "ytd-enforcement-message-view-model,ytm-promoted-sparkles-web-renderer,ytm-ad-slot-renderer,ad-slot-renderer," +
+            "ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-promoted-sparkles-web-renderer,ytd-banner-promo-renderer," +
+            "ytm-reel-ad-renderer,ad-avatar-lockup-view-model,ad-badge-view-model,ytm-brand-video-shelf-renderer," +
             ".ytp-ad-module,.ytp-ad-overlay-slot,.ytp-ad-player-overlay-layout,.ytp-ad-action-interstitial" +
             "{display:none!important;visibility:hidden!important;opacity:0!important;background:transparent!important;height:0!important;max-height:0!important;pointer-events:none!important;}" +
             annoyanceCss + "';" +
@@ -440,6 +542,9 @@ object UBlockLiteEngine {
             .put("easyList", cfg.easyList)
             .put("easyPrivacy", cfg.easyPrivacy)
             .put("annoyances", cfg.annoyances)
+            .put("blockThirdPartyCookies", cfg.blockThirdPartyCookies)
+            .put("stripTrackingParams", cfg.stripTrackingParams)
+            .put("fingerprintHardening", cfg.fingerprintHardening)
             .put("activeRuleCount", cfg.activeRuleCount())
             .put("sessionBlocked", sessionBlocked.get())
             .put("lifetimeBlocked", lifetimeBlocked.get())

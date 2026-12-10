@@ -13,30 +13,30 @@
         </shape>
     </item>
     <!-- Brushed metallic silver chrome bezel -->
-    <item android:top="1.5dp" android:bottom="1.5dp" android:left="1.5dp" android:right="1.5dp">
+    <item android:top="2dp" android:bottom="2dp" android:left="2dp" android:right="2dp">
         <shape android:shape="rectangle">
             <gradient
                 android:angle="135"
                 android:startColor="#FFFFFFFF"
                 android:centerColor="#FF94A3B8"
                 android:endColor="#FFF1F5F9" />
-            <corners android:radius="26.5dp" />
+            <corners android:radius="26dp" />
         </shape>
     </item>
     <!-- Inner Obsidian Liquid 3D glass body -->
-    <item android:top="3.5dp" android:bottom="3.5dp" android:left="3.5dp" android:right="3.5dp">
+    <item android:top="3dp" android:bottom="3dp" android:left="3dp" android:right="3dp">
         <shape android:shape="rectangle">
             <gradient
                 android:angle="135"
                 android:startColor="#F217253B"
                 android:centerColor="#F50B1322"
                 android:endColor="#FA050A14" />
-            <corners android:radius="24.5dp" />
-            <stroke android:width="0.8dp" android:color="#55CBD5E1" />
+            <corners android:radius="24dp" />
+            <stroke android:width="1dp" android:color="#55CBD5E1" />
         </shape>
     </item>
     <!-- Liquid glass top specular highlight -->
-    <item android:top="4dp" android:left="4dp" android:right="4dp" android:bottom="66dp">
+    <item android:top="4dp" android:left="4dp" android:right="4dp" android:bottom="60dp">
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"

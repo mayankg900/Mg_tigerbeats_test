@@ -49,24 +49,24 @@
   box-shadow: 0 0 6px rgba(255, 255, 255, 0.45);
 }
 
-/* Creamy Pink Light Theme Dock */
+/* Creamy Rose × Blue-Silver Space Theme Dock */
 html.light-theme #v10ThemeDock {
-  background: linear-gradient(145deg, rgba(255, 245, 248, 0.84), rgba(253, 226, 238, 0.78));
-  border-color: rgba(225, 29, 116, 0.34);
-  box-shadow: 0 8px 22px rgba(157, 23, 77, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  background: linear-gradient(145deg, rgba(16, 28, 58, 0.86), rgba(26, 42, 82, 0.84));
+  border-color: rgba(255, 114, 182, 0.54);
+  box-shadow: 0 10px 26px rgba(6, 12, 30, 0.56), 0 0 24px rgba(244, 114, 182, 0.36), inset 0 1px 0 rgba(214, 234, 255, 0.42);
 }
 
 html.light-theme .v10-theme-chip {
-  color: #500724;
-  background: rgba(255, 255, 255, 0.56);
-  border-color: rgba(225, 29, 116, 0.20);
+  color: #E6F0FF;
+  background: linear-gradient(145deg, rgba(28, 46, 88, 0.84), rgba(16, 28, 58, 0.90));
+  border-color: rgba(186, 214, 255, 0.34);
 }
 
 html.light-theme .v10-theme-chip.active {
-  background: linear-gradient(135deg, rgba(225, 29, 116, 0.22), rgba(251, 113, 133, 0.24));
-  border-color: rgba(225, 29, 116, 0.75);
-  color: #831843;
-  box-shadow: 0 4px 14px rgba(225, 29, 116, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  background: linear-gradient(135deg, #FF5C9A, #E11D74);
+  border-color: rgba(255, 196, 226, 0.88);
+  color: #FFFFFF;
+  box-shadow: 0 4px 18px rgba(255, 92, 154, 0.52), inset 0 1px 0 rgba(236, 246, 255, 0.48);
 }
 
 /* ============================================================================
@@ -192,49 +192,52 @@ html.light-theme .v10-theme-chip.active {
 }
 
 /* ============================================================================
-   3. CREAMY PINK LIGHT THEME (Authentic Warm Rose-Silk + Floating Flowers)
+   3. CREAMY ROSE × BLUE-SILVER SPACE THEME (Sakura Pink Glow on Space Surfaces)
    ============================================================================ */
 html.light-theme #v7Deck {
   background:
-    radial-gradient(circle at 28% 18%, rgba(255, 250, 248, 0.84), rgba(253, 224, 237, 0.78) 72%) !important;
-  border-color: rgba(225, 29, 116, 0.40) !important;
+    radial-gradient(circle at 26% 18%, rgba(196, 224, 255, 0.24), transparent 50%),
+    radial-gradient(circle at 78% 82%, rgba(255, 92, 154, 0.22), transparent 52%),
+    radial-gradient(circle at 50% 50%, rgba(16, 28, 58, 0.80), rgba(9, 16, 36, 0.92) 74%) !important;
+  border-color: rgba(255, 114, 182, 0.66) !important;
   box-shadow:
-    0 18px 42px rgba(157, 23, 77, 0.16),
-    0 0 26px rgba(251, 113, 133, 0.22),
-    inset 0 2px 2px rgba(255, 255, 255, 0.96) !important;
+    0 20px 46px rgba(6, 12, 30, 0.68),
+    0 0 38px rgba(244, 114, 182, 0.46),
+    inset 0 2px 2px rgba(214, 234, 255, 0.40) !important;
 }
 
 html.light-theme #v7Deck.is-playing-deck {
-  border-color: rgba(225, 29, 116, 0.72) !important;
+  border-color: rgba(255, 134, 194, 0.86) !important;
   box-shadow:
-    0 20px 46px rgba(157, 23, 77, 0.22),
-    0 0 34px rgba(244, 114, 182, 0.32),
-    inset 0 2px 2px rgba(255, 255, 255, 0.98) !important;
+    0 22px 52px rgba(6, 12, 30, 0.76),
+    0 0 48px rgba(255, 92, 154, 0.60),
+    inset 0 2px 2px rgba(226, 240, 255, 0.50) !important;
 }
 
 html.light-theme .v10-deck-live-pill {
-  background: rgba(255, 244, 248, 0.88);
-  border-color: rgba(225, 29, 116, 0.38);
-  color: #701a40;
-  box-shadow: 0 4px 12px rgba(157, 23, 77, 0.12);
+  background: linear-gradient(145deg, rgba(16, 28, 58, 0.88), rgba(26, 42, 82, 0.86));
+  border-color: rgba(255, 114, 182, 0.54);
+  color: #E6F0FF;
+  box-shadow: 0 6px 16px rgba(6, 12, 30, 0.48), 0 0 16px rgba(244, 114, 182, 0.34);
 }
 
 html.light-theme .v10-deck-live-pill.is-live {
-  color: #9d174d;
-  border-color: rgba(225, 29, 116, 0.72);
+  color: #FFE0F0;
+  border-color: rgba(255, 114, 182, 0.82);
+  box-shadow: 0 6px 18px rgba(6, 12, 30, 0.52), 0 0 22px rgba(255, 92, 154, 0.52);
 }
 
 html.light-theme #v7PlayerTitle {
-  color: #3b0a22 !important;
+  color: #F4F8FF !important;
 }
 
 html.light-theme #v7PlayerSub,
 html.light-theme #v7TimeCur {
-  color: #be185d !important;
+  color: #FF85C0 !important;
 }
 
 html.light-theme #v7TimeDur {
-  color: #831843 !important;
+  color: #C7DBF8 !important;
 }
 
 html.light-theme #v95PlayerWaveformWrap.v11-frameless-wave {
@@ -244,30 +247,34 @@ html.light-theme #v95PlayerWaveformWrap.v11-frameless-wave {
 }
 
 html.light-theme #v7Profiles {
-  background: linear-gradient(155deg, rgba(255, 245, 249, 0.78), rgba(252, 224, 237, 0.72)) !important;
-  border-color: rgba(225, 29, 116, 0.30) !important;
-  box-shadow: 0 10px 24px rgba(157, 23, 77, 0.10), inset 0 1.5px 0 rgba(255, 255, 255, 0.95) !important;
+  background:
+    radial-gradient(circle at 18% 8%, rgba(196, 224, 255, 0.18), transparent 46%),
+    linear-gradient(155deg, rgba(16, 28, 58, 0.84), rgba(26, 42, 82, 0.82)) !important;
+  border-color: rgba(255, 114, 182, 0.50) !important;
+  box-shadow: 0 12px 28px rgba(6, 12, 30, 0.56), 0 0 26px rgba(244, 114, 182, 0.32), inset 0 1.5px 0 rgba(214, 234, 255, 0.38) !important;
 }
 
 html.light-theme #btnV7PlayPause,
 html.light-theme #btnV7PlayPause.v11-play-orb-modern {
   background:
-    radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.42), transparent 52%),
-    linear-gradient(145deg, #e11d74, #fb7185) !important;
-  border-color: rgba(255, 255, 255, 0.85) !important;
+    radial-gradient(circle at 30% 22%, rgba(236, 246, 255, 0.42), transparent 52%),
+    linear-gradient(145deg, #FF5C9A, #E11D74) !important;
+  border-color: rgba(255, 198, 226, 0.88) !important;
   color: #ffffff !important;
   box-shadow:
-    0 12px 28px rgba(225, 29, 116, 0.38),
-    0 0 22px rgba(251, 113, 133, 0.34),
-    inset 0 2px 3px rgba(255, 255, 255, 0.55) !important;
+    0 12px 28px rgba(225, 29, 116, 0.52),
+    0 0 32px rgba(255, 92, 154, 0.62),
+    inset 0 2px 3px rgba(236, 246, 255, 0.55) !important;
 }
 
 html.light-theme #v10SealProCard,
 html.light-theme #v10GeminiDawCard {
-  background: linear-gradient(145deg, rgba(255, 246, 249, 0.86), rgba(252, 226, 238, 0.82)) !important;
-  border-color: rgba(225, 29, 116, 0.36) !important;
-  color: #3b0a22 !important;
-  box-shadow: 0 12px 28px rgba(157, 23, 77, 0.14), inset 0 1.5px 0 rgba(255, 255, 255, 0.96) !important;
+  background:
+    radial-gradient(circle at 16% 10%, rgba(196, 224, 255, 0.20), transparent 48%),
+    linear-gradient(145deg, rgba(16, 28, 58, 0.88), rgba(26, 42, 82, 0.86)) !important;
+  border-color: rgba(255, 114, 182, 0.52) !important;
+  color: #EEF5FF !important;
+  box-shadow: 0 14px 32px rgba(6, 12, 30, 0.60), 0 0 28px rgba(244, 114, 182, 0.34), inset 0 1.5px 0 rgba(214, 234, 255, 0.38) !important;
 }
 
 /* ============================================================================
@@ -296,13 +303,13 @@ html.light-theme #v10GeminiDawCard {
 }
 
 html.light-theme #v7MiniPlayer {
-  border-top-color: rgba(225, 29, 116, 0.60) !important;
-  box-shadow: 0 -4px 18px rgba(157, 23, 77, 0.14);
+  border-top-color: rgba(255, 114, 182, 0.78) !important;
+  box-shadow: 0 -6px 24px rgba(6, 12, 30, 0.62), 0 0 26px rgba(244, 114, 182, 0.36);
 }
 
 html.light-theme #v7MiniPlayer::before {
-  background: linear-gradient(90deg, #e11d74, #fb7185);
-  box-shadow: 0 0 6px rgba(225, 29, 116, 0.50);
+  background: linear-gradient(90deg, #93C5FD, #FF5C9A, #E11D74);
+  box-shadow: 0 0 10px rgba(255, 92, 154, 0.72);
 }
 
 #v7SeekSlider {
@@ -312,7 +319,7 @@ html.light-theme #v7MiniPlayer::before {
 }
 
 html.light-theme #v7SeekSlider {
-  accent-color: #e11d74;
+  accent-color: #FF5C9A;
 }
 
 #v94MainBottomNav .v7-nav-tab[aria-selected="true"],
@@ -326,10 +333,10 @@ html.light-theme #v7SeekSlider {
 
 html.light-theme #v94MainBottomNav .v7-nav-tab[aria-selected="true"],
 html.light-theme #v94MainBottomNav .v7-nav-tab.active {
-  background: linear-gradient(135deg, rgba(225, 29, 116, 0.20), rgba(251, 113, 133, 0.22)) !important;
-  border: 1px solid rgba(225, 29, 116, 0.58) !important;
-  color: #831843 !important;
-  box-shadow: 0 4px 12px rgba(225, 29, 116, 0.16) !important;
+  background: linear-gradient(135deg, #FF5C9A, #E11D74) !important;
+  border: 1px solid rgba(255, 198, 226, 0.88) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 4px 18px rgba(255, 92, 154, 0.56) !important;
 }
 
 #v7ScreenPlayer .studio-panel,
@@ -689,59 +696,64 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
   box-shadow: 0 0 10px rgba(var(--liquid-rim), 0.24);
 }
 
-/* Creamy Pink Light Theme Cohesion for All V11 Surfaces (Preserving Soft Rose-Silk Glow!) */
+/* Creamy Rose × Blue-Silver Space Cohesion for All V11 Surfaces (Main Pink Glow on Space Cards!) */
 html.light-theme #v11ModernGlassCard {
   background:
-    radial-gradient(ellipse at 50% 35%, rgba(244, 114, 182, 0.16), transparent 65%),
-    linear-gradient(155deg, rgba(255, 248, 250, 0.78), rgba(253, 230, 240, 0.76));
-  border: 1.5px solid rgba(225, 29, 116, 0.34);
+    radial-gradient(ellipse at 20% 10%, rgba(196, 224, 255, 0.22), transparent 52%),
+    radial-gradient(ellipse at 82% 88%, rgba(255, 92, 154, 0.20), transparent 56%),
+    linear-gradient(155deg, rgba(16, 28, 58, 0.84), rgba(24, 40, 78, 0.82));
+  border: 1.5px solid rgba(255, 114, 182, 0.56);
   box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
-    0 18px 38px -14px rgba(157, 23, 77, 0.20),
-    0 0 24px rgba(251, 113, 133, 0.16);
+    inset 0 1.5px 1px rgba(214, 234, 255, 0.42),
+    0 18px 38px -12px rgba(6, 12, 30, 0.64),
+    0 0 32px rgba(244, 114, 182, 0.38);
 }
 
 html.light-theme #v11ModernGlassCard.is-live {
-  border-color: rgba(225, 29, 116, 0.62);
+  border-color: rgba(255, 134, 194, 0.84);
   box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
-    0 20px 42px -14px rgba(157, 23, 77, 0.26),
-    0 0 28px rgba(244, 114, 182, 0.28);
+    inset 0 1.5px 1px rgba(226, 240, 255, 0.48),
+    0 20px 42px -12px rgba(6, 12, 30, 0.72),
+    0 0 40px rgba(255, 92, 154, 0.52);
 }
 
 html.light-theme .v11-card-eq-badge {
-  background: rgba(255, 244, 248, 0.88);
-  border-color: rgba(225, 29, 116, 0.36);
+  background: rgba(18, 32, 64, 0.88);
+  border-color: rgba(255, 114, 182, 0.54);
+  color: #FF85C0;
+  box-shadow: 0 0 14px rgba(244, 114, 182, 0.30);
 }
 
 html.light-theme .v11-transport-ghost {
-  background: rgba(255, 240, 246, 0.70) !important;
-  border-color: rgba(225, 29, 116, 0.26) !important;
-  color: #500724 !important;
+  background: linear-gradient(145deg, rgba(28, 46, 88, 0.82), rgba(14, 24, 52, 0.88)) !important;
+  border-color: rgba(255, 114, 182, 0.46) !important;
+  color: #EEF5FF !important;
+  box-shadow: 0 0 14px rgba(244, 114, 182, 0.24) !important;
 }
 
 html.light-theme .v11-util-pill {
-  background: rgba(255, 245, 249, 0.84) !important;
-  border-color: rgba(225, 29, 116, 0.28) !important;
-  color: #500724 !important;
+  background: linear-gradient(145deg, rgba(26, 44, 84, 0.86), rgba(14, 24, 52, 0.90)) !important;
+  border-color: rgba(255, 114, 182, 0.48) !important;
+  color: #E6F0FF !important;
+  box-shadow: 0 0 14px rgba(244, 114, 182, 0.24) !important;
 }
 
 html.light-theme .v11-yt-autodetect-capsule {
-  background: linear-gradient(135deg, rgba(255, 250, 251, 0.92), rgba(253, 230, 240, 0.86));
-  border-color: rgba(225, 29, 116, 0.36);
-  box-shadow: 0 8px 18px rgba(157, 23, 77, 0.14);
+  background: linear-gradient(135deg, rgba(16, 28, 58, 0.92), rgba(28, 44, 84, 0.88));
+  border-color: rgba(255, 114, 182, 0.54);
+  box-shadow: 0 10px 22px rgba(6, 12, 30, 0.52), 0 0 22px rgba(244, 114, 182, 0.34);
 }
 
 html.light-theme .v11-yt-dl-glyph {
-  color: #be185d;
-  filter: none;
+  color: #FF75B5;
+  filter: drop-shadow(0 0 8px rgba(255, 92, 154, 0.55));
 }
 
 html.light-theme .v11-yt-detect-pill {
-  background: rgba(225, 29, 116, 0.12);
-  border-color: rgba(225, 29, 116, 0.42);
-  color: #9d174d;
-  box-shadow: none;
+  background: rgba(255, 92, 154, 0.22);
+  border-color: rgba(255, 114, 182, 0.56);
+  color: #FFE0F0;
+  box-shadow: 0 0 14px rgba(255, 92, 154, 0.34);
 }
 
 /* Software-GPU / No-DRM-Rendernode Emulator Safe Blur Fallback (Theme-True!) */
@@ -994,44 +1006,49 @@ html.low-ram-guard.hyper-liquid-fx #v7ScreenPlayer::after {
   background: linear-gradient(90deg, rgba(var(--liquid-rim), 0.10), rgba(var(--liquid-rim), 0.22), rgba(var(--liquid-rim), 0.10));
 }
 
-/* Creamy Pink Light Theme Harmony for all V12 components */
+/* Creamy Rose × Blue-Silver Space Harmony for all V12 components */
 html.light-theme .v12-listen-pill.is-active-pill {
-  background: linear-gradient(145deg, #ec4899, #db2777) !important;
-  border-color: #be185d !important;
+  background: linear-gradient(145deg, #FF5C9A, #E11D74) !important;
+  border-color: rgba(255, 198, 226, 0.88) !important;
   color: #ffffff !important;
+  box-shadow: 0 4px 18px rgba(255, 92, 154, 0.52) !important;
 }
 
 html.light-theme .v12-lyrics-drawer,
 html.light-theme .v12-ubol-bar {
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.94), rgba(252, 231, 243, 0.92));
-  border-color: rgba(219, 39, 119, 0.34);
-  color: #1e1b2e;
-  box-shadow: 0 12px 28px -14px rgba(190, 24, 93, 0.22);
+  background:
+    radial-gradient(circle at 18% 10%, rgba(196, 224, 255, 0.20), transparent 48%),
+    linear-gradient(155deg, rgba(16, 28, 58, 0.92), rgba(26, 42, 82, 0.90));
+  border-color: rgba(255, 114, 182, 0.54);
+  color: #EEF5FF;
+  box-shadow: 0 14px 32px -10px rgba(6, 12, 30, 0.64), 0 0 26px rgba(244, 114, 182, 0.34);
 }
 
 html.light-theme .v12-lyric-line {
-  color: #475569;
+  color: #B9D0F0;
 }
 
 html.light-theme .v12-lyric-line.is-current-lyric {
-  background: rgba(236, 72, 153, 0.16);
-  border-color: rgba(219, 39, 119, 0.55);
-  color: #9d174d;
+  background: rgba(255, 92, 154, 0.24);
+  border-color: rgba(255, 114, 182, 0.66);
+  color: #FFE4F2;
+  text-shadow: 0 0 16px rgba(255, 92, 154, 0.65);
 }
 
 html.light-theme .v12-ubol-mode-btn,
 html.light-theme .v12-mood-chip,
 html.light-theme .v12-recent-chip {
-  background: rgba(255, 255, 255, 0.88);
-  border-color: rgba(219, 39, 119, 0.28);
-  color: #334155;
+  background: linear-gradient(145deg, rgba(28, 46, 88, 0.86), rgba(14, 24, 52, 0.90));
+  border-color: rgba(186, 214, 255, 0.34);
+  color: #E6F0FF;
 }
 
 html.light-theme .v12-ubol-mode-btn.is-active-mode,
 html.light-theme .v12-mood-chip.is-active-chip {
-  background: linear-gradient(145deg, #ec4899, #db2777);
-  border-color: #be185d;
+  background: linear-gradient(145deg, #FF5C9A, #E11D74);
+  border-color: rgba(255, 198, 226, 0.88);
   color: #ffffff;
+  box-shadow: 0 4px 16px rgba(255, 92, 154, 0.50);
 }
 
 /* ============================================================================

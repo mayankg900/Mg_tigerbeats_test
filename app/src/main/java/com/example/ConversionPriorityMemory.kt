@@ -30,6 +30,7 @@ object ConversionPriorityMemory {
     const val BUCKET_FFMPEG_M4A = "ffmpeg_m4a"
     const val BUCKET_FFMPEG_WAV = "ffmpeg_wav"
     const val BUCKET_FFMPEG_FLAC = "ffmpeg_flac"
+    const val BUCKET_FFMPEG_OPUS = "ffmpeg_opus"
 
     // FFmpeg video MP4 transcode strategy buckets
     const val BUCKET_FFMPEG_MP4_FULL = "ffmpeg_mp4_full"
@@ -72,6 +73,7 @@ object ConversionPriorityMemory {
         BUCKET_FFMPEG_M4A,
         BUCKET_FFMPEG_WAV,
         BUCKET_FFMPEG_FLAC,
+        BUCKET_FFMPEG_OPUS,
         BUCKET_FFMPEG_MP4_FULL,
         BUCKET_FFMPEG_MP4_SCALED,
         BUCKET_HD_MUX,

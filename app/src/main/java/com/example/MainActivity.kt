@@ -230,6 +230,7 @@ class MainActivity : AppCompatActivity() {
 
         bgExecutor.submit {
             try { UBlockLiteEngine.ensureLoaded(applicationContext) } catch (_: Throwable) {}
+            try { TigerBeatsStudioWidgetProvider.ensureWidgetReceiversEnabled(applicationContext) } catch (_: Throwable) {}
         }
         val wv = createAndAttachStudioWebView(container, themeSpec.windowBgColor)
         val splash = buildLaunchSplashOverlay(themeSpec)
@@ -275,6 +276,12 @@ class MainActivity : AppCompatActivity() {
             this,
             conversionReceiver,
             IntentFilter(ConversionService.ACTION_BROADCAST_UPDATE),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        ContextCompat.registerReceiver(
+            this,
+            playbackReceiver,
+            IntentFilter(ArmacoPlaybackService.ACTION_STATE),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
@@ -902,12 +909,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        ContextCompat.registerReceiver(
-            this,
-            playbackReceiver,
-            IntentFilter(ArmacoPlaybackService.ACTION_STATE),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
         ArmacoPlaybackService.setUiListening(this, true)
         syncPlaybackPage()
     }
@@ -919,8 +920,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         val inPip = isInPictureInPictureMode
-        // Never pause WebView while WebAudio/Studio playback is active, otherwise background audio cuts repeatedly.
-        if (!inPip && !webAudioActive) {
+        // Never pause WebView while WebAudio/Studio Mix OR native playback is active,
+        // otherwise Chromium throttles the audio thread / background callbacks and music cuts out.
+        if (!inPip && !webAudioActive && !ArmacoPlaybackService.isAnyPlaybackActive()) {
             try { webView?.onPause() } catch (_: Throwable) {}
         }
         super.onPause()
@@ -928,7 +930,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         ArmacoPlaybackService.setUiListening(this, false)
-        try { unregisterReceiver(playbackReceiver) } catch (_: Exception) {}
         super.onStop()
     }
 
@@ -1002,6 +1003,18 @@ class MainActivity : AppCompatActivity() {
                         "window.onNativeMediaPicked?.(${JSONObject.quote(chosenUri)},${JSONObject.quote(label)},${JSONObject.quote(mime)})",
                         null
                     )
+                }
+                if (chosenUri.isNotEmpty() && uri != null) {
+                    bgExecutor.submit {
+                        val probed = SealYtDlpEngine.probeLocalMediaMetadata(applicationContext, uri)
+                        val jsonStr = probed.toString()
+                        webView?.post {
+                            webView?.evaluateJavascript(
+                                "window.onNativeMediaProbed?.(${JSONObject.quote(jsonStr)})",
+                                null
+                            )
+                        }
+                    }
                 }
             }
             REQUEST_PLAYBACK_FILE -> {
@@ -1112,6 +1125,7 @@ class MainActivity : AppCompatActivity() {
         }
         firebaseAuthStateListener = null
         try { unregisterReceiver(conversionReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(playbackReceiver) } catch (_: Exception) {}
         pendingMic?.deny()
         pendingMic = null
         filePathCallback?.onReceiveValue(null)
@@ -1589,7 +1603,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun startNativeConversion(input: String?, mode: String?, bitrate: Int, quality: Int, outName: String?): Boolean =
-            startNativeConversionWithProxy(input, mode, bitrate, quality, outName, "")
+            startNativeConversionAdvanced(input, mode, bitrate, quality, outName, "", false, 0, "", 0.0, 0.0)
 
         @JavascriptInterface
         fun startNativeConversionWithProxy(
@@ -1599,6 +1613,21 @@ class MainActivity : AppCompatActivity() {
             quality: Int,
             outName: String?,
             proxyUrl: String?
+        ): Boolean = startNativeConversionAdvanced(input, mode, bitrate, quality, outName, proxyUrl, false, 0, "", 0.0, 0.0)
+
+        @JavascriptInterface
+        fun startNativeConversionAdvanced(
+            input: String?,
+            mode: String?,
+            bitrate: Int,
+            quality: Int,
+            outName: String?,
+            proxyUrl: String?,
+            normalizeLoudness: Boolean,
+            sampleRateHz: Int,
+            artist: String?,
+            trimStartSec: Double,
+            trimEndSec: Double
         ): Boolean {
             lastConversionStartError = ""
             val trimmedInput = input?.trim().orEmpty()
@@ -1622,8 +1651,8 @@ class MainActivity : AppCompatActivity() {
             val svc = Intent(this@MainActivity, ConversionService::class.java)
                 .setAction(ConversionService.ACTION_START)
             var resolvedMode = mode?.trim()?.lowercase(Locale.ROOT) ?: "yt-mp3"
-            val localModes = setOf("audio-mp3", "audio-m4a", "audio-wav", "audio-flac", "video-mp4")
-            val remoteModes = setOf("yt-mp3", "yt-m4a", "yt-wav", "yt-flac", "yt-mp4")
+            val localModes = setOf("audio-mp3", "audio-m4a", "audio-opus", "audio-wav", "audio-flac", "video-mp4")
+            val remoteModes = setOf("yt-mp3", "yt-m4a", "yt-opus", "yt-wav", "yt-flac", "yt-mp4")
             if (resolvedMode in localModes) {
                 val validLocal = trimmedInput == selectedConversionUri ||
                     (contentUri(trimmedInput) && ArmacoPlaybackService.isLocalAudioUri(Uri.parse(trimmedInput)))
@@ -1642,7 +1671,7 @@ class MainActivity : AppCompatActivity() {
                     return false
                 }
                 if (resolvedMode !in remoteModes) {
-                    lastConversionStartError = "Choose MP3, M4A, WAV, FLAC, or MP4 conversion mode."
+                    lastConversionStartError = "Choose MP3, M4A, OPUS, WAV, FLAC, or MP4 conversion mode."
                     return false
                 }
                 svc.putExtra("input", link)
@@ -1652,6 +1681,15 @@ class MainActivity : AppCompatActivity() {
             svc.putExtra("quality", quality)
             svc.putExtra("outName", outName.orEmpty())
             svc.putExtra("proxyUrl", proxyUrl.orEmpty())
+            svc.putExtra("normalizeLoudness", normalizeLoudness)
+            svc.putExtra("sampleRateHz", sampleRateHz)
+            svc.putExtra("artist", artist.orEmpty().trim().take(120))
+            if (trimStartSec.isFinite() && trimStartSec > 0.05) {
+                svc.putExtra("trimStartSec", trimStartSec)
+            }
+            if (trimEndSec.isFinite() && trimEndSec > 0.25) {
+                svc.putExtra("trimEndSec", trimEndSec)
+            }
             return try {
                 ContextCompat.startForegroundService(this@MainActivity, svc)
                 true
@@ -1662,6 +1700,19 @@ class MainActivity : AppCompatActivity() {
                 } catch (fallbackErr: Exception) {
                     lastConversionStartError = "Android blocked background converter launch (${fallbackErr.javaClass.simpleName}). Retry while app is active."
                     false
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun probeLocalMediaAsync(uriStr: String?) {
+            val trimmed = uriStr?.trim().orEmpty()
+            if (trimmed.isEmpty() || !contentUri(trimmed)) return
+            bgExecutor.submit {
+                val probed = SealYtDlpEngine.probeLocalMediaMetadata(applicationContext, Uri.parse(trimmed))
+                val jsonStr = probed.toString()
+                webView?.post {
+                    webView?.evaluateJavascript("window.onNativeMediaProbed?.(${JSONObject.quote(jsonStr)})", null)
                 }
             }
         }

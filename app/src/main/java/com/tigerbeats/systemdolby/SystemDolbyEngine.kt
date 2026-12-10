@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.audiofx.AudioEffect
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -11,9 +12,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Single public entry point for controlling whole-device Dolby-style audio enhancement
+ * Single public entry point for controlling whole-device MGarmac-o 3D audio enhancement
  * from anywhere inside Tiger Beats without modifying existing player or navigation logic.
  *
  * Quick 2-line usage:
@@ -27,10 +29,13 @@ object SystemDolbyEngine {
 
     private const val TAG = "SystemDolbyEngine"
     private const val PREFS_NAME = "tigerbeats_system_dolby_prefs"
+    private const val KEY_CONFIG_VERSION = "dolby_config_version"
+    private const val CURRENT_CONFIG_VERSION = 2
     private const val KEY_ENABLED = "dolby_enabled"
     private const val KEY_PRESET = "dolby_preset"
     private const val KEY_VIRTUALIZER = "dolby_virtualizer_strength"
     private const val KEY_BASS_BOOST = "dolby_bass_boost_strength"
+    private const val KEY_VOLUME_LEVELER = "dolby_volume_leveler_strength"
     private const val KEY_COMPAT_SESSION0 = "dolby_compat_session0"
     private const val KEY_AUTO_DEVICE_TUNING = "dolby_auto_device_tuning"
 
@@ -40,6 +45,12 @@ object SystemDolbyEngine {
     @Volatile
     private var activeServiceBridge: ServiceBridge? = null
 
+    /**
+     * Lightweight in-memory registry of active third-party audio sessions observed even while
+     * MGarmac-o was turned off, so flipping ON immediately captures already-playing sessions.
+     */
+    private val rememberedSessions = ConcurrentHashMap<Int, String>()
+
     private val _state = MutableStateFlow(SystemDolbyState())
 
     /** Live reactive telemetry for UI controls or badges. */
@@ -48,26 +59,47 @@ object SystemDolbyEngine {
     internal interface ServiceBridge {
         fun onConfigChanged(config: SystemDolbyConfig)
         fun onEnabledChanged(enabled: Boolean)
+        fun onCompareBypassChanged(bypass: Boolean)
         fun onExternalSessionBroadcast(action: String, sessionId: Int, packageName: String?)
         fun refreshDumpDiscovery()
     }
 
     /**
      * Loads persisted settings into [state] without starting the background service.
-     * Safe to call multiple times.
+     * Automatically migrates V1 preferences so Global Mix (Session 0) and Dolby Volume Rise
+     * engage immediately out of the box.
      */
     fun initialize(context: Context) {
         val ctx = context.applicationContext
         appContext = ctx
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedVersion = prefs.getInt(KEY_CONFIG_VERSION, 1)
         val preset = DolbyPreset.fromNameOrDefault(prefs.getString(KEY_PRESET, DolbyPreset.CINEMA_3D.name))
-        val config = SystemDolbyConfig(
-            preset = preset,
-            virtualizerStrength = prefs.getInt(KEY_VIRTUALIZER, preset.defaultVirtualizerStrength).coerceIn(0, 1000),
-            bassBoostStrength = prefs.getInt(KEY_BASS_BOOST, preset.defaultBassBoostStrength).coerceIn(0, 1000),
-            compatibilityModeSession0 = prefs.getBoolean(KEY_COMPAT_SESSION0, false),
-            autoDeviceTuning = prefs.getBoolean(KEY_AUTO_DEVICE_TUNING, true)
-        )
+
+        val config = if (savedVersion < CURRENT_CONFIG_VERSION) {
+            // One-time upgrade from V1: enable Global Mix (Session 0) by default and calibrate
+            // sliders to the new Dolby Rise + 3D Spatial Post-EQ acoustic profile.
+            val migrated = SystemDolbyConfig(
+                preset = preset,
+                virtualizerStrength = preset.defaultVirtualizerStrength,
+                bassBoostStrength = preset.defaultBassBoostStrength,
+                volumeLevelerStrength = preset.defaultVolumeLevelerStrength,
+                compatibilityModeSession0 = true,
+                autoDeviceTuning = prefs.getBoolean(KEY_AUTO_DEVICE_TUNING, true)
+            )
+            persistConfig(ctx, migrated)
+            migrated
+        } else {
+            SystemDolbyConfig(
+                preset = preset,
+                virtualizerStrength = prefs.getInt(KEY_VIRTUALIZER, preset.defaultVirtualizerStrength).coerceIn(0, 1000),
+                bassBoostStrength = prefs.getInt(KEY_BASS_BOOST, preset.defaultBassBoostStrength).coerceIn(0, 1000),
+                volumeLevelerStrength = prefs.getInt(KEY_VOLUME_LEVELER, preset.defaultVolumeLevelerStrength).coerceIn(0, 1000),
+                compatibilityModeSession0 = prefs.getBoolean(KEY_COMPAT_SESSION0, true),
+                autoDeviceTuning = prefs.getBoolean(KEY_AUTO_DEVICE_TUNING, true)
+            )
+        }
+
         val dumpGranted = hasDumpPermission(ctx)
         _state.update { current ->
             current.copy(
@@ -78,13 +110,13 @@ object SystemDolbyEngine {
     }
 
     /**
-     * Starts the whole-device Dolby enhancement foreground service and enables live processing.
+     * Starts the whole-device MGarmac-o enhancement foreground service and enables live processing.
      */
     fun start(context: Context) {
         val ctx = context.applicationContext
         initialize(ctx)
         persistEnabled(ctx, true)
-        _state.update { it.copy(isEnabled = true, lastError = null) }
+        _state.update { it.copy(isEnabled = true, isCompareBypassActive = false, lastError = null) }
 
         val intent = Intent(ctx, SystemDolbyService::class.java).apply {
             action = SystemDolbyService.ACTION_START
@@ -97,6 +129,7 @@ object SystemDolbyEngine {
                 it.copy(
                     isEnabled = false,
                     isServiceRunning = false,
+                    isAudioEffectVerifiedActive = false,
                     lastError = "Unable to start background MGarmac-o service: ${t.localizedMessage ?: "OEM restriction"}"
                 )
             }
@@ -116,9 +149,12 @@ object SystemDolbyEngine {
                 isEnabled = false,
                 isServiceRunning = false,
                 isPausedForCall = false,
+                isCompareBypassActive = false,
                 activeSessionCount = 0,
                 activePackages = emptyList(),
-                session0Attached = false
+                session0Attached = false,
+                isAudioEffectVerifiedActive = false,
+                activeEngineSummary = "Standby"
             )
         }
         try {
@@ -147,13 +183,22 @@ object SystemDolbyEngine {
         val ctx = context.applicationContext
         appContext = ctx
         persistEnabled(ctx, enabled)
-        _state.update { it.copy(isEnabled = enabled) }
+        _state.update { it.copy(isEnabled = enabled, isCompareBypassActive = false) }
         val bridge = activeServiceBridge
         if (bridge != null) {
             bridge.onEnabledChanged(enabled)
         } else if (enabled) {
             start(ctx)
         }
+    }
+
+    /**
+     * Instant zero-latency A/B Compare bypass so users can hold/toggle to hear
+     * Original flat audio vs. MGarmac-o 3D live without tearing down effects.
+     */
+    fun setCompareBypass(bypass: Boolean) {
+        _state.update { it.copy(isCompareBypassActive = bypass) }
+        activeServiceBridge?.onCompareBypassChanged(bypass)
     }
 
     /**
@@ -166,7 +211,8 @@ object SystemDolbyEngine {
             current.copy(
                 preset = preset,
                 virtualizerStrength = preset.defaultVirtualizerStrength,
-                bassBoostStrength = preset.defaultBassBoostStrength
+                bassBoostStrength = preset.defaultBassBoostStrength,
+                volumeLevelerStrength = preset.defaultVolumeLevelerStrength
             )
         }
     }
@@ -180,7 +226,8 @@ object SystemDolbyEngine {
     }
 
     /**
-     * Adjusts 3D Spatial Virtualizer intensity (`0..1000`).
+     * Adjusts 3D Spatial Surround intensity (`0..1000`), driving both hardware Virtualizer
+     * and per-channel L/R complementary Post-EQ spatial decorrelation.
      */
     fun setVirtualizerStrength(strength: Int, context: Context? = null) {
         val clamped = strength.coerceIn(0, 1000)
@@ -200,8 +247,19 @@ object SystemDolbyEngine {
     }
 
     /**
-     * Enables or disables Compatibility Mode (Global Output Mix Session 0 fallback) for apps
-     * that do not broadcast `ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION`.
+     * Adjusts Dolby Volume Rise / Dynamic Leveler intensity (`0..1000`), controlling MBC makeup lift,
+     * zero-clip brickwall limiter rise, and parallel hardware LoudnessEnhancer gain.
+     */
+    fun setVolumeLevelerStrength(strength: Int, context: Context? = null) {
+        val clamped = strength.coerceIn(0, 1000)
+        applyConfigUpdate(context ?: appContext) { current ->
+            current.copy(volumeLevelerStrength = clamped)
+        }
+    }
+
+    /**
+     * Enables or disables Global Output Mix (Session 0) mode for whole-device enhancement
+     * across YouTube, Spotify, Netflix, Reels, Chrome, and games.
      */
     fun setCompatibilityMode(context: Context, enabled: Boolean) {
         applyConfigUpdate(context.applicationContext) { current ->
@@ -254,7 +312,7 @@ object SystemDolbyEngine {
     }
 
     /**
-     * Returns true if the user's persisted preference has System Dolby turned on.
+     * Returns true if the user's persisted preference has MGarmac-o System Audio turned on.
      */
     fun isPersistedEnabled(context: Context): Boolean {
         return try {
@@ -283,7 +341,22 @@ object SystemDolbyEngine {
         }
     }
 
+    internal fun recordSessionBroadcast(action: String, sessionId: Int, packageName: String?) {
+        if (sessionId <= 0) return
+        when (action) {
+            AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION -> {
+                rememberedSessions[sessionId] = packageName?.takeIf { it.isNotBlank() } ?: "media.session.$sessionId"
+            }
+            AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION -> {
+                rememberedSessions.remove(sessionId)
+            }
+        }
+    }
+
+    internal fun snapshotRememberedSessions(): Map<Int, String> = HashMap(rememberedSessions)
+
     internal fun dispatchSessionBroadcast(action: String, sessionId: Int, packageName: String?): Boolean {
+        recordSessionBroadcast(action, sessionId, packageName)
         val bridge = activeServiceBridge ?: return false
         bridge.onExternalSessionBroadcast(action, sessionId, packageName)
         return true
@@ -313,9 +386,11 @@ object SystemDolbyEngine {
         try {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
+                .putInt(KEY_CONFIG_VERSION, CURRENT_CONFIG_VERSION)
                 .putString(KEY_PRESET, config.preset.name)
                 .putInt(KEY_VIRTUALIZER, config.virtualizerStrength)
                 .putInt(KEY_BASS_BOOST, config.bassBoostStrength)
+                .putInt(KEY_VOLUME_LEVELER, config.volumeLevelerStrength)
                 .putBoolean(KEY_COMPAT_SESSION0, config.compatibilityModeSession0)
                 .putBoolean(KEY_AUTO_DEVICE_TUNING, config.autoDeviceTuning)
                 .apply()

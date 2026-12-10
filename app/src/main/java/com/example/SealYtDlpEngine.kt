@@ -518,8 +518,11 @@ object SealYtDlpEngine {
         opts.add("--newline" to null)
         opts.add("--no-mtime" to null)
         opts.add("--socket-timeout" to "20")
-        opts.add("--retries" to "3")
-        opts.add("--fragment-retries" to "3")
+        opts.add("--retries" to "4")
+        opts.add("--extractor-retries" to "3")
+        opts.add("--fragment-retries" to "5")
+        opts.add("--file-access-retries" to "3")
+        opts.add("--retry-sleep" to "1")
         opts.add("--geo-bypass" to null)
         opts.add("--no-check-formats" to null)
         if (forceIpv4) {
@@ -1344,10 +1347,72 @@ object SealYtDlpEngine {
     )
 
     /**
-     * Multi-format on-device FFmpeg transcoder supporting `mp3`, `m4a`, `wav`, `flac`, and `mp4`
+     * Fast zero-copy on-device media metadata probe using Android MediaExtractor &
+     * MediaMetadataRetriever so local audio/video files display real codec, sample rate,
+     * channels, bitrate, resolution, and duration before FFmpeg transcoding starts.
+     */
+    fun probeLocalMediaMetadata(context: Context, uri: android.net.Uri): JSONObject {
+        val out = JSONObject()
+        val retriever = android.media.MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            val durMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val bitrateBps = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull() ?: 0L
+            val artist = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty().trim()
+            val title = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().trim()
+            val width = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val height = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val mime = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE).orEmpty()
+            if (durMs > 0L) out.put("durationSec", (durMs / 100.0).toInt() / 10.0)
+            if (bitrateBps > 0L) out.put("bitrateKbps", (bitrateBps / 1000L).toInt())
+            if (artist.isNotEmpty()) out.put("artist", artist)
+            if (title.isNotEmpty()) out.put("title", title)
+            if (width > 0 && height > 0) {
+                out.put("width", width)
+                out.put("height", height)
+            }
+            if (mime.isNotEmpty()) out.put("mime", mime)
+        } catch (_: Exception) {
+        } finally {
+            try { retriever.release() } catch (_: Exception) {}
+        }
+
+        val extractor = android.media.MediaExtractor()
+        try {
+            extractor.setDataSource(context, uri, null)
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val trackMime = format.getString(android.media.MediaFormat.KEY_MIME).orEmpty()
+                if (trackMime.startsWith("audio/") && !out.has("audioCodec")) {
+                    out.put("audioCodec", trackMime.substringAfter("/").uppercase(Locale.ROOT))
+                    if (format.containsKey(android.media.MediaFormat.KEY_SAMPLE_RATE)) {
+                        out.put("sampleRate", format.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE))
+                    }
+                    if (format.containsKey(android.media.MediaFormat.KEY_CHANNEL_COUNT)) {
+                        out.put("channels", format.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT))
+                    }
+                    if (!out.has("durationSec") && format.containsKey(android.media.MediaFormat.KEY_DURATION)) {
+                        val durUs = format.getLong(android.media.MediaFormat.KEY_DURATION)
+                        if (durUs > 0L) out.put("durationSec", (durUs / 100_000.0).toInt() / 10.0)
+                    }
+                } else if (trackMime.startsWith("video/") && !out.has("videoCodec")) {
+                    out.put("videoCodec", trackMime.substringAfter("/").uppercase(Locale.ROOT))
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            try { extractor.release() } catch (_: Exception) {}
+        }
+        return out
+    }
+
+    /**
+     * Multi-format on-device FFmpeg transcoder supporting `mp3`, `m4a`, `wav`, `flac`, `opus`, and `mp4`
      * with real-time progress telemetry, subtitle/data stream stripping (`-sn -dn`), optional
-     * target resolution scaling (`maxHeight`), optional 3-band parametric EQ, and automatic
-     * backend compatibility priority (whichever FFmpeg command set worked last time runs first).
+     * target resolution scaling (`maxHeight`), optional 3-band parametric EQ, EBU R128 loudness
+     * normalization (`normalizeLoudness`), sample rate selection (`sampleRateHz`), precision trim
+     * (`trimStartSec`/`trimEndSec`), custom artist metadata tags, and automatic backend compatibility
+     * priority (whichever FFmpeg command set worked last time runs first).
      */
     fun transcodeFormatWithBundledFfmpeg(
         context: Context,
@@ -1360,6 +1425,11 @@ object SealYtDlpEngine {
         eqMid: Float = 0f,
         eqHigh: Float = 0f,
         maxHeight: Int = 0,
+        normalizeLoudness: Boolean = false,
+        sampleRateHz: Int = 0,
+        artist: String? = null,
+        trimStartSec: Double = 0.0,
+        trimEndSec: Double = 0.0,
         onProgress: ((percent: Int, message: String) -> Unit)? = null,
         isCancelled: () -> Boolean = { false }
     ): Boolean {
@@ -1383,8 +1453,23 @@ object SealYtDlpEngine {
         }
         val fmt = targetFormat.trim().lowercase(Locale.ROOT)
         val safeBitrate = bitrateKbps.coerceIn(64, 320)
+        val safeSampleRate = when (sampleRateHz) {
+            44100, 48000 -> sampleRateHz
+            else -> 0
+        }
+        val safeTrimStart = if (trimStartSec.isFinite() && trimStartSec > 0.05) trimStartSec else 0.0
+        val safeTrimEnd = if (trimEndSec.isFinite() && trimEndSec > safeTrimStart + 0.25) trimEndSec else 0.0
+        val hasTrim = safeTrimStart > 0.0 || safeTrimEnd > 0.0
+        val safeArtist = artist?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
+
         val eqFilter = buildThreeBandEqFilter(eqLow, eqMid, eqHigh)
-        val eqTag = if (eqFilter != null) " + EQ" else ""
+        val normFilter = if (normalizeLoudness) "loudnorm=I=-14:TP=-1.0:LRA=11" else null
+        val combinedAudioFilter = listOfNotNull(eqFilter, normFilter).joinToString(",").ifEmpty { null }
+        val dspTags = buildString {
+            if (eqFilter != null) append(" + EQ")
+            if (normalizeLoudness) append(" + -14 LUFS")
+            if (hasTrim) append(" + Trim")
+        }
 
         fun baseArgs(resilientInput: Boolean = false): ArrayList<String> = ArrayList<String>().apply {
             add(ffmpegBin.absolutePath)
@@ -1394,22 +1479,37 @@ object SealYtDlpEngine {
                 add("-err_detect"); add("ignore_err")
                 add("-fflags"); add("+genpts")
             }
+            if (safeTrimStart > 0.0) {
+                add("-ss"); add(String.format(Locale.US, "%.2f", safeTrimStart))
+            }
             add("-i"); add(inputFile.absolutePath)
+            if (safeTrimEnd > 0.0) {
+                val clipDuration = (safeTrimEnd - safeTrimStart).coerceAtLeast(0.25)
+                add("-t"); add(String.format(Locale.US, "%.2f", clipDuration))
+            }
+        }
+
+        fun ArrayList<String>.addStudioMetadata() {
+            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+            if (safeArtist != null) { add("-metadata"); add("artist=$safeArtist") }
+            add("-metadata"); add("comment=TigerBeats Studio MGarmac-o")
         }
 
         val (bucket, defaultPasses) = when (fmt) {
             "mp3" -> {
-                val labelEq = "FFmpeg ${safeBitrate}k MP3$eqTag"
+                val labelEq = "FFmpeg ${safeBitrate}k MP3$dspTags"
+                val sr = if (safeSampleRate > 0) safeSampleRate.toString() else "44100"
                 ConversionPriorityMemory.BUCKET_FFMPEG_MP3 to listOf(
                     FfmpegPass(
                         id = "mp3_direct",
                         label = labelEq,
                         args = baseArgs().apply {
                             add("-map"); add("0:a:0"); add("-vn"); add("-sn"); add("-dn")
-                            if (eqFilter != null) { add("-af"); add(eqFilter) }
+                            if (safeSampleRate > 0) { add("-ar"); add(sr) }
+                            if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
                             add("-c:a"); add("libmp3lame"); add("-b:a"); add("${safeBitrate}k")
                             add("-id3v2_version"); add("3")
-                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
                     ),
@@ -1417,11 +1517,11 @@ object SealYtDlpEngine {
                         id = "mp3_norm_44k",
                         label = labelEq,
                         args = baseArgs().apply {
-                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
-                            if (eqFilter != null) { add("-af"); add(eqFilter) }
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add(sr); add("-ac"); add("2")
+                            if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
                             add("-c:a"); add("libmp3lame"); add("-b:a"); add("${safeBitrate}k")
                             add("-id3v2_version"); add("3")
-                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
                     ),
@@ -1429,9 +1529,10 @@ object SealYtDlpEngine {
                         id = "mp3_resilient",
                         label = "FFmpeg ${safeBitrate}k MP3",
                         args = baseArgs(resilientInput = true).apply {
-                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add(sr); add("-ac"); add("2")
+                            if (eqFilter != null) { add("-af"); add(eqFilter) }
                             add("-c:a"); add("libmp3lame"); add("-b:a"); add("${safeBitrate}k")
-                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
                     )
@@ -1439,17 +1540,19 @@ object SealYtDlpEngine {
             }
             "m4a" -> {
                 val aacBitrate = safeBitrate.coerceIn(128, 320)
-                val labelEq = "FFmpeg ${aacBitrate}k M4A$eqTag"
+                val labelEq = "FFmpeg ${aacBitrate}k M4A$dspTags"
+                val sr = if (safeSampleRate > 0) safeSampleRate.toString() else "44100"
                 ConversionPriorityMemory.BUCKET_FFMPEG_M4A to listOf(
                     FfmpegPass(
                         id = "m4a_direct",
                         label = labelEq,
                         args = baseArgs().apply {
                             add("-map"); add("0:a:0"); add("-vn"); add("-sn"); add("-dn")
-                            if (eqFilter != null) { add("-af"); add(eqFilter) }
+                            if (safeSampleRate > 0) { add("-ar"); add(sr) }
+                            if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
                             add("-c:a"); add("aac"); add("-b:a"); add("${aacBitrate}k")
                             add("-movflags"); add("+faststart")
-                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
                     ),
@@ -1457,11 +1560,11 @@ object SealYtDlpEngine {
                         id = "m4a_norm_44k",
                         label = labelEq,
                         args = baseArgs().apply {
-                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
-                            if (eqFilter != null) { add("-af"); add(eqFilter) }
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add(sr); add("-ac"); add("2")
+                            if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
                             add("-c:a"); add("aac"); add("-b:a"); add("${aacBitrate}k")
                             add("-movflags"); add("+faststart")
-                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
                     ),
@@ -1469,27 +1572,72 @@ object SealYtDlpEngine {
                         id = "m4a_resilient",
                         label = "FFmpeg ${aacBitrate}k M4A",
                         args = baseArgs(resilientInput = true).apply {
-                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add(sr); add("-ac"); add("2")
+                            if (eqFilter != null) { add("-af"); add(eqFilter) }
                             add("-c:a"); add("aac"); add("-b:a"); add("${aacBitrate}k")
                             add("-movflags"); add("+faststart")
-                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            addStudioMetadata()
+                            add(outputFile.absolutePath)
+                        }
+                    )
+                )
+            }
+            "opus" -> {
+                val opusBitrate = safeBitrate.coerceIn(64, 256)
+                val labelEq = "FFmpeg ${opusBitrate}k OPUS$dspTags"
+                // Opus natively runs at 48 kHz for optimal psychoacoustic fidelity
+                ConversionPriorityMemory.BUCKET_FFMPEG_OPUS to listOf(
+                    FfmpegPass(
+                        id = "opus_libopus",
+                        label = labelEq,
+                        args = baseArgs().apply {
+                            add("-map"); add("0:a:0"); add("-vn"); add("-sn"); add("-dn")
+                            add("-ar"); add("48000"); add("-ac"); add("2")
+                            if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
+                            add("-c:a"); add("libopus"); add("-b:a"); add("${opusBitrate}k")
+                            add("-vbr"); add("on"); add("-application"); add("audio")
+                            addStudioMetadata()
+                            add(outputFile.absolutePath)
+                        }
+                    ),
+                    FfmpegPass(
+                        id = "opus_native",
+                        label = labelEq,
+                        args = baseArgs(resilientInput = true).apply {
+                            add("-vn"); add("-sn"); add("-dn")
+                            add("-ar"); add("48000"); add("-ac"); add("2")
+                            if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
+                            add("-c:a"); add("opus"); add("-strict"); add("-2")
+                            add("-b:a"); add("${opusBitrate}k")
+                            addStudioMetadata()
+                            add(outputFile.absolutePath)
+                        }
+                    ),
+                    FfmpegPass(
+                        id = "opus_resilient",
+                        label = "FFmpeg ${opusBitrate}k OPUS",
+                        args = baseArgs(resilientInput = true).apply {
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("48000"); add("-ac"); add("2")
+                            add("-c:a"); add("libopus"); add("-b:a"); add("${opusBitrate}k")
+                            addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
                     )
                 )
             }
             "wav" -> {
-                val labelEq = "FFmpeg Studio WAV$eqTag"
+                val labelEq = "FFmpeg Studio WAV$dspTags"
+                val sr = if (safeSampleRate > 0) safeSampleRate.toString() else "44100"
                 ConversionPriorityMemory.BUCKET_FFMPEG_WAV to listOf(
                     FfmpegPass(
                         id = "wav_direct",
                         label = labelEq,
                         args = baseArgs().apply {
                             add("-map"); add("0:a:0"); add("-vn"); add("-sn"); add("-dn")
-                            if (eqFilter != null) { add("-af"); add(eqFilter) }
-                            add("-ar"); add("44100"); add("-ac"); add("2")
+                            if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
+                            add("-ar"); add(sr); add("-ac"); add("2")
                             add("-c:a"); add("pcm_s16le")
-                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
                     ),
@@ -1497,8 +1645,8 @@ object SealYtDlpEngine {
                         id = "wav_compat",
                         label = labelEq,
                         args = baseArgs().apply {
-                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
-                            if (eqFilter != null) { add("-af"); add(eqFilter) }
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add(sr); add("-ac"); add("2")
+                            if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
                             add("-c:a"); add("pcm_s16le")
                             add(outputFile.absolutePath)
                         }
@@ -1507,7 +1655,7 @@ object SealYtDlpEngine {
                         id = "wav_resilient",
                         label = "FFmpeg Studio WAV",
                         args = baseArgs(resilientInput = true).apply {
-                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add(sr); add("-ac"); add("2")
                             add("-c:a"); add("pcm_s16le")
                             add(outputFile.absolutePath)
                         }
@@ -1515,16 +1663,18 @@ object SealYtDlpEngine {
                 )
             }
             "flac" -> {
-                val labelEq = "FFmpeg Lossless FLAC$eqTag"
+                val labelEq = "FFmpeg Lossless FLAC$dspTags"
+                val sr = if (safeSampleRate > 0) safeSampleRate.toString() else "44100"
                 ConversionPriorityMemory.BUCKET_FFMPEG_FLAC to listOf(
                     FfmpegPass(
                         id = "flac_direct",
                         label = labelEq,
                         args = baseArgs().apply {
                             add("-map"); add("0:a:0"); add("-vn"); add("-sn"); add("-dn")
-                            if (eqFilter != null) { add("-af"); add(eqFilter) }
+                            if (safeSampleRate > 0) { add("-ar"); add(sr) }
+                            if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
                             add("-c:a"); add("flac"); add("-compression_level"); add("5")
-                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
                     ),
@@ -1532,9 +1682,10 @@ object SealYtDlpEngine {
                         id = "flac_norm_44k",
                         label = labelEq,
                         args = baseArgs().apply {
-                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
-                            if (eqFilter != null) { add("-af"); add(eqFilter) }
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add(sr); add("-ac"); add("2")
+                            if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
                             add("-c:a"); add("flac"); add("-compression_level"); add("5")
+                            addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
                     ),
@@ -1542,7 +1693,7 @@ object SealYtDlpEngine {
                         id = "flac_resilient",
                         label = "FFmpeg Lossless FLAC",
                         args = baseArgs(resilientInput = true).apply {
-                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("44100"); add("-ac"); add("2")
+                            add("-vn"); add("-sn"); add("-dn"); add("-ar"); add(sr); add("-ac"); add("2")
                             add("-c:a"); add("flac"); add("-compression_level"); add("5")
                             add(outputFile.absolutePath)
                         }
@@ -1561,12 +1712,14 @@ object SealYtDlpEngine {
                     passes.add(
                         FfmpegPass(
                             id = "mp4_copy_aac",
-                            label = "FFmpeg Fast MP4",
+                            label = "FFmpeg Fast MP4$dspTags",
                             args = baseArgs().apply {
                                 add("-map"); add("0:v:0"); add("-map"); add("0:a:0?"); add("-sn"); add("-dn")
-                                add("-c:v"); add("copy"); add("-c:a"); add("aac"); add("-b:a"); add("192k")
+                                add("-c:v"); add("copy")
+                                if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
+                                add("-c:a"); add("aac"); add("-b:a"); add("192k")
                                 add("-movflags"); add("+faststart")
-                                if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                                addStudioMetadata()
                                 add(outputFile.absolutePath)
                             }
                         )
@@ -1575,14 +1728,15 @@ object SealYtDlpEngine {
                 passes.add(
                     FfmpegPass(
                         id = "mp4_libx264",
-                        label = "FFmpeg H.264 MP4",
+                        label = "FFmpeg H.264 MP4$dspTags",
                         args = baseArgs().apply {
                             add("-map"); add("0:v:0"); add("-map"); add("0:a:0?"); add("-sn"); add("-dn")
                             if (scaleFilter != null) { add("-vf"); add(scaleFilter) }
+                            if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
                             add("-c:v"); add("libx264"); add("-preset"); add("veryfast"); add("-crf"); add("23")
                             add("-pix_fmt"); add("yuv420p"); add("-c:a"); add("aac"); add("-b:a"); add("192k")
                             add("-movflags"); add("+faststart")
-                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
                     )
@@ -1597,7 +1751,7 @@ object SealYtDlpEngine {
                             add("-c:v"); add("mpeg4"); add("-q:v"); add("4")
                             add("-c:a"); add("aac"); add("-b:a"); add("192k")
                             add("-movflags"); add("+faststart")
-                            if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
+                            addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
                     )

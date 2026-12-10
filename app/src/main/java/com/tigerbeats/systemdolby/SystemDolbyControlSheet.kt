@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BluetoothAudio
+import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -41,10 +42,13 @@ import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.SurroundSound
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -62,6 +66,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -83,6 +88,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private val DolbyStudioColorScheme = darkColorScheme(
@@ -103,7 +109,7 @@ private val DolbyStudioColorScheme = darkColorScheme(
 )
 
 /**
- * Drop-in Material 3 Modal Bottom Sheet for controlling whole-device Dolby audio enhancement.
+ * Drop-in Material 3 Modal Bottom Sheet for controlling whole-device MGarmac-o audio enhancement.
  *
  * Usage inside any Compose screen:
  * ```kotlin
@@ -138,7 +144,7 @@ fun SystemDolbyControlSheet(
 }
 
 /**
- * Self-contained 1-screen Dolby Control Panel that can be embedded directly inside a screen,
+ * Self-contained 1-screen MGarmac-o 3D Control Panel that can be embedded directly inside a screen,
  * dialog, or bottom sheet.
  */
 @Composable
@@ -152,8 +158,22 @@ fun SystemDolbyControlContent(
         SystemDolbyEngine.initialize(context)
     }
 
+    // Always restore active DSP if the user leaves the screen while A/B Compare Bypass is held on
+    DisposableEffect(Unit) {
+        onDispose {
+            if (SystemDolbyEngine.state.value.isCompareBypassActive) {
+                SystemDolbyEngine.setCompareBypass(false)
+            }
+        }
+    }
+
     val effectiveEqDb = remember(state.config, state.activeOutputDevice) {
         state.config.computeEffectiveEqDb(state.activeOutputDevice)
+    }
+
+    val effectiveRiseDb = remember(state.config, state.activeOutputDevice) {
+        state.config.computeEffectiveLimiterRiseDb(state.activeOutputDevice) +
+            (state.config.computeLoudnessEnhancerGainMb(state.activeOutputDevice, withDynamicsProcessing = true) / 100f)
     }
 
     MaterialTheme(colorScheme = DolbyStudioColorScheme) {
@@ -173,19 +193,23 @@ fun SystemDolbyControlContent(
             ) {
                 DolbyHeaderSection(
                     state = state,
+                    effectiveRiseDb = effectiveRiseDb,
                     onMasterToggle = { enabled ->
                         if (enabled) {
                             SystemDolbyEngine.start(context)
                         } else {
                             SystemDolbyEngine.stop(context)
                         }
+                    },
+                    onCompareToggle = { bypass ->
+                        SystemDolbyEngine.setCompareBypass(bypass)
                     }
                 )
 
                 DolbyEqCurveCard(
                     preset = state.config.preset,
                     eqGainsDb = effectiveEqDb,
-                    isActive = state.isEnabled && !state.isPausedForCall
+                    isActive = state.isEnabled && !state.isPausedForCall && !state.isCompareBypassActive
                 )
 
                 DolbyPresetSelector(
@@ -196,8 +220,13 @@ fun SystemDolbyControlContent(
                 )
 
                 DolbySlidersCard(
+                    volumeLevelerStrength = state.config.volumeLevelerStrength,
+                    effectiveRiseDb = effectiveRiseDb,
                     virtualizerStrength = state.config.virtualizerStrength,
                     bassBoostStrength = state.config.bassBoostStrength,
+                    onVolumeLevelerChange = { value ->
+                        SystemDolbyEngine.setVolumeLevelerStrength(value, context)
+                    },
                     onVirtualizerChange = { value ->
                         SystemDolbyEngine.setVirtualizerStrength(value, context)
                     },
@@ -242,17 +271,24 @@ fun SystemDolbyControlContent(
 @Composable
 private fun DolbyHeaderSection(
     state: SystemDolbyState,
-    onMasterToggle: (Boolean) -> Unit
+    effectiveRiseDb: Float,
+    onMasterToggle: (Boolean) -> Unit,
+    onCompareToggle: (Boolean) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val isLive = state.isEnabled && state.isServiceRunning
     val statusColor = when {
+        state.isCompareBypassActive -> Color(0xFFF59E0B)
         state.isPausedForCall -> Color(0xFFF59E0B)
-        state.isEnabled && state.isServiceRunning -> colors.tertiary
+        isLive && state.isAudioEffectVerifiedActive -> colors.tertiary
+        isLive -> colors.primary
         else -> colors.onSurfaceVariant
     }
     val statusLabel = when {
+        state.isCompareBypassActive -> "A/B COMPARE · ORIGINAL FLAT"
         state.isPausedForCall -> "PAUSED FOR CALL"
-        state.isEnabled && state.isServiceRunning -> "SYSTEM-WIDE ACTIVE"
+        isLive && state.isAudioEffectVerifiedActive -> "3D HARDWARE DSP LIVE"
+        isLive -> "ARMED · WAITING FOR AUDIO"
         else -> "STANDBY"
     }
 
@@ -261,7 +297,11 @@ private fun DolbyHeaderSection(
         colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
         border = BorderStroke(
             width = 1.dp,
-            color = if (state.isEnabled) colors.primary.copy(alpha = 0.45f) else colors.outline
+            color = when {
+                state.isCompareBypassActive -> Color(0xFFF59E0B).copy(alpha = 0.65f)
+                isLive -> colors.primary.copy(alpha = 0.55f)
+                else -> colors.outline
+            }
         )
     ) {
         Column(
@@ -323,7 +363,7 @@ private fun DolbyHeaderSection(
                 }
 
                 Switch(
-                    checked = state.isEnabled && state.isServiceRunning,
+                    checked = isLive,
                     onCheckedChange = onMasterToggle,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = colors.onPrimary,
@@ -348,12 +388,64 @@ private fun DolbyHeaderSection(
                     icon = if (state.isPausedForCall) Icons.Rounded.PhoneInTalk else Icons.Rounded.GraphicEq,
                     text = when {
                         state.isPausedForCall -> "Call Safe"
-                        state.session0Attached -> "Global Mix"
-                        state.activeSessionCount > 0 -> "${state.activeSessionCount} Apps"
-                        else -> "-0.5 dB Limiter"
+                        state.session0Attached && state.isAudioEffectVerifiedActive ->
+                            String.format(Locale.US, "Global +%.1f dB", effectiveRiseDb)
+                        state.activeSessionCount > 0 -> "${state.activeSessionCount} Apps Live"
+                        else -> "-0.3 dB Limiter"
                     },
                     tint = if (state.isPausedForCall) Color(0xFFF59E0B) else colors.tertiary
                 )
+            }
+
+            if (isLive) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = state.activeEngineSummary,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    )
+                    FilledTonalButton(
+                        onClick = { onCompareToggle(!state.isCompareBypassActive) },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = if (state.isCompareBypassActive) {
+                                Color(0xFFF59E0B).copy(alpha = 0.22f)
+                            } else {
+                                colors.primaryContainer
+                            },
+                            contentColor = if (state.isCompareBypassActive) {
+                                Color(0xFFFBBF24)
+                            } else {
+                                colors.onPrimaryContainer
+                            }
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("dolby_ab_compare_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CompareArrows,
+                            contentDescription = "A/B Compare Original vs MGarmac-o",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (state.isCompareBypassActive) "Back to 3D" else "Compare Original",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
         }
     }
@@ -422,7 +514,7 @@ private fun DolbyEqCurveCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "10-Band EQ + 3-Band MBC",
+                    text = "10-Band Pre/Post EQ + 3D MBC",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -559,8 +651,11 @@ private fun DolbyPresetSelector(
 
 @Composable
 private fun DolbySlidersCard(
+    volumeLevelerStrength: Int,
+    effectiveRiseDb: Float,
     virtualizerStrength: Int,
     bassBoostStrength: Int,
+    onVolumeLevelerChange: (Int) -> Unit,
     onVirtualizerChange: (Int) -> Unit,
     onBassChange: (Int) -> Unit
 ) {
@@ -577,9 +672,21 @@ private fun DolbySlidersCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SliderControlRow(
+                icon = Icons.Rounded.VolumeUp,
+                title = "Volume Rise (Leveler)",
+                valueLabel = String.format(Locale.US, "%d%% (+%.1f dB)", (volumeLevelerStrength / 10f).roundToInt(), effectiveRiseDb),
+                sliderValue = volumeLevelerStrength / 1000f,
+                onValueChange = { onVolumeLevelerChange((it * 1000f).roundToInt()) },
+                accentColor = colors.tertiary,
+                testTag = "dolby_volume_rise_slider"
+            )
+
+            HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
+
+            SliderControlRow(
                 icon = Icons.Rounded.SurroundSound,
                 title = "3D Spatial Surround",
-                valuePercent = (virtualizerStrength / 10f).roundToInt(),
+                valueLabel = "${(virtualizerStrength / 10f).roundToInt()}%",
                 sliderValue = virtualizerStrength / 1000f,
                 onValueChange = { onVirtualizerChange((it * 1000f).roundToInt()) },
                 accentColor = colors.primary,
@@ -591,7 +698,7 @@ private fun DolbySlidersCard(
             SliderControlRow(
                 icon = Icons.Rounded.Equalizer,
                 title = "Sub-Bass Punch",
-                valuePercent = (bassBoostStrength / 10f).roundToInt(),
+                valueLabel = "${(bassBoostStrength / 10f).roundToInt()}%",
                 sliderValue = bassBoostStrength / 1000f,
                 onValueChange = { onBassChange((it * 1000f).roundToInt()) },
                 accentColor = colors.secondary,
@@ -605,7 +712,7 @@ private fun DolbySlidersCard(
 private fun SliderControlRow(
     icon: ImageVector,
     title: String,
-    valuePercent: Int,
+    valueLabel: String,
     sliderValue: Float,
     onValueChange: (Float) -> Unit,
     accentColor: Color,
@@ -634,7 +741,7 @@ private fun SliderControlRow(
                 )
             }
             Text(
-                text = "$valuePercent%",
+                text = valueLabel,
                 style = MaterialTheme.typography.labelLarge,
                 color = accentColor,
                 fontWeight = FontWeight.Bold
@@ -682,21 +789,21 @@ private fun DolbyRoutingAndCompatibilityCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SettingToggleRow(
-                title = "Auto Output-Device Tuning",
-                subtitle = "Optimizes EQ & Surround for Speakers, Headphones & Bluetooth",
-                checked = state.config.autoDeviceTuning,
-                onCheckedChange = onAutoDeviceToggle,
-                testTag = "dolby_auto_device_switch"
+                title = "Global Mix (Session 0 — Recommended)",
+                subtitle = "Enhances YouTube, Spotify, Netflix, Reels & games immediately without restarting apps",
+                checked = state.config.compatibilityModeSession0,
+                onCheckedChange = onCompatSession0Toggle,
+                testTag = "dolby_compat_session0_switch"
             )
 
             HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
 
             SettingToggleRow(
-                title = "Compatibility Mode (Session 0)",
-                subtitle = "Global output-mix fallback for stubborn players & games",
-                checked = state.config.compatibilityModeSession0,
-                onCheckedChange = onCompatSession0Toggle,
-                testTag = "dolby_compat_session0_switch"
+                title = "Auto Output-Device Tuning",
+                subtitle = "Optimizes EQ, Virtual Bass & Surround for Speakers, Headphones & Bluetooth",
+                checked = state.config.autoDeviceTuning,
+                onCheckedChange = onAutoDeviceToggle,
+                testTag = "dolby_auto_device_switch"
             )
 
             HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))

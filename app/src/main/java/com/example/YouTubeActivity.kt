@@ -418,9 +418,10 @@ class YouTubeActivity : AppCompatActivity() {
             }
         }
 
+        val ubolInitCfg = UBlockLiteEngine.ensureLoaded(this)
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(webView, true)
+        cookieManager.setAcceptThirdPartyCookies(webView, !ubolInitCfg.blockThirdPartyCookies)
 
         lightweightCompositing = WebViewRenderGuard.configureSafeLayer(webView)
         webView.settings.apply {
@@ -436,10 +437,16 @@ class YouTubeActivity : AppCompatActivity() {
             mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
             allowContentAccess = false
+            setGeolocationEnabled(false)
+            @Suppress("DEPRECATION")
+            saveFormData = false
             @Suppress("DEPRECATION")
             allowFileAccessFromFileURLs = false
             @Suppress("DEPRECATION")
             allowUniversalAccessFromFileURLs = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             val defaultUa = userAgentString.orEmpty()
             if (defaultUa.isNotBlank()) {
@@ -513,11 +520,18 @@ class YouTubeActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                if (view == null || isGoogleAuthUrl(url)) return
+                if (view == null) return
+                val isAuth = isGoogleAuthUrl(url)
+                val cfg = UBlockLiteEngine.ensureLoaded(this@YouTubeActivity)
+                // Allow 3rd-party cookies ONLY during Google OAuth sign-in; block them everywhere else when privacy toggle is active
+                try {
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(view, isAuth || !cfg.blockThirdPartyCookies)
+                } catch (_: Throwable) {}
+                if (isAuth) return
                 if (!url.isNullOrBlank()) {
                     lastLoadedUrl = url
                 }
-                // Inject JSON/property ad-stripper & transparent-ad-layer CSS BEFORE YouTube runs player bootstrap
+                // Inject JSON/property ad-stripper & privacy hardening BEFORE YouTube runs player bootstrap
                 injectReVancedEnhancements(view, url)
             }
 
@@ -527,13 +541,23 @@ class YouTubeActivity : AppCompatActivity() {
                 if (targetUrl.isEmpty() || targetUrl == "about:blank" || targetUrl == "about:srcdoc") {
                     return false
                 }
-                if (isSafeHttpsUrl(targetUrl)) return false
+                if (isSafeHttpsUrl(targetUrl)) {
+                    if (!isGoogleAuthUrl(targetUrl)) {
+                        val cleaned = UBlockLiteEngine.stripTrackingParams(targetUrl)
+                        if (cleaned != targetUrl) {
+                            UBlockLiteEngine.recordBlocked(this@YouTubeActivity, 1)
+                            view.loadUrl(cleaned, PRIVACY_HEADERS)
+                            return true
+                        }
+                    }
+                    return false
+                }
 
                 // Auto-upgrade public HTTP links (e.g. legacy YouTube/Google redirects) to HTTPS
                 if (targetUrl.startsWith("http://", ignoreCase = true)) {
-                    val upgraded = "https://" + targetUrl.substring(7)
+                    val upgraded = UBlockLiteEngine.stripTrackingParams("https://" + targetUrl.substring(7))
                     if (isSafeHttpsUrl(upgraded)) {
-                        view.loadUrl(upgraded)
+                        view.loadUrl(upgraded, PRIVACY_HEADERS)
                         return true
                     }
                 }
@@ -544,12 +568,12 @@ class YouTubeActivity : AppCompatActivity() {
                         val parsedIntent = Intent.parseUri(targetUrl, Intent.URI_INTENT_SCHEME)
                         val fallback = parsedIntent.getStringExtra("browser_fallback_url")
                         if (!fallback.isNullOrBlank() && isSafeHttpsUrl(fallback)) {
-                            view.loadUrl(fallback)
+                            view.loadUrl(UBlockLiteEngine.stripTrackingParams(fallback), PRIVACY_HEADERS)
                             return true
                         }
                         val dataUrl = parsedIntent.dataString
                         if (!dataUrl.isNullOrBlank() && isSafeHttpsUrl(dataUrl)) {
-                            view.loadUrl(dataUrl)
+                            view.loadUrl(UBlockLiteEngine.stripTrackingParams(dataUrl), PRIVACY_HEADERS)
                             return true
                         }
                     } catch (_: Exception) {}
@@ -1039,12 +1063,48 @@ class YouTubeActivity : AppCompatActivity() {
         addToggle("uBlock Annoyances — Cookie Banners & Upsells", cfg.annoyances) { on ->
             UBlockLiteEngine.updateConfig(this) { it.copy(annoyances = on) }
         }
+        addToggle("Privacy: Block Third-Party Cookies (Auto-Allows Google Sign-In)", cfg.blockThirdPartyCookies) { on ->
+            UBlockLiteEngine.updateConfig(this) { it.copy(blockThirdPartyCookies = on) }
+            try {
+                CookieManager.getInstance().setAcceptThirdPartyCookies(webView, isGoogleAuthUrl(lastLoadedUrl) || !on)
+            } catch (_: Throwable) {}
+        }
+        addToggle("Privacy: Strip URL Tracking Params (utm, fbclid, gclid, si)", cfg.stripTrackingParams) { on ->
+            UBlockLiteEngine.updateConfig(this) { it.copy(stripTrackingParams = on) }
+        }
+        addToggle("Privacy: Anti-Fingerprinting, DNT/GPC & Beacon Shield", cfg.fingerprintHardening) { on ->
+            UBlockLiteEngine.updateConfig(this) { it.copy(fingerprintHardening = on) }
+        }
 
         scroll.addView(list)
-        sheet.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(235)))
+        sheet.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(265)))
 
         val dialog = AlertDialog.Builder(this).setView(sheet).create()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        val btnClearPrivacy = Button(this).apply {
+            text = "🧹 Clear Cookies, Cache & Site Storage"
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(Color.parseColor("#FFE4E6"))
+            background = makeThemedBg(Color.parseColor("#521327"), Color.parseColor("#F43F5E"), dp(12))
+            setOnClickListener {
+                try {
+                    CookieManager.getInstance().removeAllCookies(null)
+                    CookieManager.getInstance().flush()
+                    android.webkit.WebStorage.getInstance().deleteAllData()
+                    webView.clearCache(true)
+                    webView.clearHistory()
+                    webView.clearFormData()
+                } catch (_: Throwable) {}
+                dialog.dismiss()
+                showHudMessage("🧹 Browsing Data, Cookies & Cache Cleared")
+                webView.loadUrl(HOME_URL, PRIVACY_HEADERS)
+            }
+        }
+        sheet.addView(btnClearPrivacy, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply {
+            topMargin = dp(8)
+        })
 
         val btnApply = Button(this).apply {
             text = "Apply & Reload Page"
@@ -1056,7 +1116,7 @@ class YouTubeActivity : AppCompatActivity() {
                 dialog.dismiss()
                 refreshAdBlockPill()
                 webView.reload()
-                showHudMessage("🛡 uBlock Origin Lite Applied")
+                showHudMessage("🛡 uBlock & Privacy Shield Applied")
             }
         }
         sheet.addView(btnApply, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply {
@@ -1263,12 +1323,13 @@ class YouTubeActivity : AppCompatActivity() {
         val runYtAdClean = ubolActiveForSite && ubolCfg.ublockYouTube && ubolCfg.mode != UBlockLiteEngine.FilterMode.BASIC
         val baseJs = if (runYtAdClean) AD_CLEAN_AND_SNIFF_JS else SNIFF_ONLY_JS
         val ubolCosmeticJs = UBlockLiteEngine.buildCosmeticAndScriptletJs(this, url)
+        val privacyJs = UBlockLiteEngine.buildPrivacyHardeningJs(this, url)
         val hideShortsJs = if (rv.hideShortsEnabled) HIDE_SHORTS_JS else ""
         val bgPlayJs = if (rv.backgroundPlayEnabled) BG_PLAY_JS else ""
         val bgHex = String.format("#%06X", 0xFFFFFF and themeSpec.windowBgColor)
         val accentHex = String.format("#%06X", 0xFFFFFF and themeSpec.accentColor)
         val smoothAppJs = buildSmoothYouTubeAppJs(bgHex, accentHex, themeSpec.isLightSystemBars, lightweightCompositing)
-        view.evaluateJavascript(baseJs + ubolCosmeticJs + smoothAppJs + PO_TOKEN_HARVEST_JS + hideShortsJs + bgPlayJs, null)
+        view.evaluateJavascript(baseJs + privacyJs + ubolCosmeticJs + smoothAppJs + PO_TOKEN_HARVEST_JS + hideShortsJs + bgPlayJs, null)
 
         val videoId = MediaLink.extractVideoId(url)
         if (videoId != null && videoId != lastReVancedVideoId) {
@@ -1610,7 +1671,8 @@ class YouTubeActivity : AppCompatActivity() {
         }
         synchronized(detected) { detected.clear() }
         refreshFab()
-        webView.loadUrl(url)
+        val cleanUrl = if (isGoogleAuthUrl(url)) url else UBlockLiteEngine.stripTrackingParams(url)
+        webView.loadUrl(cleanUrl, PRIVACY_HEADERS)
     }
 
     private fun refreshFab() {
@@ -2035,12 +2097,17 @@ class YouTubeActivity : AppCompatActivity() {
                 "if(origOpen){XMLHttpRequest.prototype.open=function(m,u){try{notify(u);}catch(e){}return origOpen.apply(this,arguments);};}" +
                 "}catch(e){}})();"
 
+        private val PRIVACY_HEADERS: Map<String, String> = mapOf(
+            "DNT" to "1",
+            "Sec-GPC" to "1"
+        )
+
         private const val AD_CLEAN_AND_SNIFF_JS =
             SNIFF_ONLY_JS +
                 "(function(){try{" +
                 "if(window.__tbAdCleanInstalled)return;window.__tbAdCleanInstalled=true;" +
                 "var reportAd=function(n){try{if(n>0&&window.TbStreamSniffer&&window.TbStreamSniffer.onAdBlocked){window.TbStreamSniffer.onAdBlocked(n);}}catch(e){}};" +
-                "var AD_KEYS=['adSlotRenderer','promotedSparklesWebRenderer','promotedSparklesTextSearchRenderer','promotedVideoRenderer','inFeedAdLayoutRenderer','displayAdRenderer','compactPromotedVideoRenderer','bannerPromoRenderer','statementBannerRenderer','mealbarPromoRenderer','searchPyvRenderer','adPlacementRenderer','playerLegacyDesktopWatchAdsRenderer','instreamVideoAdRenderer'];" +
+                "var AD_KEYS=['adSlotRenderer','ytmAdSlotRenderer','adBreakServiceRenderer','promotedSparklesWebRenderer','promotedSparklesTextSearchRenderer','promotedVideoRenderer','promotedVideoInlineRenderer','inFeedAdLayoutRenderer','displayAdRenderer','compactPromotedVideoRenderer','bannerPromoRenderer','statementBannerRenderer','mealbarPromoRenderer','searchPyvRenderer','adPlacementRenderer','playerLegacyDesktopWatchAdsRenderer','instreamVideoAdRenderer','instreamAdPlayerOverlayRenderer','actionCompanionAdRenderer','brandInteractionRenderer','reelAdRenderer','enforcementMessageViewModel','bkaEnforcementMessageViewModel','aboutThisAdRenderer','merchandiseShelfRenderer'];" +
                 "var stripAds=function(obj){" +
                 "if(!obj||typeof obj!=='object')return 0;var removed=0;" +
                 "if(Array.isArray(obj.adPlacements)&&obj.adPlacements.length){removed+=obj.adPlacements.length;obj.adPlacements=[];}" +
@@ -2049,11 +2116,15 @@ class YouTubeActivity : AppCompatActivity() {
                 "if(obj.adBreakHeartbeatParams){delete obj.adBreakHeartbeatParams;removed++;}" +
                 "if(obj.adBreakParams){delete obj.adBreakParams;removed++;}" +
                 "if(obj.adParams){delete obj.adParams;removed++;}" +
+                "if(obj.adClientParams){delete obj.adClientParams;removed++;}" +
+                "if(obj.adThrottling){delete obj.adThrottling;removed++;}" +
+                "if(obj.auxiliaryUi&&obj.auxiliaryUi.messageRenderers&&obj.auxiliaryUi.messageRenderers.bkaEnforcementMessageViewModel){delete obj.auxiliaryUi.messageRenderers.bkaEnforcementMessageViewModel;removed++;}" +
                 "if(Array.isArray(obj)){" +
                 "for(var i=obj.length-1;i>=0;i--){" +
                 "var item=obj[i];" +
                 "if(item&&typeof item==='object'){" +
                 "var isAd=false;for(var k=0;k<AD_KEYS.length;k++){if(item[AD_KEYS[k]]){isAd=true;break;}}" +
+                "if(!isAd&&item.reelWatchEndpoint&&item.reelWatchEndpoint.adClientParams){isAd=true;}" +
                 "if(isAd){obj.splice(i,1);removed++;}else{removed+=stripAds(item);}" +
                 "}" +
                 "}" +
@@ -2061,12 +2132,13 @@ class YouTubeActivity : AppCompatActivity() {
                 "var keys=Object.keys(obj);" +
                 "for(var j=0;j<keys.length;j++){" +
                 "var key=keys[j];" +
-                "if(key==='contents'||key==='items'||key==='tabs'||key==='tabRenderer'||key==='content'||key==='sectionListRenderer'||key==='richGridRenderer'||key==='itemSectionRenderer'||key==='twoColumnWatchNextResults'||key==='results'||key==='secondaryResults'||key==='singleColumnBrowseResultsRenderer'||key==='singleColumnWatchNextResults'||key==='onResponseReceivedEndpoints'||key==='onResponseReceivedActions'||key==='playerResponse'||key==='auxiliaryUi'){" +
+                "if(key==='contents'||key==='items'||key==='tabs'||key==='tabRenderer'||key==='content'||key==='sectionListRenderer'||key==='richGridRenderer'||key==='itemSectionRenderer'||key==='twoColumnWatchNextResults'||key==='results'||key==='secondaryResults'||key==='singleColumnBrowseResultsRenderer'||key==='singleColumnWatchNextResults'||key==='onResponseReceivedEndpoints'||key==='onResponseReceivedActions'||key==='playerResponse'||key==='auxiliaryUi'||key==='entries'||key==='engagementPanels'){" +
                 "removed+=stripAds(obj[key]);" +
                 "}" +
                 "}" +
                 "}" +
                 "return removed;};" +
+                "var hasAdHint=function(txt){return typeof txt==='string'&&txt.length>40&&(txt.indexOf('adPlacements')!==-1||txt.indexOf('playerAds')!==-1||txt.indexOf('adSlots')!==-1||txt.indexOf('adSlotRenderer')!==-1||txt.indexOf('promotedSparkles')!==-1||txt.indexOf('inFeedAdLayoutRenderer')!==-1||txt.indexOf('bkaEnforcement')!==-1||txt.indexOf('adClientParams')!==-1||txt.indexOf('adBreakServiceRenderer')!==-1);};" +
                 // 1) Trap window.ytInitialPlayerResponse & ytInitialData BEFORE YouTube player bootstrap reads them
                 "var hookGlobal=function(name){try{" +
                 "var val=window[name];if(val&&typeof val==='object'){var c0=stripAds(val);if(c0>0)reportAd(c0);}" +
@@ -2078,10 +2150,9 @@ class YouTubeActivity : AppCompatActivity() {
                 // 2) Fast-path JSON.parse sanitizer (catches fetch, XHR, Response.json & inline player JSON immediately)
                 "var origParse=JSON.parse;" +
                 "if(origParse){JSON.parse=function(txt,rev){var parsed=origParse.call(JSON,txt,rev);" +
-                "try{if(typeof txt==='string'&&txt.length>40&&(txt.indexOf('adPlacements')!==-1||txt.indexOf('playerAds')!==-1||txt.indexOf('adSlots')!==-1||txt.indexOf('adSlotRenderer')!==-1||txt.indexOf('promotedSparkles')!==-1||txt.indexOf('inFeedAdLayoutRenderer')!==-1)){" +
-                "var rm=stripAds(parsed);if(rm>0)reportAd(rm);}}catch(e){}" +
+                "try{if(hasAdHint(txt)){var rm=stripAds(parsed);if(rm>0)reportAd(rm);}}catch(e){}" +
                 "return parsed;};}" +
-                // 3) Intercept fetch() player/get_watch/browse/next/search/reel responses & native Response.prototype.json()
+                // 3) Intercept fetch() & XMLHttpRequest player/get_watch/browse/next/search/reel responses
                 "var isYtApiUrl=function(u){return !!(u&&(u.indexOf('youtubei/v1/player')!==-1||u.indexOf('youtubei/v1/get_watch')!==-1||u.indexOf('youtubei/v1/next')!==-1||u.indexOf('youtubei/v1/browse')!==-1||u.indexOf('youtubei/v1/search')!==-1||u.indexOf('youtubei/v1/reel')!==-1));};" +
                 "var origRespJson=window.Response&&Response.prototype&&Response.prototype.json;" +
                 "if(origRespJson){Response.prototype.json=function(){var u=this.url||'';var p=origRespJson.apply(this,arguments);" +
@@ -2094,37 +2165,43 @@ class YouTubeActivity : AppCompatActivity() {
                 "return p.then(function(res){try{" +
                 "var clone=res.clone();" +
                 "return clone.text().then(function(txt){try{" +
-                "if(txt.indexOf('adPlacements')===-1&&txt.indexOf('playerAds')===-1&&txt.indexOf('adSlots')===-1&&txt.indexOf('adSlotRenderer')===-1&&txt.indexOf('promotedSparkles')===-1&&txt.indexOf('inFeedAdLayoutRenderer')===-1)return res;" +
+                "if(!hasAdHint(txt))return res;" +
                 "var data=origParse.call(JSON,txt);var c=stripAds(data);" +
                 "if(c>0){reportAd(c);return new Response(JSON.stringify(data),{status:res.status,statusText:res.statusText,headers:res.headers});}" +
                 "return res;}catch(e){return res;}});" +
                 "}catch(e){return res;}});}" +
                 "return p;};}" +
-                // 4) Transparent Ad-Layer CSS — eliminates grey ad overlay box & hides every ad UI element
+                "try{var origXhrOpen=XMLHttpRequest.prototype.open;var xhrDesc=Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype,'responseText');" +
+                "if(origXhrOpen&&xhrDesc&&xhrDesc.get){" +
+                "XMLHttpRequest.prototype.open=function(m,u){this.__tbUrl=String(u||'');return origXhrOpen.apply(this,arguments);};" +
+                "Object.defineProperty(XMLHttpRequest.prototype,'responseText',{configurable:true,get:function(){" +
+                "var raw=xhrDesc.get.call(this);try{if(isYtApiUrl(this.__tbUrl)&&hasAdHint(raw)){var d=origParse.call(JSON,raw);var c=stripAds(d);if(c>0){reportAd(c);return JSON.stringify(d);}}}catch(e){}return raw;}});}" +
+                "}catch(e){}" +
+                // 4) Transparent Ad-Layer CSS — eliminates grey ad overlay box & hides every ad/anti-adblock UI element
                 "var s=document.getElementById('tb-ad-clean-css')||document.createElement('style');s.id='tb-ad-clean-css';" +
-                "s.textContent='ytm-ad-slot-renderer,ad-slot-renderer,ytm-promoted-sparkles-web-renderer,ytm-promoted-sparkles-text-search-renderer,ytm-promoted-video-renderer,ytm-companion-ad-renderer,ytm-in-feed-ad-layout-renderer,ytm-display-ad-renderer,ytm-banner-promo-renderer,ytm-statement-banner-renderer,ytm-mealbar-promo-renderer,ytm-app-banner-renderer,ytm-open-app-button,.open-app-button,.yt-upsell-dialog-renderer,ytm-merch-shelf-renderer," +
+                "s.textContent='ytm-ad-slot-renderer,ad-slot-renderer,ytd-ad-slot-renderer,ytm-promoted-sparkles-web-renderer,ytm-promoted-sparkles-text-search-renderer,ytm-promoted-video-renderer,ytm-companion-ad-renderer,ytm-in-feed-ad-layout-renderer,ytd-in-feed-ad-layout-renderer,ytm-display-ad-renderer,ytm-banner-promo-renderer,ytm-statement-banner-renderer,ytm-mealbar-promo-renderer,ytm-app-banner-renderer,ytm-open-app-button,.open-app-button,.yt-upsell-dialog-renderer,ytm-merch-shelf-renderer,ytm-reel-ad-renderer,ytd-enforcement-message-view-model,ad-badge-view-model,ad-avatar-lockup-view-model," +
                 ".ad-showing .video-ads,.ad-interrupting .video-ads,.ytp-ad-module,.ytp-ad-overlay-container,.ytp-ad-overlay-slot,.ytp-ad-message-container,.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout,.ytp-ad-preview-container,.ytp-ad-preview-slot,.ytp-ad-image-overlay,.ytp-ad-text-overlay,.ytp-ad-progress-list,.ytp-ad-persistent-progress-bar-container,.ytp-ad-action-interstitial,.ytp-ad-skip-ad-slot{display:none!important;opacity:0!important;background:transparent!important;pointer-events:none!important;}" +
                 ".html5-video-player.ad-showing,.html5-video-player.ad-interrupting{background:#000!important;}" +
                 ".html5-video-player.ad-showing video,.html5-video-player.ad-interrupting video,.html5-video-player.ad-showing .html5-video-container,.html5-video-player.ad-interrupting .html5-video-container{opacity:0!important;background:transparent!important;}';" +
                 "(document.head||document.documentElement).appendChild(s);" +
-                // 5) Zero-grey-screen instant fallback ad-skipper + immediate real-video resume
+                // 5) Zero-grey-screen instant fallback ad-skipper + Shorts ad bypass + immediate real-video resume
                 "var wasAd=false;var savedMuted=false;var savedRate=1;var adStallTicks=0;" +
                 "var sweepAds=function(){try{" +
-                "var adSlots=document.querySelectorAll('ytm-ad-slot-renderer,ad-slot-renderer,ytm-promoted-sparkles-web-renderer,ytm-promoted-video-renderer,ytm-in-feed-ad-layout-renderer,ytm-mealbar-promo-renderer,ytm-statement-banner-renderer');" +
+                "var adSlots=document.querySelectorAll('ytm-ad-slot-renderer,ad-slot-renderer,ytd-ad-slot-renderer,ytm-promoted-sparkles-web-renderer,ytm-promoted-video-renderer,ytm-in-feed-ad-layout-renderer,ytm-mealbar-promo-renderer,ytm-statement-banner-renderer,ytd-enforcement-message-view-model,ytm-reel-ad-renderer');" +
                 "if(adSlots.length){var rm=0;for(var i=0;i<adSlots.length;i++){var n=adSlots[i];if(n.style.display!=='none'){n.style.display='none';rm++;}}if(rm>0)reportAd(rm);}" +
-                "var skip=document.querySelector('.ytp-ad-skip-button,.ytp-skip-ad-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button-container button,button.ytp-ad-skip-button-modern,.ytp-skip-ad-button__text');" +
+                "var skip=document.querySelector('.ytp-ad-skip-button,.ytp-skip-ad-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button-container button,button.ytp-ad-skip-button-modern,.ytp-skip-ad-button__text,button[class*=\"skip-ad\"]');" +
                 "if(skip){try{skip.click();}catch(e){}reportAd(1);}" +
                 "var player=document.querySelector('#movie_player,.html5-video-player');" +
-                "var adActive=!!(player&&(player.classList.contains('ad-showing')||player.classList.contains('ad-interrupting')));" +
+                "var adActive=!!(player&&(player.classList.contains('ad-showing')||player.classList.contains('ad-interrupting')||document.querySelector('.ytp-ad-player-overlay-layout,.ytp-ad-preview-container')));" +
                 "var v=document.querySelector('video');" +
                 "if(adActive&&v){" +
                 "if(!wasAd){wasAd=true;adStallTicks=0;savedMuted=v.muted;savedRate=v.playbackRate||1;reportAd(1);}" +
                 "adStallTicks++;" +
                 "v.muted=true;v.style.opacity='0';" +
                 "try{v.playbackRate=16;}catch(e){}" +
-                "if(isFinite(v.duration)&&v.duration>0){if(v.currentTime<v.duration-0.08){v.currentTime=v.duration;}}" +
+                "if(isFinite(v.duration)&&v.duration>0){if(v.currentTime<v.duration-0.05){v.currentTime=v.duration;}}" +
                 "else if(adStallTicks>=2){try{v.dispatchEvent(new Event('ended'));}catch(e){}}" +
-                "if(adStallTicks>=4){try{player.classList.remove('ad-showing','ad-interrupting');v.style.opacity='';if(v.paused)v.play().catch(function(){});}catch(e){}}" +
+                "if(adStallTicks>=3){try{player.classList.remove('ad-showing','ad-interrupting');v.style.opacity='';if(v.paused)v.play().catch(function(){});}catch(e){}}" +
                 "}else if(v){" +
                 "if(v.style.opacity==='0')v.style.opacity='';" +
                 "if(wasAd){" +
@@ -2134,14 +2211,14 @@ class YouTubeActivity : AppCompatActivity() {
                 "}" +
                 "}" +
                 "}catch(e){}};" +
-                "var sweepPending=false;var scheduleSweep=function(){if(sweepPending)return;sweepPending=true;setTimeout(function(){sweepPending=false;sweepAds();},60);};" +
+                "var sweepPending=false;var scheduleSweep=function(){if(sweepPending)return;sweepPending=true;setTimeout(function(){sweepPending=false;sweepAds();},50);};" +
                 "var attachObserver=function(){if(!document.body)return false;if(window.__tbAdMoAttached)return true;window.__tbAdMoAttached=true;" +
                 "var mo=new MutationObserver(scheduleSweep);" +
                 "mo.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});return true;};" +
                 "if(!attachObserver()){document.addEventListener('DOMContentLoaded',attachObserver,{once:true});}" +
                 "sweepAds();" +
-                "setInterval(function(){if(wasAd||document.querySelector('.ad-showing,.ad-interrupting'))sweepAds();},220);" +
-                "setInterval(sweepAds,1200);" +
+                "setInterval(function(){if(wasAd||document.querySelector('.ad-showing,.ad-interrupting'))sweepAds();},180);" +
+                "setInterval(sweepAds,1000);" +
                 "}catch(e){}})();"
 
         private const val PO_TOKEN_HARVEST_JS =

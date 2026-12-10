@@ -111,14 +111,34 @@
             android:name=".TigerBeatsStudioWidgetProvider"
             android:enabled="true"
             android:exported="true"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/widget_provider_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <intent-filter>
                 <action android:name="com.example.ACTION_WIDGET_REFRESH" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/tigerbeats_studio_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".TigerBeatsMiniWidgetProvider"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/widget_mini_provider_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.example.ACTION_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tigerbeats_mini_widget_info" />
         </receiver>
 
         <activity

@@ -16,6 +16,13 @@
     <string name="widget_open_studio_desc">Open TigerBeats Studio</string>
     <string name="widget_description">Liquid 3D music player widget with metallic silver glow border, live artwork, playback controls, and 1-tap YouTube app shortcut.</string>
     <string name="converter_activity_label">TigerBeats Converter</string>
-    <string name="widget_provider_label">TigerBeats Music Widget</string>
+    <string name="widget_provider_label">TigerBeats Music Widget (4×2)</string>
+    <string name="widget_mini_provider_label">TigerBeats Compact Bar (4×1)</string>
+    <string name="widget_mini_description">Compact 4×1 TigerBeats Liquid 3D music bar with live artwork and instant Play/Pause/Skip controls.</string>
     <string name="mgarmaco_activity_label">MGarmac-o Audio</string>
+    <string name="notif_brand_badge">TIGERBEATS · MGARMAC-O</string>
+    <string name="notif_engine_pill_default">MGARMAC-O 3D</string>
+    <string name="notif_mode_studio">ARMaco 32-Bit Float DSP</string>
+    <string name="notif_stop_label">STOP</string>
+    <string name="notif_close_desc">Stop playback and dismiss notification</string>
 </resources>

@@ -58,7 +58,11 @@ class ConversionService : Service() {
         YouTubeGatewayClient.bindContext(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "TigerBeats Conversion", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "TigerBeats Conversion", NotificationManager.IMPORTANCE_LOW).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                    setShowBadge(false)
+                }
             )
         }
     }
@@ -127,7 +131,7 @@ class ConversionService : Service() {
         val rawQuality = intent.getIntExtra("quality", 0)
         val rawBitrate = intent.getIntExtra("bitrate", -1)
         val normalizedFormat = (mode ?: "mp3").replace("yt-", "").replace("audio-", "").replace("video-", "").lowercase(Locale.ROOT)
-        val isAudioOutput = normalizedFormat in setOf("mp3", "m4a", "wav", "flac")
+        val isAudioOutput = normalizedFormat in setOf("mp3", "m4a", "wav", "flac", "opus")
         val quality = if (isAudioOutput && rawBitrate in 64..320) rawBitrate else rawQuality
         val outName = intent.getStringExtra("outName")
         val proxyUrl = intent.getStringExtra("proxyUrl")
@@ -137,12 +141,18 @@ class ConversionService : Service() {
         val eqLow = intent.getFloatExtra("eqLow", 0f)
         val eqMid = intent.getFloatExtra("eqMid", 0f)
         val eqHigh = intent.getFloatExtra("eqHigh", 0f)
+        val normalizeLoudness = intent.getBooleanExtra("normalizeLoudness", false)
+        val sampleRateHz = intent.getIntExtra("sampleRateHz", 0)
+        val artistTag = intent.getStringExtra("artist")
+        val trimStartSec = intent.getDoubleExtra("trimStartSec", 0.0)
+        val trimEndSec = intent.getDoubleExtra("trimEndSec", 0.0)
 
         executor.execute {
             process(
                 input, source, mode, quality, outName, proxyUrl,
                 reqGvsPoToken, reqPlayerPoToken, reqVisitorData,
-                eqLow, eqMid, eqHigh
+                eqLow, eqMid, eqHigh,
+                normalizeLoudness, sampleRateHz, artistTag, trimStartSec, trimEndSec
             )
         }
         return START_NOT_STICKY
@@ -160,13 +170,18 @@ class ConversionService : Service() {
         reqVisitorData: String? = null,
         eqLow: Float = 0f,
         eqMid: Float = 0f,
-        eqHigh: Float = 0f
+        eqHigh: Float = 0f,
+        normalizeLoudness: Boolean = false,
+        sampleRateHz: Int = 0,
+        artistTag: String? = null,
+        trimStartSec: Double = 0.0,
+        trimEndSec: Double = 0.0
     ) {
         try {
             val format = (mode ?: "mp3").replace("yt-", "").replace("audio-", "").replace("video-", "").lowercase(Locale.ROOT)
-            val supportedAudioFormats = setOf("mp3", "m4a", "wav", "flac")
+            val supportedAudioFormats = setOf("mp3", "m4a", "wav", "flac", "opus")
             if (format !in supportedAudioFormats && format != "mp4") {
-                throw IllegalArgumentException("Choose MP3, M4A, WAV, FLAC, or MP4 output.")
+                throw IllegalArgumentException("Choose MP3, M4A, OPUS, WAV, FLAC, or MP4 output.")
             }
             if (source != null && Uri.parse(source).scheme != "content") {
                 throw IllegalArgumentException("Choose a local file.")
@@ -204,7 +219,8 @@ class ConversionService : Service() {
                 val transcoded = File(dir, "transcoded.$targetExt")
                 val bitrate = if (format in supportedAudioFormats && quality in 64..320) quality else 320
                 val hasEq = SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null
-                val canTryNativeM4aFirst = format == "m4a" && !hasEq &&
+                val hasStudioDsp = hasEq || normalizeLoudness || sampleRateHz > 0 || !artistTag.isNullOrBlank() || trimStartSec > 0.05 || trimEndSec > 0.25
+                val canTryNativeM4aFirst = format == "m4a" && !hasStudioDsp &&
                     ConversionPriorityMemory.preferredId(this, ConversionPriorityMemory.BUCKET_LOCAL_AUDIO_M4A) ==
                     ConversionPriorityMemory.ROUTE_NATIVE_EXTRACTOR
 
@@ -241,6 +257,11 @@ class ConversionService : Service() {
                         eqMid = eqMid,
                         eqHigh = eqHigh,
                         maxHeight = if (format == "mp4") quality else 0,
+                        normalizeLoudness = normalizeLoudness,
+                        sampleRateHz = sampleRateHz,
+                        artist = artistTag,
+                        trimStartSec = trimStartSec,
+                        trimEndSec = trimEndSec,
                         onProgress = { ffPct, ffMsg ->
                             if (!cancelled.get()) {
                                 val mapped = (28 + (ffPct * 0.65f).toInt()).coerceIn(28, 93)
@@ -317,17 +338,23 @@ class ConversionService : Service() {
                 // Automatically try whichever engine succeeded last time on this device FIRST.
                 val engineOrder = ConversionPriorityMemory.prioritize(this, engineBucket, defaultEngineOrder) { it }
 
+                val hasStudioDsp = SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null ||
+                    normalizeLoudness || sampleRateHz > 0 || !artistTag.isNullOrBlank() || trimStartSec > 0.05 || trimEndSec > 0.25
                 val needsAudioTranscode: (DownloadedMedia) -> Boolean = { media ->
-                    !wantVideo && (
-                        !media.extension.equals(format, ignoreCase = true) ||
-                            SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null
-                        )
+                    !wantVideo && (!media.extension.equals(format, ignoreCase = true) || hasStudioDsp)
+                }
+                val needsVideoTranscode: (DownloadedMedia) -> Boolean = { media ->
+                    wantVideo && (!media.extension.equals("mp4", ignoreCase = true) || hasStudioDsp)
                 }
                 val finalizeMedia: (DownloadedMedia) -> DownloadedMedia = { media ->
                     when {
-                        needsAudioTranscode(media) -> maybeTranscodeAudioFormat(media, format, quality, dir, eqLow, eqMid, eqHigh)
-                        wantVideo && !media.extension.equals("mp4", ignoreCase = true) ->
-                            maybeTranscodeVideoToMp4(media, quality, dir)
+                        needsAudioTranscode(media) -> maybeTranscodeAudioFormat(
+                            media, format, quality, dir, eqLow, eqMid, eqHigh,
+                            normalizeLoudness, sampleRateHz, artistTag, trimStartSec, trimEndSec
+                        )
+                        needsVideoTranscode(media) -> maybeTranscodeVideoToMp4(
+                            media, quality, dir, normalizeLoudness, artistTag, trimStartSec, trimEndSec
+                        )
                         else -> media
                     }
                 }
@@ -432,6 +459,7 @@ class ConversionService : Service() {
     private fun mimeForExtension(ext: String): String = when (ext.lowercase(Locale.ROOT)) {
         "mp3" -> "audio/mpeg"
         "m4a" -> "audio/mp4"
+        "opus", "ogg" -> "audio/ogg"
         "wav" -> "audio/wav"
         "flac" -> "audio/flac"
         "mp4" -> "video/mp4"
@@ -445,13 +473,22 @@ class ConversionService : Service() {
         dir: File,
         eqLow: Float = 0f,
         eqMid: Float = 0f,
-        eqHigh: Float = 0f
+        eqHigh: Float = 0f,
+        normalizeLoudness: Boolean = false,
+        sampleRateHz: Int = 0,
+        artistTag: String? = null,
+        trimStartSec: Double = 0.0,
+        trimEndSec: Double = 0.0
     ): DownloadedMedia {
         checkCancelled()
         val fmt = targetFormat.lowercase(Locale.ROOT)
         val dest = File(dir, "encoded_track.$fmt")
         val bitrate = if (quality in 64..320) quality else 320
-        val eqSuffix = if (SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null) " + EQ" else ""
+        val eqSuffix = buildString {
+            if (SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null) append(" + EQ")
+            if (normalizeLoudness) append(" + -14 LUFS")
+            if (trimStartSec > 0.05 || trimEndSec > 0.25) append(" + Trim")
+        }
         val rateLabel = if (fmt == "wav" || fmt == "flac") fmt.uppercase(Locale.ROOT) else "${bitrate}k ${fmt.uppercase(Locale.ROOT)}"
         update("FFmpeg encoding $rateLabel$eqSuffix…", 74, "running", null, null)
         var ok = SealYtDlpEngine.transcodeFormatWithBundledFfmpeg(
@@ -464,6 +501,11 @@ class ConversionService : Service() {
             eqLow = eqLow,
             eqMid = eqMid,
             eqHigh = eqHigh,
+            normalizeLoudness = normalizeLoudness,
+            sampleRateHz = sampleRateHz,
+            artist = artistTag,
+            trimStartSec = trimStartSec,
+            trimEndSec = trimEndSec,
             onProgress = { ffPct, ffMsg ->
                 if (!cancelled.get()) {
                     val mapped = (74 + (ffPct * 0.20f).toInt()).coerceIn(74, 94)
@@ -484,6 +526,11 @@ class ConversionService : Service() {
                 eqLow = eqLow,
                 eqMid = eqMid,
                 eqHigh = eqHigh,
+                normalizeLoudness = normalizeLoudness,
+                sampleRateHz = sampleRateHz,
+                artist = artistTag,
+                trimStartSec = trimStartSec,
+                trimEndSec = trimEndSec,
                 onProgress = { ffPct, ffMsg ->
                     if (!cancelled.get()) {
                         val mapped = (74 + (ffPct * 0.20f).toInt()).coerceIn(74, 94)
@@ -506,7 +553,11 @@ class ConversionService : Service() {
     private fun maybeTranscodeVideoToMp4(
         raw: DownloadedMedia,
         maxHeight: Int,
-        dir: File
+        dir: File,
+        normalizeLoudness: Boolean = false,
+        artistTag: String? = null,
+        trimStartSec: Double = 0.0,
+        trimEndSec: Double = 0.0
     ): DownloadedMedia {
         checkCancelled()
         val dest = File(dir, "encoded_video.mp4")
@@ -518,6 +569,10 @@ class ConversionService : Service() {
             targetFormat = "mp4",
             title = raw.title,
             maxHeight = maxHeight,
+            normalizeLoudness = normalizeLoudness,
+            artist = artistTag,
+            trimStartSec = trimStartSec,
+            trimEndSec = trimEndSec,
             onProgress = { ffPct, ffMsg ->
                 if (!cancelled.get()) {
                     val mapped = (82 + (ffPct * 0.12f).toInt()).coerceIn(82, 94)
@@ -535,6 +590,10 @@ class ConversionService : Service() {
                 targetFormat = "mp4",
                 title = raw.title,
                 maxHeight = maxHeight,
+                normalizeLoudness = normalizeLoudness,
+                artist = artistTag,
+                trimStartSec = trimStartSec,
+                trimEndSec = trimEndSec,
                 onProgress = { ffPct, ffMsg ->
                     if (!cancelled.get()) {
                         val mapped = (82 + (ffPct * 0.12f).toInt()).coerceIn(82, 94)
@@ -1461,7 +1520,7 @@ class ConversionService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(text)
-            .setSubText("ARMaco · Seal yt-dlp")
+            .setSubText("MGarmac-o · yt-dlp × FFmpeg")
             .setSmallIcon(R.drawable.ic_stat_tigerbeats)
             .setLargeIcon(LiquidThemePalette.createFallbackArtwork(this, themeSpec))
             .setColor(themeSpec.accentColor)
