@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 
 @Keep
 @IgnoreExtraProperties
@@ -81,6 +82,10 @@ class FirebaseCloudRepository(
         )
     )
 
+    private val backupSyncInFlight = AtomicBoolean(false)
+    @Volatile private var knownBackupDocExistsUid: String? = null
+    @Volatile private var knownProfileDocExistsUid: String? = null
+
     private fun requireUserId(): String {
         val uid = auth.currentUser?.uid
         if (uid.isNullOrBlank()) {
@@ -119,31 +124,45 @@ class FirebaseCloudRepository(
             val safeProfile = listeningProfile.trim().ifBlank { "dolby_cinema" }.take(40)
 
             val docRef = db.collection("users").document(uid)
-            val existingSnap = docRef.get().await()
-            if (existingSnap.exists()) {
-                val updates = mapOf<String, Any?>(
-                    "displayName" to safeName,
-                    "email" to safeEmail,
-                    "photoUrl" to safePhoto,
-                    "activeTheme" to safeTheme,
-                    "listeningProfile" to safeProfile,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null }
-                @Suppress("UNCHECKED_CAST")
-                docRef.update(updates as Map<String, Any>).await()
+            val updates = mapOf<String, Any?>(
+                "displayName" to safeName,
+                "email" to safeEmail,
+                "photoUrl" to safePhoto,
+                "activeTheme" to safeTheme,
+                "listeningProfile" to safeProfile,
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            val createPayload = mapOf<String, Any?>(
+                "userId" to uid,
+                "displayName" to safeName,
+                "email" to safeEmail,
+                "photoUrl" to safePhoto,
+                "activeTheme" to safeTheme,
+                "listeningProfile" to safeProfile,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+
+            if (knownProfileDocExistsUid == uid) {
+                try {
+                    @Suppress("UNCHECKED_CAST")
+                    docRef.update(updates as Map<String, Any>).await()
+                } catch (e: FirebaseFirestoreException) {
+                    if (e.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                        @Suppress("UNCHECKED_CAST")
+                        docRef.set(createPayload as Map<String, Any>).await()
+                    } else throw e
+                }
             } else {
-                val createPayload = mapOf<String, Any?>(
-                    "userId" to uid,
-                    "displayName" to safeName,
-                    "email" to safeEmail,
-                    "photoUrl" to safePhoto,
-                    "activeTheme" to safeTheme,
-                    "listeningProfile" to safeProfile,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null }
-                @Suppress("UNCHECKED_CAST")
-                docRef.set(createPayload as Map<String, Any>).await()
+                val existingSnap = docRef.get().await()
+                if (existingSnap.exists()) {
+                    @Suppress("UNCHECKED_CAST")
+                    docRef.update(updates as Map<String, Any>).await()
+                } else {
+                    @Suppress("UNCHECKED_CAST")
+                    docRef.set(createPayload as Map<String, Any>).await()
+                }
+                knownProfileDocExistsUid = uid
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -165,70 +184,89 @@ class FirebaseCloudRepository(
         playlistCount: Int,
         title: String = "TigerBeats Cloud Sync"
     ): Result<StudioCloudBackup> {
+        if (!backupSyncInFlight.compareAndSet(false, true)) {
+            return Result.failure(IllegalStateException("A Firebase Cloud sync is already in progress."))
+        }
         val uid = try {
             requireUserId()
         } catch (e: Exception) {
+            backupSyncInFlight.set(false)
             handleFirestoreError(e, OperationType.WRITE, "users/unauthenticated/backups/$DEFAULT_BACKUP_DOC_ID")
             return Result.failure(e)
         }
         val path = "users/$uid/backups/$DEFAULT_BACKUP_DOC_ID"
         return try {
-            val trimmedPayload = payloadJson.trim()
-            require(trimmedPayload.length in 2..MAX_BACKUP_CHARS) {
+            val compactedPayload = compactBackupPayload(payloadJson, MAX_BACKUP_CHARS)
+            require(compactedPayload.length in 2..MAX_BACKUP_CHARS) {
                 "Backup payload must be between 2 and $MAX_BACKUP_CHARS characters."
             }
             val safeTitle = title.trim().ifBlank { "TigerBeats Cloud Sync" }.take(100)
             val safeTheme = activeTheme.trim().ifBlank { "obsidian-fury" }.take(40)
-            val safeProfile = listeningProfile.trim().ifBlank { "dolby_cinema" }.take(40)
+            val safeProfile = listeningProfile.trim().ifBlank { "armaco_reference" }.take(40)
             val safeFavs = favoriteCount.coerceIn(0, 5000).toLong()
             val safePlaylists = playlistCount.coerceIn(0, 500).toLong()
 
             val docRef = db.collection("users").document(uid)
                 .collection("backups").document(DEFAULT_BACKUP_DOC_ID)
-            val existingSnap = docRef.get().await()
-            if (existingSnap.exists()) {
-                val updates = mapOf<String, Any>(
-                    "title" to safeTitle,
-                    "activeTheme" to safeTheme,
-                    "listeningProfile" to safeProfile,
-                    "favoriteCount" to safeFavs,
-                    "playlistCount" to safePlaylists,
-                    "payload" to trimmedPayload,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.update(updates).await()
+            val updates = mapOf<String, Any>(
+                "title" to safeTitle,
+                "activeTheme" to safeTheme,
+                "listeningProfile" to safeProfile,
+                "favoriteCount" to safeFavs,
+                "playlistCount" to safePlaylists,
+                "payload" to compactedPayload,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val createPayload = mapOf<String, Any>(
+                "userId" to uid,
+                "title" to safeTitle,
+                "activeTheme" to safeTheme,
+                "listeningProfile" to safeProfile,
+                "favoriteCount" to safeFavs,
+                "playlistCount" to safePlaylists,
+                "payload" to compactedPayload,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+
+            if (knownBackupDocExistsUid == uid) {
+                try {
+                    docRef.update(updates).await()
+                } catch (e: FirebaseFirestoreException) {
+                    if (e.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                        docRef.set(createPayload).await()
+                    } else throw e
+                }
             } else {
-                val createPayload = mapOf<String, Any>(
-                    "userId" to uid,
-                    "title" to safeTitle,
-                    "activeTheme" to safeTheme,
-                    "listeningProfile" to safeProfile,
-                    "favoriteCount" to safeFavs,
-                    "playlistCount" to safePlaylists,
-                    "payload" to trimmedPayload,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.set(createPayload).await()
+                val existingSnap = docRef.get().await()
+                if (existingSnap.exists()) {
+                    docRef.update(updates).await()
+                } else {
+                    docRef.set(createPayload).await()
+                }
+                knownBackupDocExistsUid = uid
             }
-            val fresh = docRef.get().await()
-                .toObject(StudioCloudBackup::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                ?: StudioCloudBackup(
-                    id = DEFAULT_BACKUP_DOC_ID,
-                    userId = uid,
-                    title = safeTitle,
-                    activeTheme = safeTheme,
-                    listeningProfile = safeProfile,
-                    favoriteCount = safeFavs,
-                    playlistCount = safePlaylists,
-                    payload = trimmedPayload
-                )
-            Result.success(fresh)
+            val nowTs = Timestamp.now()
+            val saved = StudioCloudBackup(
+                id = DEFAULT_BACKUP_DOC_ID,
+                userId = uid,
+                title = safeTitle,
+                activeTheme = safeTheme,
+                listeningProfile = safeProfile,
+                favoriteCount = safeFavs,
+                playlistCount = safePlaylists,
+                payload = compactedPayload,
+                createdAt = nowTs,
+                updatedAt = nowTs
+            )
+            Result.success(saved)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
+        } finally {
+            backupSyncInFlight.set(false)
         }
     }
 
@@ -431,6 +469,90 @@ class FirebaseCloudRepository(
                 )
             }
             return arr.toString()
+        }
+
+        /**
+         * Deterministically compacts an oversized backup JSON payload so it always fits within
+         * the Firestore security rule limit (`maxChars`, default 400,000 chars) while preserving
+         * valid JSON and user-critical data (profile, theme, favorites, playlists).
+         */
+        fun compactBackupPayload(rawJson: String, maxChars: Int = MAX_BACKUP_CHARS): String {
+            val trimmed = rawJson.trim()
+            if (trimmed.length <= maxChars) return trimmed
+            val root = try {
+                JSONObject(trimmed)
+            } catch (_: Exception) {
+                return trimmed.take(maxChars)
+            }
+
+            fun trimArray(obj: JSONObject?, key: String, keepCount: Int) {
+                val arr = obj?.optJSONArray(key) ?: return
+                if (arr.length() <= keepCount) return
+                val compact = JSONArray()
+                for (i in 0 until keepCount) {
+                    compact.put(arr.get(i))
+                }
+                obj.put(key, compact)
+            }
+
+            val lib = root.optJSONObject("library")
+            if (lib != null) {
+                // Step 1: Drop bulky transient caches & trim recent history
+                lib.remove("deviceSongsCache")
+                lib.remove("waveformCache")
+                lib.remove("cachedArtwork")
+                trimArray(lib, "recent", 60)
+                trimArray(lib, "history", 40)
+                trimArray(lib, "queue", 50)
+                if (root.toString().length <= maxChars) return root.toString()
+
+                // Step 2: Strip inline base64 artwork thumbnails inside track items if present
+                for (listKey in listOf("recent", "favorites", "history", "queue")) {
+                    val arr = lib.optJSONArray(listKey) ?: continue
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val art = item.optString("artwork", "")
+                        if (art.startsWith("data:") && art.length > 512) item.remove("artwork")
+                        val thumb = item.optString("thumb", "")
+                        if (thumb.startsWith("data:") && thumb.length > 512) item.remove("thumb")
+                    }
+                }
+                if (root.toString().length <= maxChars) return root.toString()
+
+                // Step 3: Progressively trim recent/history/queue further
+                trimArray(lib, "recent", 15)
+                trimArray(lib, "history", 10)
+                trimArray(lib, "queue", 15)
+                if (root.toString().length <= maxChars) return root.toString()
+
+                lib.remove("recent")
+                lib.remove("history")
+                lib.remove("queue")
+                if (root.toString().length <= maxChars) return root.toString()
+
+                // Step 4: Bound favorites & playlist tracks as last resort while keeping JSON valid
+                for (cap in listOf(400, 150, 50)) {
+                    trimArray(lib, "favorites", cap)
+                    val playlists = lib.optJSONArray("playlists")
+                    if (playlists != null) {
+                        for (i in 0 until playlists.length()) {
+                            val pl = playlists.optJSONObject(i) ?: continue
+                            trimArray(pl, "tracks", cap / 2)
+                        }
+                    }
+                    val candidate = root.toString()
+                    if (candidate.length <= maxChars) return candidate
+                }
+            }
+
+            // Final minimal valid JSON fallback keeping essential metadata
+            val minimal = JSONObject()
+                .put("version", root.optInt("version", 1))
+                .put("compacted", true)
+                .put("theme", root.optString("theme", "obsidian-fury-armaco"))
+            root.optJSONObject("profile")?.let { minimal.put("profile", it) }
+            val result = minimal.toString()
+            return if (result.length <= maxChars) result else "{\"compacted\":true}"
         }
     }
 }

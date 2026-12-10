@@ -2,11 +2,14 @@ package com.example
 
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.BassBoost
+import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
+import android.os.Build
 import androidx.annotation.OptIn
+import androidx.annotation.RequiresApi
 import androidx.media3.common.AuxEffectInfo
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -53,6 +56,17 @@ class ListeningEffects {
             millibels = intArrayOf(0, 0, 0, 0, 0),
             bassBoostStrength = 0,
             virtualizerStrength = 0
+        ),
+        ARMACO_REFERENCE(
+            id = "armaco_reference",
+            rate = 1f,
+            tapePitch = false,
+            headroom = 0.94f,
+            room = PresetReverb.PRESET_NONE,
+            send = 0f,
+            millibels = intArrayOf(110, -55, 25, 85, 115),
+            bassBoostStrength = 220,
+            virtualizerStrength = 340
         ),
         CINEMA(
             id = "dolby_cinema",
@@ -174,6 +188,7 @@ class ListeningEffects {
             fun fromId(id: String?): Profile? = when (id) {
                 "eight_d" -> SPATIAL_8D
                 "vocal", "studio_vocal" -> VOCAL_STUDIO
+                "reference", "studio_reference", "armaco_studio" -> ARMACO_REFERENCE
                 else -> entries.firstOrNull { it.id == id }
             }
         }
@@ -185,6 +200,7 @@ class ListeningEffects {
     private var virtualizer: Virtualizer? = null
     private var reverb: PresetReverb? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var dynamicsProcessing: DynamicsProcessing? = null
     private var boundSessionId: Int = 0
     private var lastAppliedKey: String? = null
 
@@ -198,6 +214,8 @@ class ListeningEffects {
         private set
     var hasLoudnessBoost: Boolean = false
         private set
+    var hasDynamicsProcessing: Boolean = false
+        private set
 
     @OptIn(UnstableApi::class)
     @Suppress("DEPRECATION")
@@ -206,22 +224,42 @@ class ListeningEffects {
         profile: Profile,
         earGuardEnabled: Boolean,
         tuning: CustomTuning = CustomTuning(),
-        loudnessBoostDb: Int = 0
+        loudnessBoostDb: Int = 0,
+        floatDspActive: Boolean = false,
+        nativeSpatialActive: Boolean = false
     ) {
         val sessionId = player.audioSessionId
         if (sessionId <= 0) return
-        val key = "$sessionId|${profile.id}|$earGuardEnabled|${tuning.bassMb}|${tuning.trebleMb}|${tuning.spatialSendBoost}|$loudnessBoostDb"
+        val key = "$sessionId|${profile.id}|$earGuardEnabled|${tuning.bassMb}|${tuning.trebleMb}|${tuning.spatialSendBoost}|$loudnessBoostDb|$floatDspActive|$nativeSpatialActive"
         if (key == lastAppliedKey && boundSessionId == sessionId) return
         if (boundSessionId != 0 && boundSessionId != sessionId) {
             clearEq()
             clearBassBoost()
             clearVirtualizer()
             clearLoudness()
+            clearDynamicsProcessing()
         }
         boundSessionId = sessionId
         lastAppliedKey = key
 
-        // 1) Hardware 5-band Equalizer
+        // When the 32-bit float Media3 AudioProcessor handles 10-band EQ, Noise Cancellation,
+        // M/S Spatializer, Loudness, and -1.0 dBTP limiting, avoid double-EQ/double-virtualization
+        // and pair it cleanly with API 28+ hardware DynamicsProcessing multiband glue + limiter.
+        if (floatDspActive) {
+            clearEq()
+            clearBassBoost()
+            clearVirtualizer()
+            clearLoudness()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                applyHardwareDynamicsProcessing(sessionId, profile, earGuardEnabled)
+            }
+            applyRoomReverb(player, profile, tuning)
+            return
+        }
+
+        clearDynamicsProcessing()
+
+        // 1) Hardware 5-band Equalizer (Legacy fallback path when float DSP is bypassed)
         if (profile == Profile.ORIGINAL && !earGuardEnabled && !tuning.isActive) {
             clearEq()
         } else {
@@ -259,8 +297,8 @@ class ListeningEffects {
             }
         }
 
-        // 3) Hardware Virtualizer (Dolby Atmos 3D Soundstage Widening)
-        val virtStrength = profile.effectiveVirtualizerStrength(tuning)
+        // 3) Hardware Virtualizer (skip when OS Android 13+ Spatializer is active to prevent double processing)
+        val virtStrength = if (nativeSpatialActive) 0.toShort() else profile.effectiveVirtualizerStrength(tuning)
         if (virtStrength <= 0) {
             clearVirtualizer()
         } else {
@@ -292,12 +330,84 @@ class ListeningEffects {
         }
 
         // 5) Spatial PresetReverb via Media3 AuxEffectInfo (Lush Slowed+Reverb & Cinema Halls)
-        val totalSend = (profile.send + tuning.spatialSendBoost).coerceIn(0f, 0.42f)
+        applyRoomReverb(player, profile, tuning)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun applyHardwareDynamicsProcessing(
+        sessionId: Int,
+        profile: Profile,
+        earGuardEnabled: Boolean
+    ) {
+        if (profile == Profile.ORIGINAL && !earGuardEnabled) {
+            clearDynamicsProcessing()
+            return
+        }
+        try {
+            val dp = dynamicsProcessing ?: run {
+                val cfg = DynamicsProcessing.Config.Builder(
+                    DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                    2,
+                    false, 0, // Pre-EQ handled in 32-bit float processor
+                    true, 3,  // 3-band mastering MBC glue
+                    false, 0, // Post-EQ handled in 32-bit float processor
+                    true      // Hardware -1.0 dBTP safety limiter
+                ).build()
+                DynamicsProcessing(0, sessionId, cfg).also { dynamicsProcessing = it }
+            }
+
+            // Gentle, transparent 3-band mastering glue (Low < 220 Hz, Mid 220–3500 Hz, High > 3500 Hz)
+            val mbc = DynamicsProcessing.Mbc(true, true, 3)
+            val cutoffs = floatArrayOf(220f, 3500f, 20000f)
+            val thresholds = if (profile == Profile.BASS) {
+                floatArrayOf(-16f, -18f, -17f)
+            } else {
+                floatArrayOf(-19f, -20f, -18f)
+            }
+            val ratios = floatArrayOf(1.6f, 1.45f, 1.65f)
+            for (b in 0 until 3) {
+                val band = DynamicsProcessing.MbcBand(
+                    true,
+                    cutoffs[b],
+                    12f,    // attack ms
+                    110f,   // release ms
+                    ratios[b],
+                    thresholds[b],
+                    6f,     // soft knee dB
+                    -90f,   // noise gate threshold off (handled in 32-bit float denoiser)
+                    1.0f,   // expander ratio 1:1
+                    0f,     // pre-gain
+                    0f      // post-gain
+                )
+                mbc.setBand(b, band)
+            }
+            dp.setMbcAllChannelsTo(mbc)
+
+            val limiter = DynamicsProcessing.Limiter(
+                true,
+                true,
+                0,
+                1.0f,   // 1 ms attack
+                60.0f,  // 60 ms release
+                10.0f,  // brickwall ratio
+                -1.0f,  // -1.0 dB ceiling
+                0.0f
+            )
+            dp.setLimiterAllChannelsTo(limiter)
+            hasDynamicsProcessing = dp.setEnabled(true) == AudioEffect.SUCCESS
+            if (!hasDynamicsProcessing) clearDynamicsProcessing()
+        } catch (_: Throwable) {
+            clearDynamicsProcessing()
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun applyRoomReverb(player: ExoPlayer, profile: Profile, tuning: CustomTuning) {
+        val totalSend = (profile.send + tuning.spatialSendBoost).coerceIn(0f, 0.38f)
         if (totalSend <= 0f) {
             clearRoom(player)
             return
         }
-
         try {
             val rev = reverb ?: PresetReverb(0, 0).also { reverb = it }
             rev.preset = if (profile.room != PresetReverb.PRESET_NONE) profile.room else PresetReverb.PRESET_SMALLROOM
@@ -336,6 +446,12 @@ class ListeningEffects {
         loudnessEnhancer = null
     }
 
+    private fun clearDynamicsProcessing() {
+        hasDynamicsProcessing = false
+        try { dynamicsProcessing?.release() } catch (_: Throwable) {}
+        dynamicsProcessing = null
+    }
+
     @OptIn(UnstableApi::class)
     private fun clearRoom(player: ExoPlayer?) {
         hasRoom = false
@@ -351,6 +467,7 @@ class ListeningEffects {
     @OptIn(UnstableApi::class)
     fun release(player: ExoPlayer?) {
         clearRoom(player)
+        clearDynamicsProcessing()
         clearEq()
         clearBassBoost()
         clearVirtualizer()

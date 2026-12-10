@@ -38,6 +38,7 @@ import android.provider.Settings
 import android.util.Base64
 import android.util.Rational
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -136,15 +137,6 @@ class MainActivity : AppCompatActivity() {
     private enum class PendingGoogleAction { NONE, SIGN_IN, DRIVE_BACKUP, DRIVE_RESTORE }
     @Volatile private var pendingGoogleAction: PendingGoogleAction = PendingGoogleAction.NONE
     @Volatile private var pendingDriveBackupPayload: String? = null
-
-    private val cloudRepo: FirebaseCloudRepository by lazy {
-        FirebaseCloudRepository(applicationContext)
-    }
-    private var cloudBackupObserverJob: Job? = null
-    private var firebaseAuthStateListener: FirebaseAuth.AuthStateListener? = null
-    @Volatile private var lastFirebaseCloudSyncMs: Long = 0L
-    @Volatile private var hasFirebaseCloudBackup: Boolean = false
-    @Volatile private var autoSignInAttempted: Boolean = false
 
     private val cloudRepo: FirebaseCloudRepository by lazy {
         FirebaseCloudRepository(applicationContext)
@@ -281,7 +273,6 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
-        registerFirebaseAuthListener()
         registerFirebaseAuthListener()
         applySystemBarContrast(savedTheme)
         wv.loadUrl(STUDIO_PAGE)
@@ -1155,6 +1146,18 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun evalJsSafely(js: String) {
+        if (isFinishing || isDestroyed) return
+        val wv = webView ?: return
+        wv.post {
+            if (!isFinishing && !isDestroyed && webView === wv) {
+                try {
+                    wv.evaluateJavascript(js, null)
+                } catch (_: Throwable) {}
+            }
+        }
+    }
+
     private fun executeAuthorizedGoogleAction(
         accessToken: String,
         action: PendingGoogleAction,
@@ -1163,18 +1166,11 @@ class MainActivity : AppCompatActivity() {
         bgExecutor.submit {
             try {
                 val cached = GoogleDriveBackupManager.getCachedAccount(this)
-                val snapshot = if (!cached.signedIn || cached.email.isBlank()) {
+                if (!cached.signedIn || cached.email.isBlank()) {
                     GoogleDriveBackupManager.fetchUserInfoAndSyncStatus(this, accessToken)
-                } else {
-                    cached
                 }
-                val userJson = snapshot.toJson()
-                webView?.post {
-                    webView?.evaluateJavascript(
-                        "if(window.onFirebaseGoogleUser){window.onFirebaseGoogleUser($userJson);}",
-                        null
-                    )
-                }
+                // Always push merged Firebase + Drive user status so Drive never overwrites Firebase sign-in state
+                pushGoogleUserToWebView(showToast = false)
 
                 when (action) {
                     PendingGoogleAction.DRIVE_BACKUP -> {
@@ -1183,23 +1179,16 @@ class MainActivity : AppCompatActivity() {
                             accessToken,
                             payloadJson.orEmpty()
                         )
-                        val refreshedUser = GoogleDriveBackupManager.getCachedAccount(this).toJson()
-                        webView?.post {
-                            webView?.evaluateJavascript(
-                                "if(window.onFirebaseGoogleUser){window.onFirebaseGoogleUser($refreshedUser,false);}" +
-                                    "if(window.onGoogleDriveBackupResult){window.onGoogleDriveBackupResult(${res.ok},${JSONObject.quote(res.message)},${JSONObject.quote(res.modifiedTime)},${res.sizeBytes});}",
-                                null
-                            )
-                        }
+                        pushGoogleUserToWebView(showToast = false)
+                        evalJsSafely(
+                            "if(window.onGoogleDriveBackupResult){window.onGoogleDriveBackupResult(${res.ok},${JSONObject.quote(res.message)},${JSONObject.quote(res.modifiedTime)},${res.sizeBytes});}"
+                        )
                     }
                     PendingGoogleAction.DRIVE_RESTORE -> {
                         val res = GoogleDriveBackupManager.restoreSingleBackup(this, accessToken)
-                        webView?.post {
-                            webView?.evaluateJavascript(
-                                "if(window.onGoogleDriveRestoreResult){window.onGoogleDriveRestoreResult(${res.ok},${JSONObject.quote(res.payloadJson)},${JSONObject.quote(res.message)},${JSONObject.quote(res.modifiedTime)});}",
-                                null
-                            )
-                        }
+                        evalJsSafely(
+                            "if(window.onGoogleDriveRestoreResult){window.onGoogleDriveRestoreResult(${res.ok},${JSONObject.quote(res.payloadJson)},${JSONObject.quote(res.message)},${JSONObject.quote(res.modifiedTime)});}"
+                        )
                     }
                     else -> Unit
                 }
@@ -1227,11 +1216,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun currentListeningProfile(): String {
-        val raw = ArmacoPlaybackService.playbackSnapshot() ?: return "dolby_cinema"
+        val raw = ArmacoPlaybackService.playbackSnapshot() ?: return "armaco_reference"
         return try {
-            raw.optString("profile", "").trim().ifBlank { "dolby_cinema" }
+            raw.optString("profile", "").trim().ifBlank { "armaco_reference" }
         } catch (_: Exception) {
-            "dolby_cinema"
+            "armaco_reference"
         }
     }
 
@@ -1295,106 +1284,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun pushGoogleUserToWebView(showToast: Boolean) {
         val userJson = buildMergedGoogleUserJson(FirebaseAuthManager.currentUser())
-        webView?.post {
-            webView?.evaluateJavascript(
-                "if(window.onFirebaseGoogleUser){window.onFirebaseGoogleUser($userJson,$showToast);}",
-                null
-            )
-        }
-    }
-
-    private fun registerFirebaseAuthListener() {
-        if (firebaseAuthStateListener != null) return
-        try {
-            val listener = FirebaseAuth.AuthStateListener { auth ->
-                val user = auth.currentUser
-                if (user != null) {
-                    startFirebaseBackupObserver(user)
-                } else {
-                    stopFirebaseBackupObserver()
-                }
-                pushGoogleUserToWebView(showToast = false)
-            }
-            firebaseAuthStateListener = listener
-            Firebase.auth.addAuthStateListener(listener)
-        } catch (_: Exception) {}
-    }
-
-    private fun currentListeningProfile(): String {
-        val raw = ArmacoPlaybackService.playbackSnapshot() ?: return "dolby_cinema"
-        return try {
-            raw.optString("profile", "").trim().ifBlank { "dolby_cinema" }
-        } catch (_: Exception) {
-            "dolby_cinema"
-        }
-    }
-
-    private fun startFirebaseBackupObserver(user: FirebaseUser) {
-        cloudBackupObserverJob?.cancel()
-        val uid = user.uid
-        cloudBackupObserverJob = lifecycleScope.launch {
-            val savedTheme = getSharedPreferences(THEME_PREFS, MODE_PRIVATE)
-                .getString("studio_theme", "obsidian-fury-armaco") ?: "obsidian-fury-armaco"
-            val savedProfile = currentListeningProfile()
-            cloudRepo.upsertUserProfile(
-                displayName = user.displayName ?: "Studio Producer",
-                email = user.email,
-                photoUrl = user.photoUrl?.toString(),
-                activeTheme = savedTheme,
-                listeningProfile = savedProfile
-            )
-            cloudRepo.observePrimaryBackup(uid)
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                }
-                .collect { backup ->
-                    hasFirebaseCloudBackup = backup != null
-                    lastFirebaseCloudSyncMs = (backup?.updatedAt ?: backup?.createdAt)?.toDate()?.time ?: 0L
-                    pushGoogleUserToWebView(showToast = false)
-                }
-        }
-    }
-
-    private fun stopFirebaseBackupObserver() {
-        cloudBackupObserverJob?.cancel()
-        cloudBackupObserverJob = null
-        hasFirebaseCloudBackup = false
-        lastFirebaseCloudSyncMs = 0L
-    }
-
-    private fun buildMergedGoogleUserJson(firebaseUser: FirebaseUser?): String {
-        val driveCached = GoogleDriveBackupManager.getCachedAccount(this)
-        val signedIn = firebaseUser != null || driveCached.signedIn
-        val name = firebaseUser?.displayName?.takeIf { it.isNotBlank() }
-            ?: driveCached.name.ifBlank { if (signedIn) "Studio Producer" else "" }
-        val email = firebaseUser?.email?.takeIf { it.isNotBlank() } ?: driveCached.email
-        val hasDriveBackup = driveCached.lastDriveFileId.isNotBlank() || driveCached.lastDriveBackupMs > 0L
-        return JSONObject()
-            .put("signedIn", signedIn)
-            .put("firebaseSignedIn", firebaseUser != null)
-            .put("uid", firebaseUser?.uid.orEmpty())
-            .put("name", name)
-            .put("email", email)
-            .put("photoUrl", firebaseUser?.photoUrl?.toString().orEmpty())
-            .put("hasDriveBackup", hasDriveBackup)
-            .put("lastDriveBackupMs", driveCached.lastDriveBackupMs)
-            .put("lastDriveSizeBytes", driveCached.lastDriveSizeBytes)
-            .put("hasFirebaseCloudBackup", hasFirebaseCloudBackup)
-            .put("lastFirebaseCloudSyncMs", lastFirebaseCloudSyncMs)
-            .toString()
-    }
-
-    private fun pushGoogleUserToWebView(showToast: Boolean) {
-        val userJson = buildMergedGoogleUserJson(FirebaseAuthManager.currentUser())
-        webView?.post {
-            webView?.evaluateJavascript(
-                "if(window.onFirebaseGoogleUser){window.onFirebaseGoogleUser($userJson,$showToast);}",
-                null
-            )
-        }
+        evalJsSafely("if(window.onFirebaseGoogleUser){window.onFirebaseGoogleUser($userJson,$showToast);}")
     }
 
     private fun notifyGoogleError(message: String, action: PendingGoogleAction) {
@@ -2215,8 +2105,9 @@ class MainActivity : AppCompatActivity() {
                     if (parsedProf.isNotEmpty()) listeningProfile = parsedProf
                 } catch (_: Exception) {}
 
+                val compactedPayload = FirebaseCloudRepository.compactBackupPayload(payloadJson)
                 val result = cloudRepo.saveCloudBackup(
-                    payloadJson = payloadJson,
+                    payloadJson = compactedPayload,
                     activeTheme = activeTheme,
                     listeningProfile = listeningProfile,
                     favoriteCount = favoriteCount,
@@ -2228,20 +2119,14 @@ class MainActivity : AppCompatActivity() {
                     hasFirebaseCloudBackup = true
                     lastFirebaseCloudSyncMs = ts
                     pushGoogleUserToWebView(showToast = false)
-                    webView?.post {
-                        webView?.evaluateJavascript(
-                            "if(window.onFirebaseCloudSyncResult){window.onFirebaseCloudSyncResult(true,${JSONObject.quote("Synced to Firebase Cloud!")},$ts);}",
-                            null
-                        )
-                    }
+                    evalJsSafely(
+                        "if(window.onFirebaseCloudSyncResult){window.onFirebaseCloudSyncResult(true,${JSONObject.quote("Synced to Firebase Cloud!")},$ts);}"
+                    )
                 }.onFailure { err ->
                     val msg = err.message ?: "Firebase Cloud sync failed."
-                    webView?.post {
-                        webView?.evaluateJavascript(
-                            "if(window.onFirebaseCloudSyncResult){window.onFirebaseCloudSyncResult(false,${JSONObject.quote(msg)},0);}",
-                            null
-                        )
-                    }
+                    evalJsSafely(
+                        "if(window.onFirebaseCloudSyncResult){window.onFirebaseCloudSyncResult(false,${JSONObject.quote(msg)},0);}"
+                    )
                 }
             }
             return true
@@ -2398,14 +2283,28 @@ class MainActivity : AppCompatActivity() {
             try {
                 val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                 if (am != null) {
-                    for (dev in am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                    val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    for (dev in devices) {
+                        when (dev.type) {
+                            AudioDeviceInfo.TYPE_USB_HEADSET,
+                            AudioDeviceInfo.TYPE_USB_DEVICE -> return "usb_dac"
+                            else -> Unit
+                        }
+                    }
+                    for (dev in devices) {
+                        when (dev.type) {
+                            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                            AudioDeviceInfo.TYPE_WIRED_HEADSET -> return "wired"
+                            else -> Unit
+                        }
+                    }
+                    for (dev in devices) {
                         when (dev.type) {
                             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
                             AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> return "bluetooth"
-                            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-                            AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                            AudioDeviceInfo.TYPE_USB_HEADSET -> return "wired"
-                            else -> Unit
+                            else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                (dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET || dev.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+                            ) return "bluetooth"
                         }
                     }
                 }
@@ -2414,8 +2313,78 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun performHaptic(kind: String?) {
+            val k = kind?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            runOnUiThread {
+                val target = rootContainer ?: return@runOnUiThread
+                val constant = when (k) {
+                    "confirm", "success" ->
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
+                        else HapticFeedbackConstants.VIRTUAL_KEY
+                    "reject", "error" ->
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT
+                        else HapticFeedbackConstants.LONG_PRESS
+                    "tick", "slider", "toggle" -> HapticFeedbackConstants.CLOCK_TICK
+                    "heavy", "long" -> HapticFeedbackConstants.LONG_PRESS
+                    else -> HapticFeedbackConstants.KEYBOARD_TAP
+                }
+                try {
+                    target.performHapticFeedback(constant)
+                } catch (_: Throwable) {}
+            }
+        }
+
+        @JavascriptInterface
+        fun setNoiseCancelMode(mode: String?, humFilterHz: Int): Boolean {
+            val normalizedMode = ArmacoFloatDspProcessor.NoiseCancelMode.fromId(mode).id
+            val normalizedHum = when (humFilterHz) {
+                50, 60 -> humFilterHz
+                else -> 0
+            }
+            return sendPlaybackCommand(
+                Intent(ArmacoPlaybackService.ACTION_NOISE_CANCEL)
+                    .putExtra("mode", normalizedMode)
+                    .putExtra("hum_hz", normalizedHum)
+            )
+        }
+
+        @JavascriptInterface
+        fun getNoiseCancelState(): String {
+            val snap = ArmacoPlaybackService.playbackSnapshot()
+            if (snap != null) {
+                return JSONObject()
+                    .put("noiseCancelMode", snap.optString("noiseCancelMode", "adaptive"))
+                    .put("humFilterHz", snap.optInt("humFilterHz", 0))
+                    .put("denoiseDb", snap.optDouble("denoiseDb", 0.0))
+                    .put("audioRoute", snap.optString("audioRoute", getConnectedHeadphoneType()))
+                    .put("audioRouteLabel", snap.optString("audioRouteLabel", "Studio Output"))
+                    .put("nativeSpatialActive", snap.optBoolean("nativeSpatialActive", false))
+                    .put("floatDspActive", snap.optBoolean("floatDspActive", true))
+                    .put("dynamicsProcessing", snap.optBoolean("dynamicsProcessing", false))
+                    .toString()
+            }
+            val prefs = getSharedPreferences("armaco_listening", MODE_PRIVATE)
+            val route = getConnectedHeadphoneType()
+            return JSONObject()
+                .put("noiseCancelMode", prefs.getString("noise_cancel_mode", "adaptive") ?: "adaptive")
+                .put("humFilterHz", prefs.getInt("hum_filter_hz", 0))
+                .put("denoiseDb", 0.0)
+                .put("audioRoute", route)
+                .put("audioRouteLabel", when (route) {
+                    "usb_dac" -> "USB-C Hi-Res DAC"
+                    "wired" -> "Wired Hi-Fi DAC"
+                    "bluetooth" -> "Bluetooth Wireless"
+                    else -> "Device Speakers"
+                })
+                .put("nativeSpatialActive", false)
+                .put("floatDspActive", true)
+                .put("dynamicsProcessing", Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                .toString()
+        }
+
+        @JavascriptInterface
         fun setHardwareDolbyProfile(enabled: Boolean) {
-            setListeningProfile(if (enabled) "dolby_cinema" else "original", 0)
+            setListeningProfile(if (enabled) "armaco_reference" else "original", 0)
         }
 
         @JavascriptInterface
