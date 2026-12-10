@@ -1373,7 +1373,41 @@
     renderRecentSearches();
   }
 
+  function initUpperBarCollapseArrow() {
+    const wrap = document.getElementById('v7UpperHeaderWrap');
+    const btn = document.getElementById('btnV7ToggleUpperBar');
+    const txt = document.getElementById('v7UpperBarToggleText');
+    if (!wrap || !btn || btn.dataset.wiredUpperBar === '1') return;
+    btn.dataset.wiredUpperBar = '1';
+
+    const STORAGE_KEY = 'tb_upper_bar_collapsed';
+    const applyState = (collapsed) => {
+      wrap.classList.toggle('is-upper-collapsed', collapsed);
+      btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      btn.setAttribute('aria-label', collapsed ? 'Show upper player bar' : 'Hide upper player bar');
+      if (txt) txt.textContent = collapsed ? 'Show Bar' : 'Hide Bar';
+    };
+
+    let initialCollapsed = false;
+    try {
+      initialCollapsed = localStorage.getItem(STORAGE_KEY) === '1';
+    } catch (_) {}
+    applyState(initialCollapsed);
+
+    btn.addEventListener('click', () => {
+      const next = !wrap.classList.contains('is-upper-collapsed');
+      applyState(next);
+      try {
+        localStorage.setItem(STORAGE_KEY, next ? '1' : '0');
+      } catch (_) {}
+      try {
+        if (navigator.vibrate) navigator.vibrate(10);
+      } catch (_) {}
+    });
+  }
+
   const boot = () => {
+    initUpperBarCollapseArrow();
     initSakuroStatsHud();
     wireMiniPlayerProgressRail();
     wireShortcuts();

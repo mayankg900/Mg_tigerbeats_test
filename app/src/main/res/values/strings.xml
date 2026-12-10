@@ -15,4 +15,6 @@
     <string name="widget_open_youtube_desc">Open ad-free YouTube app</string>
     <string name="widget_open_studio_desc">Open TigerBeats Studio</string>
     <string name="widget_description">Liquid 3D music player widget with metallic silver glow border, live artwork, playback controls, and 1-tap YouTube app shortcut.</string>
+    <string name="converter_activity_label">TigerBeats Converter</string>
+    <string name="widget_provider_label">TigerBeats Music Widget</string>
 </resources>

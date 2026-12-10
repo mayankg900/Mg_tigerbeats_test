@@ -19,6 +19,20 @@
   font-style: normal;
   font-display: swap;
 }
+@font-face {
+  font-family: 'ArmacoCalligraphy';
+  src: url('great_vibes.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'ArmacoEditorial';
+  src: url('playfair_display.ttf') format('truetype');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
 
 html, body {
   max-width: 100%;
@@ -213,6 +227,24 @@ html:not(.light-theme) #v7PlayerBrandRow .animate-pulse {
   gap: 6px !important;
 }
 
+@media (max-width: 640px) {
+  #v7PlayerActions {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  #v7PlayerActions::-webkit-scrollbar {
+    display: none;
+  }
+  #v7PlayerActions > * {
+    flex-shrink: 0;
+  }
+}
+
 html:not(.light-theme) #btnBackToPortalPlayer,
 html:not(.light-theme) #v7PlayerActions .daw-btn {
   min-height: 34px;
@@ -327,21 +359,31 @@ html:not(.light-theme) #v11ModernGlassCard.is-live {
 }
 
 html:not(.light-theme) #v7PlayerTitle {
+  font-family: 'ArmacoEditorial', Georgia, serif !important;
   color: var(--tb-text) !important;
-  font-size: clamp(1rem, 3.8vw, 1.18rem) !important;
-  font-weight: 800 !important;
-  letter-spacing: -0.015em !important;
-  line-height: 1.3 !important;
+  font-size: clamp(1.06rem, 4.1vw, 1.28rem) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.01em !important;
+  line-height: 1.28 !important;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.72);
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+html.light-theme #v7PlayerTitle {
+  font-family: 'ArmacoEditorial', Georgia, serif !important;
+  color: #2A0E1E !important;
+  font-size: clamp(1.06rem, 4.1vw, 1.28rem) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.01em !important;
+}
+
 html:not(.light-theme) #v7PlayerSub {
   color: var(--tb-text-muted) !important;
   font-size: 10.5px !important;
-  letter-spacing: 0.03em !important;
+  letter-spacing: 0.035em !important;
 }
 
 html:not(.light-theme) #v7TimeCur {
@@ -562,7 +604,7 @@ html.obsidian-fury-armaco body::before {
   }
 }
 
-/* Light edge vignette ONLY at bottom — keeps Car and Moon completely crisp and unblurred */
+/* Balanced Crimson + Moonlit Silver-Blue edge aura — keeps Car and Moon completely crisp and unblurred */
 html.obsidian-fury-armaco body::after {
   content: "";
   position: fixed;
@@ -570,9 +612,10 @@ html.obsidian-fury-armaco body::after {
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 62% 38% at 18% 42%, rgba(255, 10, 51, 0.14), transparent 62%),
-    radial-gradient(ellipse 54% 36% at 84% 20%, rgba(30, 150, 255, 0.14), transparent 60%),
-    linear-gradient(180deg, rgba(2, 3, 7, 0.16) 0%, rgba(2, 3, 7, 0.04) 32%, rgba(2, 3, 7, 0.36) 64%, rgba(2, 3, 7, 0.84) 100%);
+    radial-gradient(ellipse 60% 38% at 16% 42%, rgba(232, 36, 75, 0.11), transparent 62%),
+    radial-gradient(ellipse 58% 40% at 84% 18%, rgba(94, 168, 255, 0.18), transparent 60%),
+    radial-gradient(ellipse 52% 32% at 50% 8%, rgba(220, 233, 250, 0.08), transparent 56%),
+    linear-gradient(180deg, rgba(3, 5, 11, 0.14) 0%, rgba(3, 5, 11, 0.04) 32%, rgba(3, 6, 14, 0.34) 64%, rgba(3, 5, 11, 0.84) 100%);
 }
 
 /* Keep the photorealistic Lambo + Moon scene razor-sharp without hazy mesh or wireframe wash */
@@ -583,19 +626,20 @@ html.obsidian-fury-armaco .tb-lambo-svg {
   opacity: 0.08 !important;
 }
 
-/* Crystal-clear transparent upper stage (ZERO blur) so Car & Moon show sharply behind the Player */
+/* Crystal-clear transparent upper stage (ZERO blur) with Brushed Silver-Blue × Crimson trim */
 html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel {
   background:
-    linear-gradient(180deg, rgba(2, 3, 7, 0.24) 0%, rgba(2, 3, 7, 0.10) 34%, rgba(2, 3, 7, 0.34) 58%, rgba(2, 3, 8, 0.78) 100%) !important;
+    linear-gradient(180deg, rgba(4, 8, 18, 0.22) 0%, rgba(3, 6, 14, 0.09) 34%, rgba(4, 8, 18, 0.34) 58%, rgba(3, 6, 14, 0.78) 100%) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  border: 1px solid rgba(226, 234, 246, 0.26) !important;
-  border-top: 2px solid rgba(255, 18, 56, 0.92) !important;
+  border: 1px solid rgba(186, 214, 248, 0.32) !important;
+  border-top: 1.5px solid rgba(125, 194, 255, 0.68) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -1px 0 rgba(30, 150, 255, 0.26),
+    inset 0 1px 0 rgba(226, 239, 255, 0.30),
+    inset 0 -1px 0 rgba(94, 168, 255, 0.28),
     0 20px 48px -18px rgba(0, 0, 0, 0.92),
-    0 0 34px -10px rgba(255, 10, 51, 0.36) !important;
+    0 0 34px -12px rgba(94, 168, 255, 0.26),
+    0 0 28px -14px rgba(232, 36, 75, 0.24) !important;
 }
 
 html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel::before {
@@ -610,7 +654,7 @@ html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel::before {
   z-index: 4;
 }
 
-/* Subtle GPU-accelerated water-reflection shimmer across lower obsidian stage */
+/* Subtle GPU-accelerated moonlit silver-blue & ruby water-reflection shimmer across lower obsidian stage */
 html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel::after {
   content: "";
   position: absolute;
@@ -623,12 +667,12 @@ html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel::after {
   background:
     repeating-linear-gradient(
       180deg,
-      rgba(255, 24, 72, 0.06) 0px,
-      rgba(255, 24, 72, 0.06) 2px,
+      rgba(125, 211, 252, 0.07) 0px,
+      rgba(125, 211, 252, 0.07) 2px,
       transparent 2px,
       transparent 10px,
-      rgba(30, 150, 255, 0.06) 10px,
-      rgba(30, 150, 255, 0.06) 12px,
+      rgba(232, 36, 75, 0.05) 10px,
+      rgba(232, 36, 75, 0.05) 12px,
       transparent 12px,
       transparent 20px
     );
@@ -637,7 +681,7 @@ html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel::after {
 }
 
 html.obsidian-fury-armaco #v7PlayerBrandRow .font-display {
-  background: linear-gradient(95deg, #FFFFFF 0%, #E2EAF6 34%, #FF3B6E 68%, #FF0A33 100%) !important;
+  background: linear-gradient(95deg, #F8FBFF 0%, #D4E5FA 32%, #7CC4FF 64%, #FF4D6D 100%) !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
   color: transparent !important;
@@ -646,64 +690,68 @@ html.obsidian-fury-armaco #v7PlayerBrandRow .font-display {
 
 html.obsidian-fury-armaco #v7Deck {
   background:
-    radial-gradient(circle at 22% 18%, rgba(255, 10, 51, 0.28), transparent 50%),
-    radial-gradient(circle at 82% 20%, rgba(30, 150, 255, 0.24), transparent 50%),
-    radial-gradient(circle at 50% 50%, rgba(6, 8, 16, 0.66) 0%, rgba(2, 3, 7, 0.80) 100%) !important;
-  border: 1.5px solid rgba(255, 40, 82, 0.56) !important;
+    radial-gradient(circle at 22% 18%, rgba(232, 36, 75, 0.22), transparent 50%),
+    radial-gradient(circle at 82% 20%, rgba(94, 168, 255, 0.28), transparent 52%),
+    radial-gradient(circle at 50% 82%, rgba(200, 220, 246, 0.12), transparent 54%),
+    radial-gradient(circle at 50% 50%, rgba(8, 12, 24, 0.66) 0%, rgba(3, 5, 12, 0.80) 100%) !important;
+  border: 1.5px solid rgba(180, 212, 248, 0.48) !important;
   box-shadow:
     0 20px 48px rgba(0, 0, 0, 0.88),
-    0 0 0 1px rgba(255, 10, 51, 0.48),
-    0 0 28px rgba(255, 10, 51, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
+    0 0 0 1px rgba(94, 168, 255, 0.34),
+    0 0 28px rgba(94, 168, 255, 0.24),
+    0 0 24px rgba(232, 36, 75, 0.18),
+    inset 0 1px 0 rgba(232, 244, 255, 0.34) !important;
 }
 
 html.obsidian-fury-armaco #v7Deck.is-playing-deck {
-  border-color: rgba(255, 28, 72, 0.90) !important;
+  border-color: rgba(125, 211, 252, 0.82) !important;
   box-shadow:
     0 24px 54px rgba(0, 0, 0, 0.92),
-    0 0 42px rgba(255, 10, 51, 0.52),
-    0 0 32px rgba(30, 150, 255, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.34) !important;
+    0 0 38px rgba(94, 168, 255, 0.42),
+    0 0 34px rgba(232, 36, 75, 0.36),
+    inset 0 1px 0 rgba(236, 246, 255, 0.44) !important;
 }
 
 html.obsidian-fury-armaco #v7CenterMgSpin {
-  background: linear-gradient(135deg, #FFFFFF 0%, #FF2E78 24%, #FF0A33 50%, #B84DFF 76%, #1E96FF 100%) !important;
+  background: linear-gradient(135deg, #F8FBFF 0%, #93C5FD 26%, #DCE9FA 48%, #F43F5E 76%, #2563EB 100%) !important;
   box-shadow:
-    0 0 0 2px rgba(2, 3, 7, 0.96),
-    0 0 24px rgba(255, 10, 51, 0.62),
-    0 0 24px rgba(30, 150, 255, 0.40) !important;
+    0 0 0 2px rgba(3, 5, 12, 0.96),
+    0 0 22px rgba(94, 168, 255, 0.56),
+    0 0 22px rgba(232, 36, 75, 0.42) !important;
 }
 
-/* Crisp low-overhead dark glass on cards & docks (zero heavy GPU blur) */
+/* Crisp low-overhead obsidian-slate glass with brushed silver-blue rim (zero harsh red boxes) */
 html.obsidian-fury-armaco #v11ModernGlassCard,
 html.obsidian-fury-armaco #v10ThemeDock,
 html.obsidian-fury-armaco #v7BottomNav,
 html.obsidian-fury-armaco #v94MainBottomNav {
-  background: linear-gradient(165deg, rgba(6, 8, 16, 0.72) 0%, rgba(2, 3, 8, 0.86) 100%) !important;
-  border-color: rgba(255, 26, 68, 0.38) !important;
+  background: linear-gradient(165deg, rgba(9, 14, 28, 0.74) 0%, rgba(3, 6, 14, 0.88) 100%) !important;
+  border-color: rgba(164, 204, 248, 0.32) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
 html.obsidian-fury-armaco #btnBackToPortalPlayer,
 html.obsidian-fury-armaco #v7PlayerActions .daw-btn {
-  background: rgba(4, 6, 12, 0.68) !important;
+  background: rgba(7, 12, 24, 0.72) !important;
+  border-color: rgba(176, 208, 246, 0.30) !important;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
 }
 
 html.obsidian-fury-armaco .v11-play-btn {
-  background: linear-gradient(145deg, #FF3B66 0%, #FF0A33 46%, #8F001F 100%) !important;
+  background: linear-gradient(145deg, #DCE9FA 0%, #F43F5E 32%, #BE123C 66%, #2563EB 100%) !important;
   box-shadow:
-    0 0 28px rgba(255, 10, 51, 0.66),
+    0 0 26px rgba(94, 168, 255, 0.44),
+    0 0 24px rgba(232, 36, 75, 0.46),
     0 10px 26px rgba(0, 0, 0, 0.82),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.54) !important;
 }
 
 html.obsidian-fury-armaco #v7SeekSlider,
 html.obsidian-fury-armaco #v7SpeedSlider,
 html.obsidian-fury-armaco #v7PitchSlider,
 html.obsidian-fury-armaco #v7ReverbSlider {
-  background: linear-gradient(90deg, rgba(255, 10, 51, 0.94) 0%, rgba(255, 46, 120, 0.84) 36%, rgba(184, 77, 255, 0.78) 68%, rgba(30, 150, 255, 0.92) 100%) !important;
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.94) 0%, rgba(125, 211, 252, 0.92) 30%, rgba(220, 233, 250, 0.92) 52%, rgba(244, 63, 94, 0.90) 78%, rgba(190, 18, 60, 0.94) 100%) !important;
 }
 
 /* ============================================================================
@@ -776,16 +824,16 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
   content: "";
   position: absolute;
   top: 0;
-  left: 12%;
-  right: 12%;
+  left: 10%;
+  right: 10%;
   height: 2px;
-  background: linear-gradient(90deg, rgba(0, 242, 254, 0) 0%, #00F2FE 30%, #ECFEFF 50%, #43E8D2 72%, rgba(16, 185, 129, 0) 100%);
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0) 0%, #3B82F6 20%, #22D3EE 42%, #F0F9FF 54%, #34D399 78%, rgba(52, 211, 153, 0) 100%);
   pointer-events: none;
   z-index: 4;
 }
 
 html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v7PlayerBrandRow .font-display {
-  background: linear-gradient(95deg, #ECFEFF 0%, #43E8D2 45%, #00F2FE 76%, #10B981 100%) !important;
+  background: linear-gradient(95deg, #F8FAFC 0%, #DCE8F5 30%, #22D3EE 66%, #34D399 100%) !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
   color: transparent !important;
@@ -956,14 +1004,14 @@ html.armaco-gold-theme #v7ScreenPlayer > .studio-panel::before {
   left: 10%;
   right: 10%;
   height: 2px;
-  background: linear-gradient(90deg, rgba(229, 184, 75, 0) 0%, #E5B84B 24%, #FFF9E2 50%, #E5B84B 76%, rgba(229, 184, 75, 0) 100%);
-  box-shadow: 0 0 16px rgba(255, 240, 190, 0.65);
+  background: linear-gradient(90deg, rgba(147, 197, 253, 0) 0%, #93C5FD 16%, #E6B94C 36%, #FFFBEB 52%, #E6B94C 70%, #93C5FD 86%, rgba(147, 197, 253, 0) 100%);
+  box-shadow: 0 0 16px rgba(255, 240, 190, 0.58);
   pointer-events: none;
   z-index: 4;
 }
 
 html.armaco-gold-theme #v7PlayerBrandRow .font-display {
-  background: linear-gradient(95deg, #FFF9E2 0%, #F7D774 42%, #E5B84B 74%, #C78D1F 100%) !important;
+  background: linear-gradient(95deg, #FFFBEB 0%, #F7D774 36%, #E6B94C 68%, #93C5FD 100%) !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
   color: transparent !important;
@@ -1034,29 +1082,31 @@ html.light-theme #v10ThemeDock .v10-theme-chip.active {
 
 html.light-theme #v7ScreenPlayer > .studio-panel {
   border-radius: 34px !important;
-  border: 1.5px solid rgba(225, 29, 116, 0.28) !important;
+  border: 1.5px solid rgba(212, 155, 75, 0.34) !important;
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.95),
-    0 24px 54px -18px rgba(157, 23, 77, 0.22) !important;
+    inset 0 2px 0 rgba(255, 255, 255, 0.96),
+    0 24px 54px -18px rgba(157, 23, 77, 0.20),
+    0 0 28px -12px rgba(212, 155, 75, 0.22) !important;
 }
 
 html.light-theme #v7Deck {
   border-radius: 50% !important;
-  border: 2px solid rgba(225, 29, 116, 0.36) !important;
+  border: 2px solid rgba(212, 155, 75, 0.44) !important;
   box-shadow:
-    0 22px 46px rgba(157, 23, 77, 0.20),
-    0 0 0 6px rgba(255, 255, 255, 0.52),
-    inset 0 2px 4px rgba(255, 255, 255, 0.88) !important;
+    0 22px 46px rgba(157, 23, 77, 0.18),
+    0 0 0 6px rgba(255, 250, 244, 0.62),
+    inset 0 2px 4px rgba(255, 255, 255, 0.92) !important;
 }
 
 html.light-theme #btnV7PlayPause,
 html.light-theme #btnV7PlayPause.v11-play-orb-modern {
   border-radius: 999px !important;
-  background: linear-gradient(145deg, #FF7EB3 0%, #E11D74 54%, #9D174D 100%) !important;
+  background: linear-gradient(145deg, #F6C87A 0%, #EC4899 38%, #BE185D 100%) !important;
   color: #FFFFFF !important;
   box-shadow:
-    0 12px 26px rgba(225, 29, 116, 0.34),
-    inset 0 2px 2px rgba(255, 255, 255, 0.60) !important;
+    0 12px 26px rgba(215, 25, 75, 0.30),
+    0 0 18px rgba(212, 155, 75, 0.26),
+    inset 0 2px 2px rgba(255, 255, 255, 0.65) !important;
 }
 
 html.light-theme #v94MainBottomNav {
@@ -2092,40 +2142,40 @@ html.armaco-dark-theme .tb-lib-row.is-current-track {
 
 .tb-yt-script-line {
   display: inline-block;
-  font-family: 'ArmacoScript', 'Dancing Script', 'Segoe Script', 'Brush Script MT', cursive;
-  font-size: clamp(27px, 7.2vw, 36px);
-  font-weight: 700;
-  line-height: 1.18;
-  letter-spacing: 0.015em;
-  padding: 2px 6px;
+  font-family: 'ArmacoCalligraphy', 'ArmacoScript', 'Dancing Script', 'Segoe Script', cursive;
+  font-size: clamp(30px, 8vw, 40px);
+  font-weight: 400;
+  line-height: 1.24;
+  letter-spacing: 0.025em;
+  padding: 2px 8px;
   background: linear-gradient(
     96deg,
-    #FF2457 0%,
-    #FF6B4A 22%,
-    #FFB563 44%,
-    #FFF4DF 64%,
-    #FF934F 82%,
-    #E11D48 100%
+    #DCE9FA 0%,
+    #7DD3FC 16%,
+    #FFB563 40%,
+    #FFF6E5 58%,
+    #FF6B6B 80%,
+    #E8244B 100%
   );
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 2px 10px rgba(255, 86, 68, 0.44)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.92));
+  filter: drop-shadow(0 2px 10px rgba(255, 112, 96, 0.40)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.92));
 }
 
 html.light-theme .tb-yt-script-line {
   background: linear-gradient(
     96deg,
-    #BE123C 0%,
-    #E11D48 26%,
-    #EA580C 52%,
-    #D97706 74%,
-    #9F1239 100%
+    #9F1239 0%,
+    #D7194B 28%,
+    #D49B4B 56%,
+    #C2410C 80%,
+    #881337 100%
   );
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 1px 6px rgba(255, 244, 223, 0.92)) drop-shadow(0 2px 6px rgba(190, 24, 93, 0.22));
+  filter: drop-shadow(0 1px 6px rgba(255, 248, 240, 0.95)) drop-shadow(0 2px 6px rgba(190, 24, 93, 0.20));
 }
 
 .tb-yt-square-grid {
@@ -2844,5 +2894,184 @@ html.light-theme .tb-gem-chat-input {
   border-color: rgba(225, 29, 116, 0.24);
   color: #3B0A22;
 }
+
+/* ============================================================================
+   11. CALLIGRAPHY ACCENTS, MULTI-TONE LINE DIVIDERS & PC-STYLE UPPER BAR ARROW
+   ============================================================================ */
+.tb-calligraphy-tagline {
+  font-family: 'ArmacoCalligraphy', 'ArmacoScript', cursive;
+  font-size: clamp(18px, 4.6vw, 23px);
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  line-height: 1.15;
+  background: linear-gradient(95deg, var(--tb-chrome, #DCE9FA) 0%, var(--tb-accent-2, #5EA8FF) 46%, var(--tb-accent, #E8244B) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.55));
+}
+
+html.light-theme .tb-calligraphy-tagline {
+  background: linear-gradient(95deg, #9D174D 0%, #D49B4B 52%, #BE123C 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: none;
+}
+
+/* Harmonized dual-tone horizontal divider line inside DSP profile rack */
+html:not(.light-theme) #v7Profiles > div.border-t {
+  border-top-color: transparent !important;
+  position: relative;
+}
+html:not(.light-theme) #v7Profiles > div.border-t::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 6%;
+  right: 6%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, rgba(var(--tb-accent-2-rgb, 94, 168, 255), 0.52) 28%, var(--tb-chrome, #DCE9FA) 50%, rgba(var(--tb-accent-rgb, 232, 36, 75), 0.52) 72%, transparent 100%);
+  pointer-events: none;
+}
+
+/* Lambo Aurora Silver-Blue × Crimson active highlight balance across tabs, chips & leveler */
+html.obsidian-fury-armaco .tb-stage-tab.is-active,
+html.obsidian-fury-armaco #v7Profiles .vibe-version-btn.active,
+html.obsidian-fury-armaco #v7Profiles .vibe-version-btn[aria-pressed="true"],
+html.obsidian-fury-armaco #v94MainBottomNav .v7-nav-tab[aria-selected="true"],
+html.obsidian-fury-armaco #v94MainBottomNav .v7-nav-tab.active {
+  background: linear-gradient(135deg, rgba(94, 168, 255, 0.28) 0%, rgba(220, 233, 250, 0.14) 48%, rgba(232, 36, 75, 0.26) 100%) !important;
+  border-color: rgba(147, 197, 253, 0.72) !important;
+  box-shadow:
+    0 4px 16px rgba(94, 168, 255, 0.22),
+    inset 0 1px 0 rgba(236, 246, 255, 0.32) !important;
+}
+
+html.obsidian-fury-armaco .tb-leveler-fill {
+  background: linear-gradient(90deg, #3B82F6 0%, #7DD3FC 38%, #DCE9FA 64%, #F43F5E 100%) !important;
+}
+
+html.obsidian-fury-armaco .tb-leveler-icon {
+  color: #7DD3FC !important;
+}
+
+html.obsidian-fury-armaco #v7TimeCur {
+  color: #93C5FD !important;
+}
+
+/* PC-Style Collapsible Upper Bar Container & Toggle Arrow Handle */
+.tb-upper-bar-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.tb-upper-bar-content {
+  width: 100%;
+  max-height: 220px;
+  opacity: 1;
+  transform: translateY(0);
+  overflow: visible;
+  transition: max-height 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, transform 240ms ease, padding 240ms ease;
+}
+
+.tb-upper-bar-wrap.is-upper-collapsed .tb-upper-bar-content {
+  max-height: 0 !important;
+  opacity: 0 !important;
+  transform: translateY(-8px);
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  pointer-events: none;
+}
+
+.tb-upper-bar-handle-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: -2px;
+}
+
+.tb-upper-bar-handle-row::before,
+.tb-upper-bar-handle-row::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, var(--tb-chrome-dim, rgba(186, 214, 248, 0.28)) 50%, transparent 100%);
+  pointer-events: none;
+}
+
+.tb-upper-bar-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 48px;
+  min-height: 26px;
+  padding: 2px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--tb-chrome-dim, rgba(186, 214, 248, 0.34));
+  background: linear-gradient(180deg, rgba(14, 22, 38, 0.72), rgba(6, 10, 20, 0.86));
+  color: var(--tb-chrome, #DCE9FA);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
+  cursor: pointer;
+  position: relative;
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.20);
+  transition: transform 160ms ease, border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+}
+
+/* Expand invisible touch hit target to full 48dp accessibility height without bloating visual chrome */
+.tb-upper-bar-arrow::after {
+  content: "";
+  position: absolute;
+  inset: -11px -8px;
+}
+
+.tb-upper-bar-arrow:active {
+  transform: scale(0.94);
+}
+
+.tb-upper-bar-arrow:hover,
+.tb-upper-bar-arrow:focus-visible {
+  border-color: var(--tb-accent-2, #5EA8FF);
+  box-shadow: 0 0 14px rgba(var(--tb-accent-2-rgb, 94, 168, 255), 0.32);
+  outline: none;
+}
+
+.tb-upper-arrow-chevron {
+  display: inline-block;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--tb-accent-2, #7DD3FC);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tb-upper-bar-wrap.is-upper-collapsed .tb-upper-arrow-chevron {
+  transform: rotate(180deg);
+  color: var(--tb-accent, #E8244B);
+}
+
+html.light-theme .tb-upper-bar-arrow {
+  background: linear-gradient(180deg, rgba(255, 252, 250, 0.94), rgba(252, 236, 242, 0.92));
+  border-color: rgba(212, 155, 75, 0.42);
+  color: #6E334E;
+  box-shadow: 0 4px 12px rgba(157, 23, 77, 0.12), inset 0 1px 0 #FFFFFF;
+}
+
+html.light-theme .tb-upper-arrow-chevron {
+  color: #D7194B;
+}
+
 
 

@@ -913,7 +913,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        val inPip = isInPictureInPictureMode
         // Never pause WebView while WebAudio/Studio playback is active, otherwise background audio cuts repeatedly.
         if (!inPip && !webAudioActive) {
             try { webView?.onPause() } catch (_: Throwable) {}

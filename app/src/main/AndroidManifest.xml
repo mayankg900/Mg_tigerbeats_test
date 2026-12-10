@@ -54,7 +54,7 @@
         <activity
             android:name=".ConverterActivity"
             android:exported="true"
-            android:label="TigerBeats Converter"
+            android:label="@string/converter_activity_label"
             android:theme="@style/Theme.TigerBeatsStudio">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -104,7 +104,7 @@
             android:name=".TigerBeatsStudioWidgetProvider"
             android:enabled="true"
             android:exported="true"
-            android:label="TigerBeats Music Widget">
+            android:label="@string/widget_provider_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.example.ACTION_WIDGET_REFRESH" />

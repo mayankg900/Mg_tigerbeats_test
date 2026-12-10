@@ -11,26 +11,26 @@
  */
 
 :root {
-  /* 6. DEFAULT: OBSIDIAN 3D — RESTORED & ELEVATED 3D Liquid Glass (Electric Cyan × Emerald × Deep Midnight Navy) */
-  --tb-bg-deep: #040812;
-  --tb-bg-carbon: #081326;
-  --tb-surface-1: rgba(10, 22, 44, 0.66);
-  --tb-surface-2: rgba(5, 11, 24, 0.78);
-  --tb-surface-glass: rgba(8, 19, 38, 0.64);
-  --tb-chrome: #A5F3FC;
-  --tb-chrome-dim: rgba(67, 232, 210, 0.24);
-  --tb-accent: #00F2FE;
-  --tb-accent-rgb: 0, 242, 254;
+  /* 6. DEFAULT: OBSIDIAN 3D — Aerospace Titanium Silver × Glacier Cyan × Emerald Mint × Deep Sapphire */
+  --tb-bg-deep: #030712;
+  --tb-bg-carbon: #081428;
+  --tb-surface-1: rgba(10, 23, 44, 0.68);
+  --tb-surface-2: rgba(5, 11, 24, 0.80);
+  --tb-surface-glass: rgba(8, 19, 38, 0.66);
+  --tb-chrome: #DCE8F5;
+  --tb-chrome-dim: rgba(186, 230, 253, 0.28);
+  --tb-accent: #22D3EE;
+  --tb-accent-rgb: 34, 211, 238;
   --tb-accent-deep: #0E7490;
-  --tb-accent-2: #10B981;
-  --tb-accent-2-rgb: 16, 185, 129;
-  --tb-accent-3: #43E8D2;
+  --tb-accent-2: #34D399;
+  --tb-accent-2-rgb: 52, 211, 153;
+  --tb-accent-3: #60A5FA;
   --tb-accent-aurora: #38BDF8;
-  --tb-text: #ECFEFF;
-  --tb-text-muted: #8BB8CC;
-  --tb-play-bg: linear-gradient(145deg, #67F9E8 0%, #00F2FE 46%, #10B981 100%);
+  --tb-text: #F0F9FF;
+  --tb-text-muted: #98B8CE;
+  --tb-play-bg: linear-gradient(145deg, #E0F7FF 0%, #22D3EE 44%, #10B981 100%);
   --tb-play-text: #03131A;
-  --tb-slider-grad: linear-gradient(90deg, #10B981 0%, #43E8D2 48%, #00F2FE 100%);
+  --tb-slider-grad: linear-gradient(90deg, #3B82F6 0%, #22D3EE 42%, #DCE8F5 70%, #34D399 100%);
 
   /* Bespoke Geometry Tokens — Obsidian 3D: Sculpted 3D Liquid Spheres & Deep Floating Glass */
   --tb-radius-stage: 30px;
@@ -67,47 +67,47 @@
   --liquid-pill-bg: rgba(8, 20, 40, 0.72);
 }
 
-/* 1. LAMBO AURORA — Photorealistic Red Lambo × Moonlit Waterfall × Deep Obsidian Glass */
+/* 1. LAMBO AURORA (OBSIDIAN FURY) — Crimson Ruby × Brushed Silver-Chrome × Moonlit Ice-Blue */
 :root.obsidian-fury-armaco {
-  --bg-deep: #020307;
-  --bg-secondary: #060810;
-  --panel-primary: #090B14;
-  --panel-elevated: #111422;
-  --graphite: #1E2436;
-  --crimson: #FF0A33;
-  --blood-red: #7A0019;
-  --rose-highlight: #FF2E78;
-  --aurora-violet: #B84DFF;
-  --electric-blue: #1E96FF;
-  --metallic-silver: #E2EAF6;
-  --text-primary: #F8FAFF;
-  --text-secondary: #A9B5CC;
-  --success: #22E56D;
-  --warning: #FFC83D;
-  --danger: #FF0A33;
+  --bg-deep: #03050B;
+  --bg-secondary: #070B16;
+  --panel-primary: #0A101E;
+  --panel-elevated: #121B2E;
+  --graphite: #202C42;
+  --crimson: #E8244B;
+  --blood-red: #881337;
+  --rose-highlight: #FB4E7A;
+  --aurora-violet: #93C5FD;
+  --electric-blue: #5EA8FF;
+  --metallic-silver: #DCE9FA;
+  --text-primary: #F4F8FF;
+  --text-secondary: #AFC2DC;
+  --success: #34D399;
+  --warning: #FBBF24;
+  --danger: #F43F5E;
 
-  --tb-bg-deep: #020307;
-  --tb-bg-carbon: #060810;
-  --tb-surface-1: rgba(7, 9, 16, 0.72);
-  --tb-surface-2: rgba(2, 3, 8, 0.86);
-  --tb-surface-glass: rgba(5, 7, 14, 0.68);
-  --tb-chrome: #E2EAF6;
-  --tb-chrome-dim: rgba(226, 234, 246, 0.24);
-  --tb-accent: #FF1238;
-  --tb-accent-rgb: 255, 18, 56;
-  --tb-accent-deep: #7A0019;
-  --tb-accent-2: #1E96FF;
-  --tb-accent-2-rgb: 30, 150, 255;
-  --tb-accent-3: #FF2E78;
-  --tb-accent-3-rgb: 255, 46, 120;
-  --tb-accent-aurora: #B84DFF;
-  --tb-accent-aurora-rgb: 184, 77, 255;
-  --tb-chrome-blade: linear-gradient(90deg, rgba(255, 46, 120, 0) 0%, rgba(255, 46, 120, 0.78) 14%, rgba(255, 10, 51, 0.98) 36%, rgba(240, 246, 255, 1) 52%, rgba(184, 77, 255, 0.88) 70%, rgba(30, 150, 255, 0.94) 86%, rgba(30, 150, 255, 0) 100%);
-  --tb-text: #F8FAFF;
-  --tb-text-muted: #A9B5CC;
-  --tb-play-bg: linear-gradient(145deg, #FF3B66 0%, #FF0A33 44%, #8F001F 100%);
+  --tb-bg-deep: #03050B;
+  --tb-bg-carbon: #070C18;
+  --tb-surface-1: rgba(9, 14, 28, 0.72);
+  --tb-surface-2: rgba(3, 6, 14, 0.86);
+  --tb-surface-glass: rgba(7, 12, 24, 0.70);
+  --tb-chrome: #DCE9FA;
+  --tb-chrome-dim: rgba(180, 210, 246, 0.30);
+  --tb-accent: #E8244B;
+  --tb-accent-rgb: 232, 36, 75;
+  --tb-accent-deep: #881337;
+  --tb-accent-2: #5EA8FF;
+  --tb-accent-2-rgb: 94, 168, 255;
+  --tb-accent-3: #C8DCF6;
+  --tb-accent-3-rgb: 200, 220, 246;
+  --tb-accent-aurora: #7DD3FC;
+  --tb-accent-aurora-rgb: 125, 211, 252;
+  --tb-chrome-blade: linear-gradient(90deg, rgba(94, 168, 255, 0) 0%, rgba(94, 168, 255, 0.88) 18%, rgba(220, 233, 250, 0.96) 38%, rgba(232, 36, 75, 0.95) 54%, rgba(220, 233, 250, 0.94) 72%, rgba(125, 211, 252, 0.86) 88%, rgba(125, 211, 252, 0) 100%);
+  --tb-text: #F4F8FF;
+  --tb-text-muted: #AFC2DC;
+  --tb-play-bg: linear-gradient(145deg, #DCE9FA 0%, #F43F5E 32%, #BE123C 64%, #2563EB 100%);
   --tb-play-text: #FFFFFF;
-  --tb-slider-grad: linear-gradient(90deg, #8F001F 0%, #FF0A33 34%, #FF2E78 66%, #1E96FF 100%);
+  --tb-slider-grad: linear-gradient(90deg, #3B82F6 0%, #7DD3FC 28%, #DCE9FA 52%, #F43F5E 78%, #BE123C 100%);
 
   /* Bespoke Geometry Tokens — Lambo Aurora: Sharp Angular Supercar Cockpit */
   --tb-radius-stage: 16px;
@@ -122,25 +122,25 @@
   --tb-stage-blur: 0px;
   --tb-brand-tracking: 0.22em;
 
-  --liquid-rim: 255, 18, 56;
-  --liquid-rim-2: 30, 150, 255;
-  --liquid-light: #F8FAFF;
-  --liquid-specular: rgba(232, 240, 255, 0.32);
-  --liquid-panel-1: rgba(7, 9, 16, 0.72);
-  --liquid-panel-2: rgba(2, 3, 8, 0.86);
-  --liquid-panel-3: rgba(5, 7, 13, 0.80);
-  --liquid-deck-core: rgba(3, 4, 9, 0.88);
-  --liquid-nav-1: rgba(6, 8, 15, 0.82);
-  --liquid-nav-2: rgba(2, 3, 7, 0.92);
-  --liquid-card-1: rgba(8, 10, 18, 0.70);
-  --liquid-card-2: rgba(3, 4, 9, 0.82);
-  --liquid-card-3: rgba(2, 3, 7, 0.88);
-  --liquid-card-safe-1: rgba(9, 11, 20, 0.86);
-  --liquid-card-safe-2: rgba(3, 4, 9, 0.94);
-  --liquid-orb-1: #FF2E78;
-  --liquid-orb-2: #1E96FF;
+  --liquid-rim: 94, 168, 255;
+  --liquid-rim-2: 232, 36, 75;
+  --liquid-light: #E8F2FF;
+  --liquid-specular: rgba(212, 230, 255, 0.36);
+  --liquid-panel-1: rgba(9, 14, 28, 0.72);
+  --liquid-panel-2: rgba(3, 6, 14, 0.86);
+  --liquid-panel-3: rgba(7, 11, 22, 0.80);
+  --liquid-deck-core: rgba(4, 7, 16, 0.88);
+  --liquid-nav-1: rgba(8, 13, 26, 0.82);
+  --liquid-nav-2: rgba(3, 5, 12, 0.92);
+  --liquid-card-1: rgba(10, 16, 30, 0.72);
+  --liquid-card-2: rgba(4, 7, 16, 0.84);
+  --liquid-card-3: rgba(3, 5, 12, 0.88);
+  --liquid-card-safe-1: rgba(11, 17, 32, 0.88);
+  --liquid-card-safe-2: rgba(4, 7, 16, 0.94);
+  --liquid-orb-1: #5EA8FF;
+  --liquid-orb-2: #E8244B;
   --liquid-orb-text: #FFFFFF;
-  --liquid-pill-bg: rgba(5, 7, 13, 0.76);
+  --liquid-pill-bg: rgba(7, 12, 24, 0.76);
 }
 
 /* 2. ROSE EDITION — Haute Couture Velvet Plum & Pearl Crystal Glass */
@@ -255,27 +255,27 @@
   --liquid-pill-bg: rgba(15, 25, 42, 0.84);
 }
 
-/* 4. AURORA SAKURA — Ethereal Smoked Crystal Glass & Floating Sakura Blossoms */
+/* 4. AURORA SAKURA — Sakura Rose × Moonlit Lavender Pearl × Glacier Sky-Blue */
 :root.armaco-violet-theme {
-  --tb-bg-deep: #070412;
-  --tb-bg-carbon: #130A29;
-  --tb-surface-1: rgba(26, 14, 52, 0.54);
-  --tb-surface-2: rgba(12, 7, 26, 0.66);
-  --tb-surface-glass: rgba(22, 12, 44, 0.52);
-  --tb-chrome: #F5E6FF;
-  --tb-chrome-dim: rgba(245, 214, 248, 0.24);
+  --tb-bg-deep: #070514;
+  --tb-bg-carbon: #130C2C;
+  --tb-surface-1: rgba(24, 15, 52, 0.56);
+  --tb-surface-2: rgba(11, 8, 28, 0.68);
+  --tb-surface-glass: rgba(21, 14, 46, 0.54);
+  --tb-chrome: #F3ECFF;
+  --tb-chrome-dim: rgba(226, 212, 252, 0.28);
   --tb-accent: #C084FC;
   --tb-accent-rgb: 192, 132, 252;
   --tb-accent-deep: #581C87;
-  --tb-accent-2: #38BDF8;
-  --tb-accent-2-rgb: 56, 189, 248;
-  --tb-accent-3: #FF5C9A;
-  --tb-accent-aurora: #EC4899;
-  --tb-text: #FDF7FF;
-  --tb-text-muted: #C4B0E0;
-  --tb-play-bg: linear-gradient(135deg, #FF66A8 0%, #A855F7 50%, #38BDF8 100%);
+  --tb-accent-2: #7DD3FC;
+  --tb-accent-2-rgb: 125, 211, 252;
+  --tb-accent-3: #FB71A5;
+  --tb-accent-aurora: #F472B6;
+  --tb-text: #FDF9FF;
+  --tb-text-muted: #CBBBE8;
+  --tb-play-bg: linear-gradient(135deg, #FCE7F3 0%, #FB71A5 34%, #A855F7 68%, #38BDF8 100%);
   --tb-play-text: #FFFFFF;
-  --tb-slider-grad: linear-gradient(90deg, #FF5C9A 0%, #A855F7 54%, #38BDF8 100%);
+  --tb-slider-grad: linear-gradient(90deg, #FB71A5 0%, #C084FC 46%, #F3ECFF 72%, #7DD3FC 100%);
 
   /* Bespoke Geometry Tokens — Aurora Sakura: Airy Dreamlike Smoked Crystal */
   --tb-radius-stage: 28px;
@@ -311,27 +311,27 @@
   --liquid-pill-bg: rgba(22, 12, 44, 0.62);
 }
 
-/* 5. ROYAL GOLD — Metallic Shining Liquid Black Obsidian & 24K Luminous Gold Aura */
+/* 5. ROYAL GOLD — Liquid Obsidian-Sapphire × 24K Champagne Gold × Warm Ivory Pearl */
 :root.armaco-gold-theme {
-  --tb-bg-deep: #030305;
-  --tb-bg-carbon: #0B0C11;
-  --tb-surface-1: rgba(14, 15, 22, 0.84);
-  --tb-surface-2: rgba(5, 6, 9, 0.92);
-  --tb-surface-glass: rgba(12, 13, 18, 0.80);
-  --tb-chrome: #FFF3CC;
-  --tb-chrome-dim: rgba(229, 184, 75, 0.34);
-  --tb-accent: #E5B84B;
-  --tb-accent-rgb: 229, 184, 75;
+  --tb-bg-deep: #040409;
+  --tb-bg-carbon: #0B0D17;
+  --tb-surface-1: rgba(15, 17, 28, 0.84);
+  --tb-surface-2: rgba(5, 7, 13, 0.93);
+  --tb-surface-glass: rgba(12, 14, 24, 0.82);
+  --tb-chrome: #FFF6DC;
+  --tb-chrome-dim: rgba(235, 198, 108, 0.34);
+  --tb-accent: #E6B94C;
+  --tb-accent-rgb: 230, 185, 76;
   --tb-accent-deep: #8C6214;
-  --tb-accent-2: #F7D774;
-  --tb-accent-2-rgb: 247, 215, 116;
-  --tb-accent-3: #FFF6D6;
-  --tb-accent-aurora: #D97706;
+  --tb-accent-2: #93C5FD;
+  --tb-accent-2-rgb: 147, 197, 253;
+  --tb-accent-3: #FFF6DC;
+  --tb-accent-aurora: #D98A4E;
   --tb-text: #FDF9EE;
-  --tb-text-muted: #CFC19E;
-  --tb-play-bg: radial-gradient(circle at 28% 22%, #FFF9E2 0%, #F2C962 46%, #8F6010 100%);
+  --tb-text-muted: #D4C7A6;
+  --tb-play-bg: radial-gradient(circle at 28% 22%, #FFFBEB 0%, #F2C962 46%, #9A6712 100%);
   --tb-play-text: #070604;
-  --tb-slider-grad: linear-gradient(90deg, #7A520D 0%, #E5B84B 54%, #FFF4CC 100%);
+  --tb-slider-grad: linear-gradient(90deg, #8C6214 0%, #E6B94C 42%, #FFF6DC 72%, #93C5FD 100%);
 
   /* Bespoke Geometry Tokens — Royal Gold: Liquid Obsidian Frame & 24K Sovereign Medallion Deck */
   --tb-radius-stage: 22px;
@@ -367,23 +367,25 @@
   --liquid-pill-bg: rgba(13, 14, 20, 0.86);
 }
 
-/* Legacy Light Theme Compatibility (Creamy Rose) */
+/* Daylight Couture Theme (Creamy Rose — Porcelain Silk × Rose Quartz × Champagne Gold × Velvet Slate) */
 :root.light-theme {
-  --tb-bg-deep: #FFF5F8;
-  --tb-bg-carbon: #FCE7F0;
-  --tb-surface-1: rgba(255, 248, 250, 0.88);
-  --tb-surface-2: rgba(253, 232, 241, 0.88);
+  --tb-bg-deep: #FFF8F5;
+  --tb-bg-carbon: #FCEBF0;
+  --tb-surface-1: rgba(255, 250, 248, 0.90);
+  --tb-surface-2: rgba(253, 236, 242, 0.88);
   --tb-chrome: #9D174D;
-  --tb-accent: #D71935;
-  --tb-accent-rgb: 215, 25, 53;
-  --tb-accent-2: #FF5C9A;
-  --tb-accent-2-rgb: 255, 92, 154;
-  --tb-text: #2C0A18;
-  --tb-text-muted: #7C2D50;
-  --liquid-rim: 225, 29, 116;
-  --liquid-rim-2: 251, 113, 133;
-  --liquid-light: #831843;
-  --liquid-specular: rgba(255, 255, 255, 0.92);
+  --tb-chrome-dim: rgba(212, 155, 75, 0.30);
+  --tb-accent: #D7194B;
+  --tb-accent-rgb: 215, 25, 75;
+  --tb-accent-2: #D49B4B;
+  --tb-accent-2-rgb: 212, 155, 75;
+  --tb-accent-3: #64748B;
+  --tb-text: #2A0E1E;
+  --tb-text-muted: #6E334E;
+  --liquid-rim: 215, 25, 75;
+  --liquid-rim-2: 212, 155, 75;
+  --liquid-light: #7A1440;
+  --liquid-specular: rgba(255, 255, 255, 0.96);
 }
 
 /* Token-Driven Dark Foundations (No Homogenized Texture or Forced Radii!) */

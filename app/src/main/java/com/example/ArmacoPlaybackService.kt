@@ -113,7 +113,7 @@ class ArmacoPlaybackService : Service() {
     private var customTuning = ListeningEffects.CustomTuning()
     private val floatDspProcessor = ArmacoFloatDspProcessor()
     private val effects = ListeningEffects()
-    private var profile = ListeningEffects.Profile.ARMACO_REFERENCE
+    private var profile = ListeningEffects.Profile.CINEMA
     private var cpuWakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var webAudioKeepAliveActive = false
