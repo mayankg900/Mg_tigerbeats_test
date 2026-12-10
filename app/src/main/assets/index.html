@@ -9064,14 +9064,14 @@ window.getArmacoThemePalette = function(themeKey) {
   if (mode === 'obsidian-fury-armaco') {
     return {
       key: 'obsidian-fury-armaco', label: 'Lambo Aurora Chrome', isLight: false,
-      primary: '#FF0A33', secondary: '#FF2E78', tertiary: '#1E96FF', aurora: '#B84DFF',
-      highlightBlue: '#1E96FF', highlightRose: '#FF2E78', highlightAurora: '#B84DFF', chrome: '#E2EAF6',
-      wave0: '#FF0A33', wave1: '#FF2E78', wave2: '#B84DFF', wave3: '#1E96FF',
-      glow0: 'rgba(255, 10, 51, 0.44)', glow1: 'rgba(30, 150, 255, 0.32)',
-      sheen: 'rgba(226, 234, 246, 0.18)', groove: 'rgba(255, 46, 120, 0.18)',
-      disc0: '#10121D', disc1: '#020307', disc2: '#1A0A14',
-      waveMuted: 'rgba(226, 234, 246, 0.24)', needle: '#FFFFFF',
-      armMid: '#FF1238'
+      primary: '#7DD3FC', secondary: '#F43F5E', tertiary: '#3B82F6', aurora: '#E2F1FF',
+      highlightBlue: '#7DD3FC', highlightRose: '#FB7185', highlightAurora: '#E2F1FF', chrome: '#E2F1FF',
+      wave0: '#38BDF8', wave1: '#E2F1FF', wave2: '#FB7185', wave3: '#60A5FA',
+      glow0: 'rgba(125, 211, 252, 0.40)', glow1: 'rgba(244, 63, 94, 0.28)',
+      sheen: 'rgba(226, 241, 255, 0.22)', groove: 'rgba(125, 211, 252, 0.20)',
+      disc0: '#0E1629', disc1: '#040916', disc2: '#1A1124',
+      waveMuted: 'rgba(203, 224, 248, 0.24)', needle: '#F0F9FF',
+      armMid: '#7DD3FC'
     };
   }
   return {
@@ -9485,13 +9485,14 @@ function onAudioReady(buf, label = 'Track') {
   drawEqResponse();
   markDirty();
 
-  // Defer heavy BPM/Key/LUFS analysis by 1 frame so Studio opens & plays instantaneously
+  // Defer heavy BPM/Key/LUFS analysis so loaded/mixed Studio tracks start playing immediately without stutter
   const readyBufRef = buf;
+  const analyzeDelay = isLowRamListening() ? 420 : 16;
   setTimeout(() => {
     if (S.original === readyBufRef) {
       try { analyzeAudioBuffer(readyBufRef); } catch (_) {}
     }
-  }, 16);
+  }, analyzeDelay);
 }
 
 window.onAndroidMediaLoadError = function(message) {
@@ -10333,10 +10334,45 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && typeof window.__syncTonearmNow === 'function') {
     window.__syncTonearmNow();
   }
-  if (S.playing && !S.nativeDevicePlayback && S.ctx && S.ctx.state === 'suspended') {
+  if (S.playing && !S.nativeDevicePlayback && S.ctx && (S.ctx.state === 'suspended' || S.ctx.state === 'interrupted')) {
     S.ctx.resume().catch(() => {});
   }
 });
+
+// Harsh-Condition / Low-RAM Audio Survival Handler: sheds non-essential visual & undo RAM while keeping loaded DAW/Player mix playing smoothly
+window.__armacoOnLowMemoryPressure = function(level) {
+  try {
+    document.documentElement.classList.add('low-ram-guard');
+    if (typeof window.__tbSyncLamboAurora === 'function') window.__tbSyncLamboAurora();
+    // Release unused preview/diff buffers while preserving active S.original / S.workingBuf / S.playBuf
+    if (!S.variantPreviewBuf) {
+      S.diffRenderedBuf = null;
+      if (Array.isArray(S.variants)) {
+        S.variants.forEach((v) => { if (v) { v.buffer = null; v.sourceBuf = null; } });
+        S.variants = null;
+      }
+    }
+    // Trim deep Undo stack to latest 2 snapshots to free large Float32 PCM buffers
+    if (Array.isArray(S.history) && S.history.length > 2) {
+      const keepStart = Math.max(0, S.history.length - 2);
+      S.history = S.history.slice(keepStart);
+      S.histIdx = Math.max(0, Math.min(S.history.length - 1, S.histIdx - keepStart));
+    }
+    if (S.playing && !S.nativeDevicePlayback && S.ctx && (S.ctx.state === 'suspended' || S.ctx.state === 'interrupted')) {
+      S.ctx.resume().catch(() => {});
+    }
+  } catch (_) {}
+};
+
+// Lightweight AudioContext auto-recovery watchdog during active DAW/mix playback under harsh CPU/RAM spikes
+setInterval(() => {
+  if (S.playing && !S.nativeDevicePlayback && S.ctx) {
+    const st = S.ctx.state;
+    if (st === 'suspended' || st === 'interrupted') {
+      S.ctx.resume().catch(() => {});
+    }
+  }
+}, 2500);
 function loop(t) {
   _dawLoopScheduled = false;
   if (document.hidden) return;

@@ -927,6 +927,34 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        @Suppress("DEPRECATION")
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        ) {
+            notifyWebViewMemoryPressure(level)
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        notifyWebViewMemoryPressure(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
+    }
+
+    private fun notifyWebViewMemoryPressure(level: Int) {
+        val wv = webView ?: return
+        if (!playbackPageReady) return
+        wv.post {
+            try {
+                wv.evaluateJavascript(
+                    "if(window.__armacoOnLowMemoryPressure){window.__armacoOnLowMemoryPressure($level);}",
+                    null
+                )
+            } catch (_: Throwable) {}
+        }
+    }
+
     private fun syncPlaybackPage() {
         val state = ArmacoPlaybackService.playbackSnapshot()
         val wv = webView
@@ -1748,8 +1776,15 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun isLowRamAudioDevice(): Boolean {
             if (rendererRecoveredLowMem) return true
-            val manager = getSystemService(ActivityManager::class.java)
-            return manager != null && manager.isLowRamDevice
+            val manager = getSystemService(ActivityManager::class.java) ?: return false
+            if (manager.isLowRamDevice) return true
+            return try {
+                val mi = ActivityManager.MemoryInfo()
+                manager.getMemoryInfo(mi)
+                mi.lowMemory || mi.availMem < 320L * 1024L * 1024L
+            } catch (_: Throwable) {
+                false
+            }
         }
 
         @JavascriptInterface

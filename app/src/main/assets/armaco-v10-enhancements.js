@@ -1406,8 +1406,148 @@
     });
   }
 
+  // 9. Lambo Aurora Subtle Realistic Rain & Water-Ripple Layer (lets the photorealistic 9:16 solid water waves & rose petals shine cleanly)
+  //    Automatically pauses in background, on non-Lambo themes, or under Low-RAM Audio Survival Mode.
+  function initLamboAuroraAtmosphere() {
+    if (document.getElementById('tbLamboAuroraCanvas')) return;
+    const canvas = document.createElement('canvas');
+    canvas.id = 'tbLamboAuroraCanvas';
+    canvas.setAttribute('aria-hidden', 'true');
+    document.body.prepend(canvas);
+
+    const ctx = canvas.getContext('2d', { alpha: true });
+    if (!ctx) return;
+
+    let W = 360;
+    let H = 640;
+    let rafId = null;
+    let lastFrameMs = 0;
+
+    const raindrops = [];
+    const ripples = [];
+
+    function resize() {
+      W = Math.max(240, Math.min(720, Math.round(window.innerWidth || 360)));
+      H = Math.max(420, Math.min(1280, Math.round(window.innerHeight || 640)));
+      canvas.width = W;
+      canvas.height = H;
+    }
+
+    function seedParticles() {
+      raindrops.length = 0;
+      for (let i = 0; i < 22; i++) {
+        raindrops.push({
+          x: Math.random() * W,
+          y: Math.random() * H,
+          len: 12 + Math.random() * 14,
+          vy: 5.8 + Math.random() * 3.8,
+          vx: -0.95 - Math.random() * 0.45,
+          alpha: 0.10 + Math.random() * 0.14,
+          blueShift: i % 3 === 0
+        });
+      }
+      ripples.length = 0;
+    }
+
+    function isAtmosphereAllowed() {
+      const root = document.documentElement;
+      return root.classList.contains('obsidian-fury-armaco') &&
+        !root.classList.contains('low-ram-guard') &&
+        !document.hidden;
+    }
+
+    function drawRainAndRipples() {
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < raindrops.length; i++) {
+        const d = raindrops[i];
+        d.x += d.vx;
+        d.y += d.vy;
+        if (d.y > H * 0.48 && Math.random() < 0.024 && ripples.length < 10) {
+          ripples.push({
+            x: d.x,
+            y: d.y,
+            r: 2.2,
+            maxR: 15 + Math.random() * 14,
+            alpha: 0.28,
+            crimson: d.x < W * 0.45 && Math.random() < 0.45
+          });
+        }
+        if (d.y > H + 18 || d.x < -18) {
+          d.x = Math.random() * (W + 36);
+          d.y = -18 - Math.random() * 80;
+        }
+        ctx.strokeStyle = d.blueShift
+          ? `rgba(147, 197, 253, ${d.alpha.toFixed(2)})`
+          : `rgba(226, 239, 255, ${d.alpha.toFixed(2)})`;
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x + d.vx * 1.9, d.y + d.len);
+        ctx.stroke();
+      }
+
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const rp = ripples[i];
+        rp.r += 0.48;
+        rp.alpha *= 0.945;
+        if (rp.alpha < 0.015 || rp.r > rp.maxR) {
+          ripples.splice(i, 1);
+          continue;
+        }
+        ctx.strokeStyle = rp.crimson
+          ? `rgba(253, 164, 175, ${rp.alpha.toFixed(3)})`
+          : `rgba(224, 242, 254, ${rp.alpha.toFixed(3)})`;
+        ctx.lineWidth = 0.95;
+        ctx.beginPath();
+        ctx.ellipse(rp.x, rp.y, rp.r, rp.r * 0.24, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function tick(now) {
+      if (!isAtmosphereAllowed()) {
+        rafId = null;
+        return;
+      }
+      rafId = requestAnimationFrame(tick);
+      if (now - lastFrameMs < 42) return;
+      lastFrameMs = now;
+      ctx.clearRect(0, 0, W, H);
+      drawRainAndRipples();
+    }
+
+    function syncLoop() {
+      if (isAtmosphereAllowed()) {
+        if (!rafId) {
+          resize();
+          if (!raindrops.length) seedParticles();
+          lastFrameMs = 0;
+          rafId = requestAnimationFrame(tick);
+        }
+      } else if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+        ctx.clearRect(0, 0, W, H);
+      }
+    }
+
+    resize();
+    seedParticles();
+    window.addEventListener('resize', resize, { passive: true });
+    document.addEventListener('visibilitychange', syncLoop);
+    try {
+      const mo = new MutationObserver(syncLoop);
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    } catch (_) {}
+    window.__tbSyncLamboAurora = syncLoop;
+    syncLoop();
+  }
+
   const boot = () => {
     initUpperBarCollapseArrow();
+    initLamboAuroraAtmosphere();
     initSakuroStatsHud();
     wireMiniPlayerProgressRail();
     wireShortcuts();

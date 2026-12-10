@@ -1,11 +1,13 @@
 package com.example
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -98,6 +100,7 @@ class ArmacoPlaybackService : Service() {
     private var currentUserAgent: String? = null
     private var fallbackStreamUrl: String? = null
     private var fallbackUserAgent: String? = null
+    private var localSinkRetryUsed = false
 
     private var earGuardEnabled = true
     private var skipSilenceEnabled = false
@@ -714,7 +717,7 @@ class ArmacoPlaybackService : Service() {
                 }
             }
         }
-        return START_NOT_STICKY
+        return if (player != null || webAudioKeepAliveActive) START_STICKY else START_NOT_STICKY
     }
 
     private fun extractVideoIdFromArtworkUrl(url: String?): String? {
@@ -856,14 +859,16 @@ class ArmacoPlaybackService : Service() {
             .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_AUTO)
             .build()
 
+        val constrainedRam = isConstrainedMemory()
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                30_000, // minBufferMs for uninterrupted background playback
-                90_000, // maxBufferMs
-                1_500,  // bufferForPlaybackMs for snappy instant start without initial stutter
-                3_500   // bufferForPlaybackAfterRebufferMs to prevent repeated rebuffer cuts
+                if (constrainedRam) 22_000 else 30_000, // Deep anti-stutter buffer under harsh CPU/RAM load
+                if (constrainedRam) 48_000 else 90_000, // Capped max buffer on low-RAM devices to prevent OOM
+                1_500,                                   // Snappy instant start without initial glitch
+                4_000                                    // Generous rebuffer hysteresis to prevent repeated cuts
             )
-            .setBackBuffer(10_000, true)
+            .setTargetBufferBytes(if (constrainedRam) 4 * 1024 * 1024 else 12 * 1024 * 1024)
+            .setBackBuffer(if (constrainedRam) 4_000 else 10_000, !constrainedRam)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
@@ -1013,6 +1018,21 @@ class ArmacoPlaybackService : Service() {
                     }
                     return
                 }
+                // Harsh-condition 1-shot sink recovery for local/mixed tracks (e.g. transient AudioTrack/decoder pressure)
+                if (!isRemoteStreamUri(activeUri) && activeUri != null && !localSinkRetryUsed) {
+                    localSinkRetryUsed = true
+                    val reqId = currentRequestId
+                    val retryTitle = currentTitle
+                    val retryArtist = currentArtist
+                    Log.w("TigerBeatsPlayback", "Attempting 1-shot harsh-condition audio sink recovery at ${resumePosMs}ms")
+                    releasePlayer()
+                    mainHandler.postDelayed({
+                        if (currentRequestId == reqId) {
+                            playUri(activeUri, retryTitle, retryArtist, artworkUrl, initialSeekMs = resumePosMs)
+                        }
+                    }, 420L)
+                    return
+                }
                 val msg = if (isRemoteStreamUri(activeUri)) {
                     "Could not buffer this ad-free audio stream. Try Preview or MP3 Convert."
                 } else {
@@ -1021,6 +1041,18 @@ class ArmacoPlaybackService : Service() {
                 failPlayback(msg)
             }
         })
+    }
+
+    private fun isConstrainedMemory(): Boolean {
+        return try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+            if (am.isLowRamDevice) return true
+            val mi = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(mi)
+            mi.lowMemory || mi.availMem < 384L * 1024L * 1024L
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun playUri(
@@ -1043,6 +1075,7 @@ class ArmacoPlaybackService : Service() {
         currentArtist = artist?.takeIf { it.isNotBlank() } ?: queueArtists[currentIndex]
         activePlaybackUri = uri
         activeArtworkUrl = artworkUrl
+        if (initialSeekMs <= 0L) localSinkRetryUsed = false
 
         val effectiveUa = currentUserAgent?.takeIf { it.isNotBlank() } ?: YouTubeGatewayClient.UA_CHROME_MOBILE
         val canReuse = player != null && playerUserAgent == effectiveUa
@@ -1481,6 +1514,20 @@ class ArmacoPlaybackService : Service() {
             putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
         }
         sendBroadcast(intent)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // Under harsh memory pressure, shed non-essential artwork bitmaps while keeping audio playback & DSP alive
+        @Suppress("DEPRECATION")
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW || level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            currentArtwork = null
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        currentArtwork = null
     }
 
     override fun onDestroy() {

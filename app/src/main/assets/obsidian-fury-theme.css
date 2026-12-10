@@ -579,32 +579,32 @@ html.obsidian-fury-armaco {
   background-color: #020307 !important;
 }
 
+/* Full-bleed crystal-clear Red Lambo + Full Moon + Moonlit Waterfall + Solid Water Waves + Realistic Rose Petals */
 html.obsidian-fury-armaco body {
-  background-color: #020307 !important;
+  background-color: #030814 !important;
   background-image: none !important;
   position: relative;
 }
 
-/* Full-bleed crystal-clear Red Lambo + Full Moon + Moonlit Waterfall + Floating Rose */
 html.obsidian-fury-armaco body::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: url('lambo-aurora-bg.jpg') center 30% / cover no-repeat;
+  background: url('lambo-aurora-bg.jpg') center 28% / cover no-repeat;
 }
 
-/* Portrait phone framing: show full Red Lambo (left), Moon + Waterfall (upper-right) & Rose (right) with zero cropping */
+/* Portrait phone framing: seamless 9:16 photorealistic Red Lambo, Moon, Waterfall, Solid Rolling Water Waves & Realistic Rose Petals (ZERO black bottom half!) */
 @media (max-aspect-ratio: 4/5) {
   html.obsidian-fury-armaco body::before {
-    background: url('lambo-aurora-bg.jpg') 50% 4% / 116% auto no-repeat;
-    -webkit-mask-image: linear-gradient(180deg, #000000 0%, #000000 56%, rgba(0, 0, 0, 0.72) 72%, rgba(0, 0, 0, 0) 94%);
-    mask-image: linear-gradient(180deg, #000000 0%, #000000 56%, rgba(0, 0, 0, 0.72) 72%, rgba(0, 0, 0, 0) 94%);
+    background: url('/res/drawable/img_lambo_aurora_portrait_1796907728776.jpg') center top / cover no-repeat;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 }
 
-/* Balanced Crimson + Moonlit Silver-Blue edge aura — keeps Car and Moon completely crisp and unblurred */
+/* Whisper-subtle readability rim only — keeps the photorealistic car, moon, solid water waves & rose petals 100% crisp and vibrant */
 html.obsidian-fury-armaco body::after {
   content: "";
   position: fixed;
@@ -612,33 +612,47 @@ html.obsidian-fury-armaco body::after {
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 60% 38% at 16% 42%, rgba(232, 36, 75, 0.11), transparent 62%),
-    radial-gradient(ellipse 58% 40% at 84% 18%, rgba(94, 168, 255, 0.18), transparent 60%),
-    radial-gradient(ellipse 52% 32% at 50% 8%, rgba(220, 233, 250, 0.08), transparent 56%),
-    linear-gradient(180deg, rgba(3, 5, 11, 0.14) 0%, rgba(3, 5, 11, 0.04) 32%, rgba(3, 6, 14, 0.34) 64%, rgba(3, 5, 11, 0.84) 100%);
+    linear-gradient(180deg, rgba(3, 7, 18, 0.16) 0%, rgba(3, 7, 18, 0.03) 34%, rgba(3, 8, 20, 0.08) 68%, rgba(3, 8, 20, 0.28) 100%);
 }
 
-/* Keep the photorealistic Lambo + Moon scene razor-sharp without hazy mesh or wireframe wash */
+/* Ultra-fine realistic rain glint & water-ripple canvas (Zero cartoon waves — lets the photorealistic 9:16 water & rose petals shine!) */
+#tbLamboAuroraCanvas {
+  display: none;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+html.obsidian-fury-armaco #tbLamboAuroraCanvas {
+  display: block;
+}
+html.low-ram-guard #tbLamboAuroraCanvas {
+  display: none !important;
+}
+
+/* Keep the photorealistic Lambo + Moon + Water Waves scene razor-sharp without hazy mesh or wireframe wash */
 html.obsidian-fury-armaco #v7MeshBackdrop {
   display: none !important;
 }
 html.obsidian-fury-armaco .tb-lambo-svg {
-  opacity: 0.08 !important;
+  display: none !important;
 }
 
-/* Crystal-clear transparent upper stage (ZERO blur) with Brushed Silver-Blue × Crimson trim */
+/* Crystal-clear transparent stage (ZERO blur) so the Red Lambo, Moon, solid water waves & rose petals shine clearly behind controls */
 html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel {
   background:
-    linear-gradient(180deg, rgba(4, 8, 18, 0.22) 0%, rgba(3, 6, 14, 0.09) 34%, rgba(4, 8, 18, 0.34) 58%, rgba(3, 6, 14, 0.78) 100%) !important;
+    linear-gradient(180deg, rgba(4, 9, 22, 0.18) 0%, rgba(4, 9, 20, 0.05) 36%, rgba(4, 10, 24, 0.16) 66%, rgba(4, 10, 24, 0.42) 100%) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  border: 1px solid rgba(186, 214, 248, 0.32) !important;
-  border-top: 1.5px solid rgba(125, 194, 255, 0.68) !important;
+  border: 1px solid rgba(186, 214, 248, 0.34) !important;
+  border-top: 1.5px solid rgba(125, 194, 255, 0.72) !important;
   box-shadow:
-    inset 0 1px 0 rgba(226, 239, 255, 0.30),
+    inset 0 1px 0 rgba(226, 239, 255, 0.32),
     inset 0 -1px 0 rgba(94, 168, 255, 0.28),
-    0 20px 48px -18px rgba(0, 0, 0, 0.92),
-    0 0 34px -12px rgba(94, 168, 255, 0.26),
+    0 20px 48px -18px rgba(0, 0, 0, 0.84),
+    0 0 32px -12px rgba(94, 168, 255, 0.26),
     0 0 28px -14px rgba(232, 36, 75, 0.24) !important;
 }
 
@@ -654,30 +668,9 @@ html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel::before {
   z-index: 4;
 }
 
-/* Subtle GPU-accelerated moonlit silver-blue & ruby water-reflection shimmer across lower obsidian stage */
+/* Remove synthetic stripe overlay so the photorealistic rolling water waves stay completely natural */
 html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 28%;
-  pointer-events: none;
-  z-index: 0;
-  background:
-    repeating-linear-gradient(
-      180deg,
-      rgba(125, 211, 252, 0.07) 0px,
-      rgba(125, 211, 252, 0.07) 2px,
-      transparent 2px,
-      transparent 10px,
-      rgba(232, 36, 75, 0.05) 10px,
-      rgba(232, 36, 75, 0.05) 12px,
-      transparent 12px,
-      transparent 20px
-    );
-  opacity: 0.42;
-  animation: tbLamboWaterGlint 7s ease-in-out infinite;
+  display: none !important;
 }
 
 html.obsidian-fury-armaco #v7PlayerBrandRow .font-display {

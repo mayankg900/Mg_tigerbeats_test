@@ -423,9 +423,6 @@ class YouTubeActivity : AppCompatActivity() {
         cookieManager.setAcceptThirdPartyCookies(webView, true)
 
         lightweightCompositing = WebViewRenderGuard.configureSafeLayer(webView)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
-        }
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
