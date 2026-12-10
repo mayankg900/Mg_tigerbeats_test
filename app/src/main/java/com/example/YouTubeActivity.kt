@@ -543,13 +543,13 @@ class YouTubeActivity : AppCompatActivity() {
                     try {
                         val parsedIntent = Intent.parseUri(targetUrl, Intent.URI_INTENT_SCHEME)
                         val fallback = parsedIntent.getStringExtra("browser_fallback_url")
-                        if (isSafeHttpsUrl(fallback)) {
-                            view.loadUrl(fallback!!)
+                        if (!fallback.isNullOrBlank() && isSafeHttpsUrl(fallback)) {
+                            view.loadUrl(fallback)
                             return true
                         }
                         val dataUrl = parsedIntent.dataString
-                        if (isSafeHttpsUrl(dataUrl)) {
-                            view.loadUrl(dataUrl!!)
+                        if (!dataUrl.isNullOrBlank() && isSafeHttpsUrl(dataUrl)) {
+                            view.loadUrl(dataUrl)
                             return true
                         }
                     } catch (_: Exception) {}

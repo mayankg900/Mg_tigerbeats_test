@@ -138,8 +138,13 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var pendingGoogleAction: PendingGoogleAction = PendingGoogleAction.NONE
     @Volatile private var pendingDriveBackupPayload: String? = null
 
-    private val cloudRepo: FirebaseCloudRepository by lazy {
-        FirebaseCloudRepository(applicationContext)
+    @Volatile private var cachedCloudRepo: FirebaseCloudRepository? = null
+    private fun getCloudRepoOrNull(): FirebaseCloudRepository? {
+        cachedCloudRepo?.let { return it }
+        if (!FirebaseAuthManager.isFirebaseReady(applicationContext)) return null
+        return runCatching { FirebaseCloudRepository(applicationContext) }
+            .onSuccess { cachedCloudRepo = it }
+            .getOrNull()
     }
     private var cloudBackupObserverJob: Job? = null
     private var firebaseAuthStateListener: FirebaseAuth.AuthStateListener? = null
@@ -1254,19 +1259,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun startFirebaseBackupObserver(user: FirebaseUser) {
         cloudBackupObserverJob?.cancel()
+        val repo = getCloudRepoOrNull() ?: return
         val uid = user.uid
         cloudBackupObserverJob = lifecycleScope.launch {
             val savedTheme = getSharedPreferences(THEME_PREFS, MODE_PRIVATE)
                 .getString("studio_theme", "obsidian-fury-armaco") ?: "obsidian-fury-armaco"
             val savedProfile = currentListeningProfile()
-            cloudRepo.upsertUserProfile(
+            repo.upsertUserProfile(
                 displayName = user.displayName ?: "Studio Producer",
                 email = user.email,
                 photoUrl = user.photoUrl?.toString(),
                 activeTheme = savedTheme,
                 listeningProfile = savedProfile
             )
-            cloudRepo.observePrimaryBackup(uid)
+            repo.observePrimaryBackup(uid)
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
@@ -2140,8 +2146,15 @@ class MainActivity : AppCompatActivity() {
                     if (parsedProf.isNotEmpty()) listeningProfile = parsedProf
                 } catch (_: Exception) {}
 
+                val repo = getCloudRepoOrNull()
+                if (repo == null) {
+                    evalJsSafely(
+                        "if(window.onFirebaseCloudSyncResult){window.onFirebaseCloudSyncResult(false,${JSONObject.quote("Firebase Cloud is not configured in this build.")},0);}"
+                    )
+                    return@launch
+                }
                 val compactedPayload = FirebaseCloudRepository.compactBackupPayload(payloadJson)
-                val result = cloudRepo.saveCloudBackup(
+                val result = repo.saveCloudBackup(
                     payloadJson = compactedPayload,
                     activeTheme = activeTheme,
                     listeningProfile = listeningProfile,
@@ -2179,7 +2192,14 @@ class MainActivity : AppCompatActivity() {
                     }
                     return@launch
                 }
-                val result = cloudRepo.loadCloudBackup()
+                val repo = getCloudRepoOrNull()
+                if (repo == null) {
+                    evalJsSafely(
+                        "if(window.onFirebaseCloudRestoreResult){window.onFirebaseCloudRestoreResult(false,'',${JSONObject.quote("Firebase Cloud is not configured in this build.")},0);}"
+                    )
+                    return@launch
+                }
+                val result = repo.loadCloudBackup()
                 result.onSuccess { backup ->
                     if (backup == null || backup.payload.isBlank()) {
                         webView?.post {
@@ -2223,7 +2243,14 @@ class MainActivity : AppCompatActivity() {
         ): Boolean {
             val safeId = presetId?.trim().orEmpty().ifBlank { "preset_${System.currentTimeMillis()}" }
             lifecycleScope.launch {
-                val res = cloudRepo.savePreset(
+                val repo = getCloudRepoOrNull()
+                if (repo == null) {
+                    evalJsSafely(
+                        "if(window.onFirebasePresetResult){window.onFirebasePresetResult(false,${JSONObject.quote("Firebase Cloud is not configured in this build.")});}"
+                    )
+                    return@launch
+                }
+                val res = repo.savePreset(
                     presetId = safeId,
                     name = name ?: "Custom Preset",
                     profileId = profileId ?: "dolby_cinema",
@@ -2246,7 +2273,14 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun listPresetsFromFirebase(): Boolean {
             lifecycleScope.launch {
-                val res = cloudRepo.listPresets()
+                val repo = getCloudRepoOrNull()
+                if (repo == null) {
+                    evalJsSafely(
+                        "if(window.onFirebasePresetsLoaded){window.onFirebasePresetsLoaded(false,[],${JSONObject.quote("Firebase Cloud is not configured in this build.")});}"
+                    )
+                    return@launch
+                }
+                val res = repo.listPresets()
                 res.onSuccess { list ->
                     val json = FirebaseCloudRepository.presetsToJson(list)
                     webView?.post {
@@ -2272,7 +2306,14 @@ class MainActivity : AppCompatActivity() {
         fun deletePresetFromFirebase(presetId: String?): Boolean {
             if (presetId.isNullOrBlank()) return false
             lifecycleScope.launch {
-                val res = cloudRepo.deletePreset(presetId)
+                val repo = getCloudRepoOrNull()
+                if (repo == null) {
+                    evalJsSafely(
+                        "if(window.onFirebasePresetResult){window.onFirebasePresetResult(false,${JSONObject.quote("Firebase Cloud is not configured in this build.")});}"
+                    )
+                    return@launch
+                }
+                val res = repo.deletePreset(presetId)
                 val ok = res.isSuccess
                 val msg = if (ok) "Preset deleted from Firebase Cloud." else (res.exceptionOrNull()?.message ?: "Could not delete preset.")
                 webView?.post {

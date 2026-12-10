@@ -1,5 +1,6 @@
 package com.example
 
+import android.annotation.SuppressLint
 import android.content.Context
 import androidx.annotation.Keep
 import com.google.firebase.Firebase
@@ -70,16 +71,14 @@ data class StudioPreset(
 
 /**
  * Authenticated Cloud Firestore repository scoped strictly to the provisioned enterprise
- * database ID (`R.string.firestore_database_id`) and the signed-in Google user's UID.
+ * database ID (`firestore_database_id`) and the signed-in Google user's UID.
  */
 class FirebaseCloudRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        FirebaseFirestore.getInstance(resolveFirestoreDatabaseId(context))
     )
 
     private val backupSyncInFlight = AtomicBoolean(false)
@@ -453,6 +452,17 @@ class FirebaseCloudRepository(
     companion object {
         const val DEFAULT_BACKUP_DOC_ID = "primary"
         const val MAX_BACKUP_CHARS = 400_000
+
+        @SuppressLint("DiscouragedApi")
+        internal fun resolveFirestoreDatabaseId(context: Context): String {
+            val appCtx = context.applicationContext
+            val resId = appCtx.resources.getIdentifier("firestore_database_id", "string", appCtx.packageName)
+            if (resId != 0) {
+                val configured = runCatching { appCtx.getString(resId).trim() }.getOrNull().orEmpty()
+                if (configured.isNotEmpty()) return configured
+            }
+            return "(default)"
+        }
 
         fun presetsToJson(presets: List<StudioPreset>): String {
             val arr = JSONArray()

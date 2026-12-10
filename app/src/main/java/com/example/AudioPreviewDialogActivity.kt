@@ -270,8 +270,8 @@ class AudioPreviewDialogActivity : Activity() {
                 }
             }
         } catch (_: Exception) {}
-        if (resolvedTitle == "Audio Track" && uri.lastPathSegment != null) {
-            resolvedTitle = uri.lastPathSegment!!
+        if (resolvedTitle == "Audio Track") {
+            uri.lastPathSegment?.takeIf { it.isNotBlank() }?.let { resolvedTitle = it }
         }
         val mmr = MediaMetadataRetriever()
         return try {

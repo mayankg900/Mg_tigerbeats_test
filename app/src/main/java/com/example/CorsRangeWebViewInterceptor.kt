@@ -194,7 +194,7 @@ object CorsRangeWebViewInterceptor {
         }
 
         val rawTarget = uri.getQueryParameter("url")
-        if (!isAllowedProxyTarget(rawTarget)) {
+        if (rawTarget.isNullOrBlank() || !isAllowedProxyTarget(rawTarget)) {
             return WebResourceResponse(
                 "text/plain",
                 "UTF-8",
@@ -205,7 +205,7 @@ object CorsRangeWebViewInterceptor {
             )
         }
 
-        val target = normalizeStreamUrl(rawTarget!!)
+        val target = normalizeStreamUrl(rawTarget)
 
         return try {
             var currentUrl = target

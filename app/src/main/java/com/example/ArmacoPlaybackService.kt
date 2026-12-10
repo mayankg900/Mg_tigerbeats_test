@@ -499,7 +499,7 @@ class ArmacoPlaybackService : Service() {
         when (intent?.action) {
             ACTION_PLAY_URI -> {
                 val uri = intent.data
-                if (!isPlayableAudioUri(uri)) {
+                if (uri == null || !isPlayableAudioUri(uri)) {
                     clearNotificationAndStop()
                     return START_NOT_STICKY
                 }
@@ -517,7 +517,7 @@ class ArmacoPlaybackService : Service() {
                 } else {
                     profile.rate
                 }
-                playUri(uri!!, intent.getStringExtra("title"), intent.getStringExtra("artist"), artworkUrl)
+                playUri(uri, intent.getStringExtra("title"), intent.getStringExtra("artist"), artworkUrl)
             }
             ACTION_STOP_CLEAR -> {
                 val expectedUri = intent.getStringExtra("expected_uri")
@@ -1103,8 +1103,9 @@ class ArmacoPlaybackService : Service() {
 
         try {
             updateMediaSessionAndNotification()
-            val exo = if (canReuse && player != null) {
-                player!!.apply {
+            val reusablePlayer = if (canReuse) player else null
+            val exo = if (reusablePlayer != null) {
+                reusablePlayer.apply {
                     stop()
                     clearMediaItems()
                 }

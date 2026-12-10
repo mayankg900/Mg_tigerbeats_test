@@ -57,6 +57,15 @@ jobs:
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
           fi
+          if [ ! -f app/google-services.json ] && [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
+            case "$GOOGLE_SERVICES_JSON" in
+              \{*) printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json ;;
+              *) printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\r\n' | base64 -d > app/google-services.json ;;
+            esac
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+          fi
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4

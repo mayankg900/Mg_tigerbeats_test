@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import android.util.Log
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.QuotaExceededException
@@ -302,6 +303,13 @@ object GeminiMusicEngine {
         stylePreset: String
     ): GenerationResult {
         val status = getTrialStatus(context)
+        val appCtx = context.applicationContext
+        if (FirebaseApp.getApps(appCtx).isEmpty() && FirebaseApp.initializeApp(appCtx) == null) {
+            return GenerationResult.Error(
+                "Firebase AI Logic is not configured in this build (google-services.json missing).",
+                status
+            )
+        }
         if (status.remaining <= 0) {
             return GenerationResult.Error(
                 "Free Gemini Music Trial limit reached (${status.maxTrials}/${status.maxTrials}). Tap Reset Trial to keep experimenting.",
@@ -392,6 +400,13 @@ object GeminiMusicEngine {
         producerGoal: String
     ): UpgradeResult {
         val status = getTrialStatus(context)
+        val appCtx = context.applicationContext
+        if (FirebaseApp.getApps(appCtx).isEmpty() && FirebaseApp.initializeApp(appCtx) == null) {
+            return UpgradeResult.Error(
+                "Firebase AI Logic is not configured in this build (google-services.json missing).",
+                status
+            )
+        }
         val cleanGoal = producerGoal.trim().ifEmpty { "Make It Hit: commercial radio loudness, punchy bass, crisp vocals" }
         val cleanCtx = trackContextJson.trim().ifEmpty { "{\"title\":\"Loaded DAW Track\",\"bpm\":120,\"key\":\"C minor\"}" }
         val fullPrompt = "Analyze this Studio DAW track and produce a concrete Make It Hit & Song Upgrade plan.\n" +

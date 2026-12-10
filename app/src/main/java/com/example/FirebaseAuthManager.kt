@@ -1,5 +1,6 @@
 package com.example
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.util.Log
@@ -14,6 +15,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
@@ -29,10 +31,30 @@ import kotlinx.coroutines.withContext
  * - Interactive sign-in uses GetSignInWithGoogleOption (single option per GetCredentialRequest).
  * - Silent startup sign-in uses GetGoogleIdOption (single option per GetCredentialRequest).
  * - Sign-out tears down listeners & credential state inside NonCancellable before Firebase.auth.signOut().
+ * - Resolves `default_web_client_id` dynamically so CI builds without `google-services.json` still compile cleanly.
  */
 object FirebaseAuthManager {
 
     private const val TAG = "Auth"
+
+    fun isFirebaseReady(context: Context): Boolean = try {
+        val appCtx = context.applicationContext
+        FirebaseApp.getApps(appCtx).isNotEmpty() || FirebaseApp.initializeApp(appCtx) != null
+    } catch (_: Exception) {
+        false
+    }
+
+    @SuppressLint("DiscouragedApi")
+    internal fun resolveDefaultWebClientId(context: Context): String {
+        val appCtx = context.applicationContext
+        val resId = appCtx.resources.getIdentifier("default_web_client_id", "string", appCtx.packageName)
+        if (resId == 0) return ""
+        return try {
+            appCtx.getString(resId).trim()
+        } catch (_: Exception) {
+            ""
+        }
+    }
 
     fun currentUser(): FirebaseUser? = try {
         Firebase.auth.currentUser
@@ -49,17 +71,16 @@ object FirebaseAuthManager {
         onAuthSuccess: (FirebaseUser) -> Unit,
         onUnauthenticated: () -> Unit
     ) {
+        if (!isFirebaseReady(activity)) {
+            onUnauthenticated()
+            return
+        }
         val existing = currentUser()
         if (existing != null) {
             onAuthSuccess(existing)
             return
         }
-        val clientId = try {
-            activity.getString(R.string.default_web_client_id)
-        } catch (_: Exception) {
-            onUnauthenticated()
-            return
-        }
+        val clientId = resolveDefaultWebClientId(activity)
         if (clientId.isBlank()) {
             onUnauthenticated()
             return
@@ -113,14 +134,13 @@ object FirebaseAuthManager {
         onAuthError: (String) -> Unit,
         onAuthCancelled: () -> Unit = {}
     ) {
-        val clientId = try {
-            activity.getString(R.string.default_web_client_id)
-        } catch (_: Exception) {
-            onAuthError("Google Sign-In configuration missing: default_web_client_id not found.")
+        if (!isFirebaseReady(activity)) {
+            onAuthError("Firebase is not configured in this build (google-services.json missing).")
             return
         }
+        val clientId = resolveDefaultWebClientId(activity)
         if (clientId.isBlank()) {
-            onAuthError("Google Sign-In configuration missing: default_web_client_id is blank.")
+            onAuthError("Google Sign-In configuration missing: default_web_client_id not found.")
             return
         }
 

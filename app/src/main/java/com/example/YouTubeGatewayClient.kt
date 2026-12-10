@@ -851,8 +851,10 @@ object YouTubeGatewayClient {
                 .header("Origin", if (profile == InnerTubeClientProfile.ANDROID_MUSIC) "https://music.youtube.com" else "https://www.youtube.com")
                 .header("Content-Type", "application/json")
                 .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            if (profile.acceptsWebPoToken && tokenBundle != null && tokenBundle.hasVisitorData) {
-                reqBuilder.header("X-Goog-Visitor-Id", tokenBundle.visitorData!!)
+            if (profile.acceptsWebPoToken) {
+                tokenBundle?.visitorData?.takeIf { it.isNotBlank() }?.let { visitorId ->
+                    reqBuilder.header("X-Goog-Visitor-Id", visitorId)
+                }
             }
             if (profile.acceptsWebPoToken) {
                 PoTokenManager.getYouTubeCookieHeader()?.let { cookie ->

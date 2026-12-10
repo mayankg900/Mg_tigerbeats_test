@@ -333,9 +333,10 @@ class ConversionService : Service() {
                 }
 
                 fun executeEngine(engineId: String, isPrimary: Boolean): DownloadedMedia {
+                    val safeTargetUrl = targetUrl ?: throw IllegalStateException("No target URL provided.")
                     return if (engineId == ConversionPriorityMemory.ENGINE_SEAL_YTDLP) {
                         val sealRes = runSealBackupDownload(
-                            targetUrl!!, wantVideo, quality, proxyUrl, dir,
+                            safeTargetUrl, wantVideo, quality, proxyUrl, dir,
                             reason = if (isPrimary) "Seal Permanent Engine" else "Backup yt-dlp",
                             reqGvsPoToken = reqGvsPoToken,
                             reqPlayerPoToken = reqPlayerPoToken,
@@ -346,7 +347,7 @@ class ConversionService : Service() {
                         val fast = if (videoId != null) {
                             downloadFromYouTube(videoId, wantVideo, quality, proxyUrl, dir)
                         } else {
-                            downloadFromDirectOrHls(targetUrl!!, wantVideo, quality, proxyUrl, dir)
+                            downloadFromDirectOrHls(safeTargetUrl, wantVideo, quality, proxyUrl, dir)
                         }
                         finalizeMedia(fast)
                     }
@@ -944,15 +945,15 @@ class ConversionService : Service() {
                         throw IllegalStateException("The site returned $rawMime instead of a media stream.")
                     }
 
+                    val body = resp.body ?: throw IllegalStateException("The site did not provide a compatible stream.")
                     isPartial = (responseCode == 206) || (isGoogleVideo && useChunked)
                     upstreamTotal = parseContentRangeTotal(resp.header("Content-Range"))
+                    val bodyLen = body.contentLength()
                     if (upstreamTotal > 0L) {
                         totalExpected = upstreamTotal
-                    } else if (!isPartial && resp.body != null && resp.body!!.contentLength() > 0L) {
-                        totalExpected = resp.body!!.contentLength()
+                    } else if (!isPartial && bodyLen > 0L) {
+                        totalExpected = bodyLen
                     }
-
-                    val body = resp.body ?: throw IllegalStateException("The site did not provide a compatible stream.")
                     body.byteStream().use { input ->
                         var checkedHeader = offset > 0L
                         while (true) {
