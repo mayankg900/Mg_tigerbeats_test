@@ -11016,6 +11016,29 @@ function initPhase5Systems() {
 
   if ($('btnSyncFirebaseCloud')) $('btnSyncFirebaseCloud').addEventListener('click', triggerFirebaseCloudSync);
   if ($('btnRestoreFirebaseCloud')) $('btnRestoreFirebaseCloud').addEventListener('click', triggerFirebaseCloudRestore);
+  const triggerFirebaseCloudSync = () => {
+    if (!window.AndroidBridge || typeof window.AndroidBridge.syncToFirebaseCloud !== 'function') {
+      toast('Firebase Cloud sync is available in the installed Android app.', 'err'); return;
+    }
+    const payload = buildUnifiedStudioBackupJson();
+    if ($('btnSyncFirebaseCloud')) $('btnSyncFirebaseCloud').disabled = true;
+    if ($('gFirebaseCloudStatus')) $('gFirebaseCloudStatus').textContent = '🔥 Syncing studio profile, theme & playlists to Firebase Cloud…';
+    toast('🔥 Syncing studio data to Firebase Cloud…');
+    window.AndroidBridge.syncToFirebaseCloud(payload);
+  };
+
+  const triggerFirebaseCloudRestore = () => {
+    if (!window.AndroidBridge || typeof window.AndroidBridge.restoreFromFirebaseCloud !== 'function') {
+      toast('Firebase Cloud restore is available in the installed Android app.', 'err'); return;
+    }
+    if ($('btnRestoreFirebaseCloud')) $('btnRestoreFirebaseCloud').disabled = true;
+    if ($('gFirebaseCloudStatus')) $('gFirebaseCloudStatus').textContent = '🔥 Fetching your latest snapshot from Firebase Cloud…';
+    toast('🔥 Restoring studio data from Firebase Cloud…');
+    window.AndroidBridge.restoreFromFirebaseCloud();
+  };
+
+  if ($('btnSyncFirebaseCloud')) $('btnSyncFirebaseCloud').addEventListener('click', triggerFirebaseCloudSync);
+  if ($('btnRestoreFirebaseCloud')) $('btnRestoreFirebaseCloud').addEventListener('click', triggerFirebaseCloudRestore);
   if ($('btnBackupGoogleDrive')) $('btnBackupGoogleDrive').addEventListener('click', triggerUnifiedDriveBackup);
   if ($('btnRestoreGoogleDrive')) $('btnRestoreGoogleDrive').addEventListener('click', triggerUnifiedDriveRestore);
   if ($('btnV7LibraryDriveBackup')) $('btnV7LibraryDriveBackup').addEventListener('click', triggerUnifiedDriveBackup);

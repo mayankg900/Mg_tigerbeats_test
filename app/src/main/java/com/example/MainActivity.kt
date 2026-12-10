@@ -146,6 +146,15 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var hasFirebaseCloudBackup: Boolean = false
     @Volatile private var autoSignInAttempted: Boolean = false
 
+    private val cloudRepo: FirebaseCloudRepository by lazy {
+        FirebaseCloudRepository(applicationContext)
+    }
+    private var cloudBackupObserverJob: Job? = null
+    private var firebaseAuthStateListener: FirebaseAuth.AuthStateListener? = null
+    @Volatile private var lastFirebaseCloudSyncMs: Long = 0L
+    @Volatile private var hasFirebaseCloudBackup: Boolean = false
+    @Volatile private var autoSignInAttempted: Boolean = false
+
     private val googleAuthLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
@@ -272,6 +281,7 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
+        registerFirebaseAuthListener()
         registerFirebaseAuthListener()
         applySystemBarContrast(savedTheme)
         wv.loadUrl(STUDIO_PAGE)
@@ -1196,6 +1206,100 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 notifyGoogleError(e.message ?: "Google Drive sync failed.", action)
             }
+        }
+    }
+
+    private fun registerFirebaseAuthListener() {
+        if (firebaseAuthStateListener != null) return
+        try {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                val user = auth.currentUser
+                if (user != null) {
+                    startFirebaseBackupObserver(user)
+                } else {
+                    stopFirebaseBackupObserver()
+                }
+                pushGoogleUserToWebView(showToast = false)
+            }
+            firebaseAuthStateListener = listener
+            Firebase.auth.addAuthStateListener(listener)
+        } catch (_: Exception) {}
+    }
+
+    private fun currentListeningProfile(): String {
+        val raw = ArmacoPlaybackService.playbackSnapshot() ?: return "dolby_cinema"
+        return try {
+            raw.optString("profile", "").trim().ifBlank { "dolby_cinema" }
+        } catch (_: Exception) {
+            "dolby_cinema"
+        }
+    }
+
+    private fun startFirebaseBackupObserver(user: FirebaseUser) {
+        cloudBackupObserverJob?.cancel()
+        val uid = user.uid
+        cloudBackupObserverJob = lifecycleScope.launch {
+            val savedTheme = getSharedPreferences(THEME_PREFS, MODE_PRIVATE)
+                .getString("studio_theme", "obsidian-fury-armaco") ?: "obsidian-fury-armaco"
+            val savedProfile = currentListeningProfile()
+            cloudRepo.upsertUserProfile(
+                displayName = user.displayName ?: "Studio Producer",
+                email = user.email,
+                photoUrl = user.photoUrl?.toString(),
+                activeTheme = savedTheme,
+                listeningProfile = savedProfile
+            )
+            cloudRepo.observePrimaryBackup(uid)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                }
+                .collect { backup ->
+                    hasFirebaseCloudBackup = backup != null
+                    lastFirebaseCloudSyncMs = (backup?.updatedAt ?: backup?.createdAt)?.toDate()?.time ?: 0L
+                    pushGoogleUserToWebView(showToast = false)
+                }
+        }
+    }
+
+    private fun stopFirebaseBackupObserver() {
+        cloudBackupObserverJob?.cancel()
+        cloudBackupObserverJob = null
+        hasFirebaseCloudBackup = false
+        lastFirebaseCloudSyncMs = 0L
+    }
+
+    private fun buildMergedGoogleUserJson(firebaseUser: FirebaseUser?): String {
+        val driveCached = GoogleDriveBackupManager.getCachedAccount(this)
+        val signedIn = firebaseUser != null || driveCached.signedIn
+        val name = firebaseUser?.displayName?.takeIf { it.isNotBlank() }
+            ?: driveCached.name.ifBlank { if (signedIn) "Studio Producer" else "" }
+        val email = firebaseUser?.email?.takeIf { it.isNotBlank() } ?: driveCached.email
+        val hasDriveBackup = driveCached.lastDriveFileId.isNotBlank() || driveCached.lastDriveBackupMs > 0L
+        return JSONObject()
+            .put("signedIn", signedIn)
+            .put("firebaseSignedIn", firebaseUser != null)
+            .put("uid", firebaseUser?.uid.orEmpty())
+            .put("name", name)
+            .put("email", email)
+            .put("photoUrl", firebaseUser?.photoUrl?.toString().orEmpty())
+            .put("hasDriveBackup", hasDriveBackup)
+            .put("lastDriveBackupMs", driveCached.lastDriveBackupMs)
+            .put("lastDriveSizeBytes", driveCached.lastDriveSizeBytes)
+            .put("hasFirebaseCloudBackup", hasFirebaseCloudBackup)
+            .put("lastFirebaseCloudSyncMs", lastFirebaseCloudSyncMs)
+            .toString()
+    }
+
+    private fun pushGoogleUserToWebView(showToast: Boolean) {
+        val userJson = buildMergedGoogleUserJson(FirebaseAuthManager.currentUser())
+        webView?.post {
+            webView?.evaluateJavascript(
+                "if(window.onFirebaseGoogleUser){window.onFirebaseGoogleUser($userJson,$showToast);}",
+                null
+            )
         }
     }
 
