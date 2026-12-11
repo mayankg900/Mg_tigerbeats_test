@@ -517,14 +517,15 @@ object SealYtDlpEngine {
         opts.add("--no-warnings" to null)
         opts.add("--newline" to null)
         opts.add("--no-mtime" to null)
-        opts.add("--socket-timeout" to "20")
-        opts.add("--retries" to "4")
+        opts.add("--socket-timeout" to "15")
+        opts.add("--retries" to "5")
         opts.add("--extractor-retries" to "3")
-        opts.add("--fragment-retries" to "5")
+        opts.add("--fragment-retries" to "6")
         opts.add("--file-access-retries" to "3")
         opts.add("--retry-sleep" to "1")
         opts.add("--geo-bypass" to null)
         opts.add("--no-check-formats" to null)
+        opts.add("--http-chunk-size" to "2M")
         if (forceIpv4) {
             opts.add("--force-ipv4" to null)
         }
@@ -667,12 +668,6 @@ object SealYtDlpEngine {
             url.contains("youtube.com", ignoreCase = true) ||
             url.contains("youtu.be", ignoreCase = true)
 
-        // If bundled yt-dlp is stale (2025.x), update once before YouTube extraction (Seal / YTDLnis pattern)
-        if (isYouTube && (ytDlpVersion.isBlank() || ytDlpVersion.startsWith("2025.")) && sessionUpdateAttempted.compareAndSet(false, true)) {
-            onProgress(8, "Updating yt-dlp for YouTube…")
-            updateYtDlp(context, preferNightly = false)
-        }
-
         var cookiesFile = if (isYouTube) PoTokenManager.exportYouTubeCookiesFile(workDir, context.filesDir) else null
         ensureCppSharedLib(context)
         val hasFfmpeg = isFfmpegReady && hasExtractedFfmpegLibs(context) && hasCppSharedLib(context)
@@ -737,11 +732,15 @@ object SealYtDlpEngine {
         val spanFactor = if (rawAudioStage) 0.62f else 0.82f
 
         var lastError: Exception? = null
-        var retriedAfterLiveUpdate = false
         var mintedMidCascade = false
-        for ((attemptIdx, plan) in plans.withIndex()) {
+        var updateRetried = false
+
+        fun runSingleAttempt(attemptKey: String, plan: AttemptPlan): SealDownloadResult {
             if (isCancelled()) throw InterruptedException("Cancelled")
-            val outDir = File(workDir, "seal_out_$attemptIdx").apply { mkdirs() }
+            val outDir = File(workDir, "seal_out_$attemptKey").apply {
+                listFiles()?.forEach { it.delete() }
+                mkdirs()
+            }
             val titleFile = File(outDir, "tb_title.txt")
             // Pure-ASCII output file avoids Android filesystem errors on Unicode/emoji/long YouTube titles
             val template = "${outDir.absolutePath}/tb_media.%(ext)s"
@@ -867,8 +866,17 @@ object SealYtDlpEngine {
                     baseMsg.contains(tailLine, ignoreCase = true) -> e
                     else -> IllegalStateException("$baseMsg | $tailLine", e)
                 }
-                lastError = errDetail
                 outDir.listFiles()?.forEach { it.delete() }
+                throw errDetail
+            }
+        }
+
+        for ((attemptIdx, plan) in plans.withIndex()) {
+            try {
+                return runSingleAttempt(attemptIdx.toString(), plan)
+            } catch (errDetail: Exception) {
+                if (isCancelled()) throw errDetail
+                lastError = errDetail
                 Log.w(TAG, "Attempt ${attemptIdx + 1}/${plans.size} (${plan.label}) failed: ${errDetail.message}")
                 val isBotCheck = errDetail.message.orEmpty().contains("not a bot", ignoreCase = true) ||
                     errDetail.message.orEmpty().contains("sign in", ignoreCase = true)
@@ -878,15 +886,23 @@ object SealYtDlpEngine {
                     activeTokenBundle = PoTokenManager.ensureTokenBundleBlocking(context, YouTubeGatewayClient.defaultClient, 5000L)
                     cookiesFile = PoTokenManager.exportYouTubeCookiesFile(workDir, context.filesDir)
                 }
-                if (attemptIdx == 0 && isYouTube && !retriedAfterLiveUpdate && isRetryableFormatOrClientError(errDetail)) {
-                    retriedAfterLiveUpdate = true
-                    onProgress(11, "Checking latest yt-dlp update…")
-                    updateYtDlp(context, preferNightly = true)
-                }
-                if (attemptIdx == plans.lastIndex || !isRetryableFormatOrClientError(errDetail)) {
+                if (!isRetryableFormatOrClientError(errDetail)) {
                     throw errDetail
                 }
-                onProgress(12, "Switching to ${plans[attemptIdx + 1].label}…")
+                if (attemptIdx < plans.lastIndex) {
+                    onProgress(12, "Switching to ${plans[attemptIdx + 1].label}…")
+                }
+            }
+        }
+
+        // Only update yt-dlp live if all fast cascade plans failed cleanly, then retry primary plan once.
+        val terminalError = lastError
+        if (isYouTube && terminalError != null && !updateRetried && isRetryableFormatOrClientError(terminalError)) {
+            updateRetried = true
+            onProgress(11, "Updating yt-dlp for final recovery attempt…")
+            val upd = updateYtDlp(context, preferNightly = true)
+            if (upd.updated) {
+                return runSingleAttempt("post_update", plans.first())
             }
         }
         throw lastError ?: IllegalStateException("yt-dlp finished without producing a valid media file.")

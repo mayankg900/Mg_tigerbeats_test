@@ -1023,7 +1023,7 @@ html.low-ram-guard *::after {
 
     <!-- Centerpiece: Hardware-Accelerated 60 FPS Futuristic Turntable + Synced Lyrics Stage + Live Queue -->
     <div id="tbPlayerCenterStage" class="relative z-10 w-full flex flex-col items-center justify-center my-0.5">
-      <div id="v7Deck" class="relative w-64 h-64 sm:w-72 sm:h-72 flex items-center justify-center rounded-[38px] bg-slate-950/90 border border-cyan-400/40 shadow-[0_18px_50px_rgba(0,0,0,0.68),inset_0_0_28px_rgba(67,232,210,0.12)] p-3">
+      <div id="v7Deck" class="relative w-[216px] h-[216px] sm:w-[232px] sm:h-[232px] flex items-center justify-center rounded-[26px] bg-slate-950/90 border border-cyan-400/40 shadow-[0_18px_50px_rgba(0,0,0,0.68),inset_0_0_28px_rgba(67,232,210,0.12)] p-3">
         <!-- Floating Deck Live Telemetry Pill -->
         <div id="v10DeckLivePill" class="v10-deck-live-pill pointer-events-none absolute top-2.5 left-3 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[9px] mono font-bold tracking-wider uppercase">
           <span id="v10DeckLiveDot" class="v10-deck-live-dot"></span>
@@ -12618,7 +12618,7 @@ function renderV7YoutubeCards(items) {
         </div>
       </div>
       <div class="flex items-center gap-1.5 pt-1.5 border-t border-slate-800/80">
-        <button type="button" class="daw-btn daw-btn-blue flex-1 py-1.5 text-[11px] font-bold" data-yt-play="1">▶ Play</button>
+        <button type="button" class="daw-btn daw-btn-blue flex-1 py-1.5 text-[11px] font-bold" data-yt-play="1">▶ Stream</button>
         ${item.ytId ? '<button type="button" class="daw-btn py-1.5 px-2.5 text-[11px] font-bold" data-yt-watch="1" title="Watch in inbuilt uBlock Origin Lite YouTube browser">📺</button>' : ''}
         <button type="button" class="daw-btn daw-btn-emerald flex-1 py-1.5 text-[11px] font-bold" data-yt-mp3="1">⤓ MP3</button>
         <button type="button" class="daw-btn daw-btn-gold flex-1 py-1.5 text-[11px] font-bold" data-yt-mp4="1">🎬 MP4</button>
@@ -13336,12 +13336,24 @@ function v9StartConversion() {
   const artistVal = String(($('v9ArtistTag') && $('v9ArtistTag').value) || '').trim();
   const trimStartVal = Number(($('v9TrimStart') && $('v9TrimStart').value) || 0) || 0;
   const trimEndVal = Number(($('v9TrimEnd') && $('v9TrimEnd').value) || 0) || 0;
-  const accepted = typeof window.AndroidBridge.startNativeConversionAdvanced === 'function'
-    ? window.AndroidBridge.startNativeConversionAdvanced(
+  const hasAdvancedOpts = normVal || srVal > 0 || artistVal.length > 0 || trimStartVal > 0 || trimEndVal > 0;
+  let accepted = false;
+  try {
+    if (hasAdvancedOpts && typeof window.AndroidBridge.startNativeConversionAdvanced === 'function') {
+      accepted = Boolean(window.AndroidBridge.startNativeConversionAdvanced(
         input, mode, bitrateVal, parsedQ, outNameVal, '',
         normVal, srVal, artistVal, trimStartVal, trimEndVal
-      )
-    : window.AndroidBridge.startNativeConversion(input, mode, bitrateVal, parsedQ, outNameVal);
+      ));
+    } else {
+      accepted = Boolean(window.AndroidBridge.startNativeConversion(input, mode, bitrateVal, parsedQ, outNameVal));
+    }
+  } catch (_) {
+    try {
+      accepted = Boolean(window.AndroidBridge.startNativeConversion(input, mode, bitrateVal, parsedQ, outNameVal));
+    } catch (_e2) {
+      accepted = false;
+    }
+  }
   if (!accepted) {
     v9NativeBusy = false; v9ActiveJobId = null; v9SetBusy(false);
     const nativeErr = (typeof window.AndroidBridge.getLastConversionStartError === 'function'
@@ -13689,6 +13701,11 @@ window.openYouTubeHubWithUrl = function(url, mode) {
 
 window.v9RefreshNativeHistory = v9RefreshNativeHistory;
 window.v9ResumeNativeState = v9ResumeNativeState;
+window.v9StartConversion = v9StartConversion;
+window.v9SyncModeFields = v9SyncModeFields;
+window.startV9YoutubeMp3 = startV9YoutubeMp3;
+window.v9CancelConversion = v9CancelConversion;
+window.v9SetProgress = v9SetProgress;
 
 window.__handleAndroidBack = function() {
   const openDialog = Array.from(document.querySelectorAll('[role="dialog"]')).reverse().find(dialog =>
@@ -16264,6 +16281,36 @@ else boot();
   // =========================================================================
   // 3. Android YouTube actions and conversion progress
   // =========================================================================
+  function setPlayerDeckArtwork(ytId) {
+    const spinEl = byId('v7CenterMgSpin');
+    const logoImg = spinEl ? spinEl.querySelector('img') : null;
+    if (!logoImg) return;
+    if (ytId) {
+      logoImg.onerror = () => {
+        logoImg.onerror = null;
+        logoImg.src = 'tigerbeats-player-logo.jpg';
+      };
+      logoImg.src = 'https://i.ytimg.com/vi/' + ytId + '/hqdefault.jpg';
+    } else {
+      logoImg.onerror = null;
+      logoImg.src = 'tigerbeats-player-logo.jpg';
+    }
+  }
+  window.__tbSetDeckArtwork = setPlayerDeckArtwork;
+
+  function revealPlayingScreenDeckBox(title, subtitle, ytId) {
+    if (title && byId('v7PlayerTitle')) byId('v7PlayerTitle').textContent = title;
+    if (subtitle && byId('v7PlayerArtist')) byId('v7PlayerArtist').textContent = subtitle;
+    if (title && byId('v7MiniTitle')) byId('v7MiniTitle').textContent = title;
+    if (subtitle && byId('v7MiniArtist')) byId('v7MiniArtist').textContent = subtitle;
+    setPlayerDeckArtwork(ytId);
+    if (typeof window.switchV7Screen === 'function') window.switchV7Screen('player');
+    if (typeof window.__tbSetPlayerStage === 'function') window.__tbSetPlayerStage('deck');
+    const deck = byId('v7Deck');
+    if (deck) deck.classList.remove('hidden');
+  }
+  window.__tbRevealPlayingScreenDeckBox = revealPlayingScreenDeckBox;
+
   // Pipeline B: Ad-Free Direct Audio Stream + Immediate Playback in Native Player (Strict Separation from Pipeline A)
   window.__v94StreamAndPlayImmediately = async function(targetUrl, itemMeta) {
     const title = (itemMeta && itemMeta.title) || 'YouTube Stream';
@@ -16272,22 +16319,17 @@ else boot();
     const ytId = (itemMeta && itemMeta.ytId) || (typeof window.extractYouTubeId === 'function' ? window.extractYouTubeId(targetUrl) : '');
 
     if (ytId && isRealAndroidApk() && typeof window.AndroidBridge.streamYouTubeAudioAsync === 'function') {
-      // Immediately open & hydrate Player screen so user never sees a blank/no-track screen while stream connects
-      if (byId('v7PlayerTitle')) byId('v7PlayerTitle').textContent = title;
-      if (byId('v7PlayerArtist')) byId('v7PlayerArtist').textContent = author + ' · Connecting Stream…';
-      if (byId('v7MiniTitle')) byId('v7MiniTitle').textContent = title;
-      if (byId('v7MiniArtist')) byId('v7MiniArtist').textContent = author;
-      if (typeof window.switchV7Screen === 'function') window.switchV7Screen('player');
+      // Immediately open & hydrate Playing screen medium square Deck box so user sees player right away
+      revealPlayingScreenDeckBox(title, author + ' · Connecting Stream…', ytId);
       if (banner) banner.textContent = '⏳ Connecting ad-free stream (+ Seal fallback) for "' + title + '"…';
       updateThemeMatchedProgressBox(28, 'STREAMING', 'Connecting ad-free audio stream for "' + title + '"…', 'STREAM', false);
       const res = await callNativeYtStreamAsync(ytId, title, author, 35000);
       if (res && res.ok) {
         const resolvedTitle = res.title || title;
         const resolvedAuthor = res.author || author;
-        if (byId('v7PlayerTitle')) byId('v7PlayerTitle').textContent = resolvedTitle;
-        if (byId('v7PlayerArtist')) byId('v7PlayerArtist').textContent = resolvedAuthor + ' · ' + (res.gateway || 'Ad-Free');
-        if (byId('v7MiniTitle')) byId('v7MiniTitle').textContent = resolvedTitle;
+        revealPlayingScreenDeckBox(resolvedTitle, resolvedAuthor + ' · ' + (res.gateway || 'Ad-Free'), ytId);
         if (byId('v7MiniArtist')) byId('v7MiniArtist').textContent = resolvedAuthor;
+        if (byId('v7Deck')) byId('v7Deck').classList.add('is-playing-deck');
         updateThemeMatchedProgressBox(100, 'PLAYING', 'Streaming "' + resolvedTitle + '" (' + (res.gateway || 'Ad-Free') + ')', 'STREAM', false);
         if (banner) banner.textContent = '▶ Streaming "' + resolvedTitle + '" ad-free via ' + (res.gateway || 'Audio Gateway');
         if (typeof window.__setTonearmState === 'function') window.__setTonearmState('playing');
@@ -16308,7 +16350,7 @@ else boot();
     if (ok && window.S && window.S.workingBuf) {
       updateThemeMatchedProgressBox(100, 'PLAYING', 'Now playing "' + title + '"', 'STREAM', false);
       if (typeof window.onAudioReady === 'function') window.onAudioReady(window.S.workingBuf, title);
-      if (typeof window.switchV7Screen === 'function') window.switchV7Screen('player');
+      revealPlayingScreenDeckBox(title, author, ytId);
       if (!window.S.playing && typeof window.play === 'function') window.play();
       return true;
     }
@@ -16325,30 +16367,42 @@ else boot();
     if (byId('v7YtInput') && targetUrl) byId('v7YtInput').value = targetUrl;
     if (byId('v9Bitrate')) byId('v9Bitrate').value = String(kbps);
     if (byId('v9Quality')) byId('v9Quality').value = String(resP);
-    if (byId('v9OutputName') && customName) byId('v9OutputName').value = customName;
+    if (byId('v9OutputName') && customName !== undefined) byId('v9OutputName').value = String(customName || '');
     if (typeof window.v9SyncModeFields === 'function') window.v9SyncModeFields();
+    if (byId('v9JobPanel')) byId('v9JobPanel').classList.remove('hidden');
+    if (byId('v9NativeConverter')) {
+      try { byId('v9NativeConverter').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
+    }
 
-    return isRealAndroidApk() && window.v9StartConversion();
+    if (typeof window.v9StartConversion === 'function') {
+      return window.v9StartConversion();
+    }
+    return false;
   };
 
   // Hook `v9SetProgress` and `window.onNativeConversionUpdate` into the Theme-Matched Progress Box
   function hookConversionProgressBox() {
+    function getActiveFormatBadge() {
+      const modeVal = String(byId('v9Mode') ? byId('v9Mode').value : 'yt-mp3').toLowerCase();
+      if (modeVal.includes('mp4')) return 'MP4';
+      if (modeVal.includes('opus')) return 'OPUS';
+      if (modeVal.includes('flac')) return 'FLAC';
+      if (modeVal.includes('wav')) return 'WAV';
+      if (modeVal.includes('m4a')) return 'M4A';
+      return 'MP3';
+    }
     if (typeof window.onNativeConversionUpdate === 'function' && !window.onNativeConversionUpdate._v94BoxHooked) {
       const origNativeUpdate = window.onNativeConversionUpdate;
       const wrappedNativeUpdate = function(message, state, progress, uri, name) {
         const st = String(state || 'running').toLowerCase();
         const isErr = st === 'error' || st === 'failed';
         if (isErr) setTonearmState('failed');
-        const modeVal = byId('v9Mode') ? byId('v9Mode').value : 'yt-mp3';
-        const badge = modeVal.includes('mp4') ? 'MP4' : 'MP3';
-        updateThemeMatchedProgressBox(progress, st.toUpperCase(), message, badge, isErr);
+        updateThemeMatchedProgressBox(progress, st.toUpperCase(), message, getActiveFormatBadge(), isErr);
         return origNativeUpdate.apply(this, arguments);
       };
       wrappedNativeUpdate._v94BoxHooked = true;
       window.onNativeConversionUpdate = wrappedNativeUpdate;
     }
-
-
   }
 
   // =========================================================================

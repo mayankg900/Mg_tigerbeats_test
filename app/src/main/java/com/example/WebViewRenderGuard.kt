@@ -81,6 +81,54 @@ object WebViewRenderGuard {
     }
 
     /**
+     * Removes empty, truncated, or unsigned Chromium WebView Finch seed files
+     * (`variations_seed` / `variations_seed_new`) before the first `WebView` is initialized.
+     * On emulators or interrupted first runs, Chromium leaves a 0-byte `variations_seed_new`
+     * file that causes `variations_seed_loader.cc(37): Seed missing signature.` on every boot.
+     */
+    fun pruneInvalidVariationSeeds(context: Context) {
+        try {
+            val dataDirPath = context.applicationInfo?.dataDir ?: return
+            val dataDir = File(dataDirPath)
+            val webViewDirs = dataDir.listFiles { f ->
+                f.isDirectory && f.name.startsWith("app_webview")
+            } ?: return
+            val onEmulator = isEmulatorEnvironment()
+            for (dir in webViewDirs) {
+                for (seedName in arrayOf("variations_seed", "variations_seed_new")) {
+                    val seedFile = File(dir, seedName)
+                    if (!seedFile.isFile) continue
+                    val len = seedFile.length()
+                    if (onEmulator || len < 64L || !looksLikeSignedSeed(seedFile)) {
+                        try { seedFile.delete() } catch (_: Throwable) {}
+                    }
+                }
+            }
+        } catch (_: Throwable) {}
+    }
+
+    /**
+     * Quick protobuf header check for `AwVariationsSeed.signature` (field #1, length-delimited:
+     * tag byte `0x0A` followed by a non-zero varint length). Avoids false-deleting valid seeds.
+     */
+    private fun looksLikeSignedSeed(file: File): Boolean {
+        return try {
+            val header = ByteArray(16)
+            val read = file.inputStream().use { it.read(header) }
+            if (read < 4) return false
+            // Field 1 (signature) is tag (1 << 3) | 2 = 0x0A, followed by non-zero length byte
+            for (i in 0 until read - 1) {
+                if (header[i] == 0x0A.toByte() && (header[i + 1].toInt() and 0xFF) >= 8) {
+                    return true
+                }
+            }
+            false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
      * Applies `View.LAYER_TYPE_NONE` (Chromium's safest native compositing path) and returns
      * whether lightweight CSS compositing mode is recommended.
      */

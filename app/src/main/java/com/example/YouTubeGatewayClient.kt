@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -94,6 +95,12 @@ object YouTubeGatewayClient {
     }
 
     val defaultClient: OkHttpClient = OkHttpClient.Builder()
+        .dispatcher(
+            Dispatcher().apply {
+                maxRequests = 32
+                maxRequestsPerHost = 8
+            }
+        )
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(9, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -459,36 +466,83 @@ object YouTubeGatewayClient {
             ConversionPriorityMemory.BUCKET_INNERTUBE_AUDIO
         }
         val profiles = ConversionPriorityMemory.prioritize(appContext, innerTubeBucket, defaultProfiles) { it.name }
-        for (profile in profiles) {
-            val found = resolveViaInnerTubeClient(client, videoId, profile, wantVideo, maxHeight)
-            if (found != null) {
-                val hlsCandidate = if (wantVideo && !found.hlsManifestUrl.isNullOrBlank() &&
-                    found.streamUrl != found.hlsManifestUrl
-                ) {
-                    found.copy(
-                        streamUrl = found.hlsManifestUrl,
-                        mimeType = "application/vnd.apple.mpegurl",
-                        gatewayName = "${found.gatewayName} HLS",
-                        pairedAudioUrl = null,
-                        pairedAudioContentLength = -1L
-                    )
-                } else {
-                    null
-                }
-                // For Auto/Best (<=0) or HD (>=720), prefer adaptive HD or HLS before 360p muxed
-                if (wantVideo && (maxHeight <= 0 || maxHeight >= 720) && found.pairedAudioUrl == null && hlsCandidate != null) {
-                    addUnique(hlsCandidate)
-                    addUnique(found)
-                } else {
-                    addUnique(found)
-                    addUnique(hlsCandidate)
+
+        // Pre-warm VisitorData once so parallel InnerTube waves share it instead of duplicating fetches.
+        appContext?.let { ctx ->
+            val currentBundle = PoTokenManager.getCached(ctx)
+            if (!currentBundle.hasVisitorData) {
+                PoTokenManager.fetchFreshVisitorData(client)?.takeIf { it.isNotBlank() }?.let { freshVis ->
+                    PoTokenManager.save(ctx, poToken = null, visitorData = freshVis, source = "innertube_visitor")
                 }
             }
         }
 
-        // Only hit third-party mirrors if InnerTube yielded fewer than 2 candidates
+        fun appendFoundStream(found: ResolvedStream?) {
+            if (found == null) return
+            val hlsCandidate = if (wantVideo && !found.hlsManifestUrl.isNullOrBlank() &&
+                found.streamUrl != found.hlsManifestUrl
+            ) {
+                found.copy(
+                    streamUrl = found.hlsManifestUrl,
+                    mimeType = "application/vnd.apple.mpegurl",
+                    gatewayName = "${found.gatewayName} HLS",
+                    pairedAudioUrl = null,
+                    pairedAudioContentLength = -1L
+                )
+            } else {
+                null
+            }
+            // For Auto/Best (<=0) or HD (>=720), prefer adaptive HD or HLS before 360p muxed
+            if (wantVideo && (maxHeight <= 0 || maxHeight >= 720) && found.pairedAudioUrl == null && hlsCandidate != null) {
+                addUnique(hlsCandidate)
+                addUnique(found)
+            } else {
+                addUnique(found)
+                addUnique(hlsCandidate)
+            }
+        }
+
+        // Wave 1: Query top 3 prioritized InnerTube clients in parallel (~2-5s instead of 20s sequential)
+        val wave1 = profiles.take(3)
+        val wave1Futures = wave1.map { profile ->
+            racePool.submit(Callable {
+                resolveViaInnerTubeClient(client, videoId, profile, wantVideo, maxHeight)
+            })
+        }
+        for (future in wave1Futures) {
+            val found = try {
+                future.get(6, TimeUnit.SECONDS)
+            } catch (_: Exception) {
+                null
+            }
+            appendFoundStream(found)
+        }
+
+        // Wave 2: If fewer than 2 candidates succeeded, race remaining InnerTube profiles + mirrors concurrently
         if (out.size < 2) {
-            raceResolveFromMirrors(client, videoId, wantVideo, maxHeight)?.let { addUnique(it) }
+            val wave2Profiles = profiles.drop(3)
+            val wave2Futures = wave2Profiles.map { profile ->
+                racePool.submit(Callable {
+                    resolveViaInnerTubeClient(client, videoId, profile, wantVideo, maxHeight)
+                })
+            }
+            val mirrorFuture = racePool.submit(Callable {
+                raceResolveFromMirrors(client, videoId, wantVideo, maxHeight)
+            })
+            for (future in wave2Futures) {
+                val found = try {
+                    future.get(6, TimeUnit.SECONDS)
+                } catch (_: Exception) {
+                    null
+                }
+                appendFoundStream(found)
+            }
+            val mirrorStream = try {
+                mirrorFuture.get(6, TimeUnit.SECONDS)
+            } catch (_: Exception) {
+                null
+            }
+            addUnique(mirrorStream)
         }
 
         return out
@@ -813,9 +867,19 @@ object YouTubeGatewayClient {
                 }
             }
 
-            val tokenBundle = appContext?.let { PoTokenManager.getCached(it) }
-            if (tokenBundle != null && tokenBundle.hasVisitorData && profile.acceptsWebPoToken) {
-                clientObj.put("visitorData", tokenBundle.visitorData)
+            var tokenBundle = appContext?.let { PoTokenManager.getCached(it) }
+            if (tokenBundle == null || !tokenBundle.hasVisitorData) {
+                val freshVis = PoTokenManager.fetchFreshVisitorData(defaultClient)
+                if (!freshVis.isNullOrBlank()) {
+                    appContext?.let { ctx ->
+                        PoTokenManager.save(ctx, poToken = null, visitorData = freshVis, source = "innertube_visitor")
+                        tokenBundle = PoTokenManager.getCached(ctx)
+                    }
+                }
+            }
+            val visitorId = tokenBundle?.visitorData?.takeIf { it.isNotBlank() }
+            if (visitorId != null) {
+                clientObj.put("visitorData", visitorId)
             }
 
             val contextObj = JSONObject().put("client", clientObj)
@@ -830,10 +894,11 @@ object YouTubeGatewayClient {
                 .put("context", contextObj)
 
             // Only attach Web BotGuard PO Token to Web-family InnerTube clients; native Android/iOS clients reject Web PO tokens with 403.
-            if (profile.acceptsWebPoToken && tokenBundle != null && tokenBundle.isFresh() && !tokenBundle.poToken.isNullOrBlank()) {
+            val activePot = tokenBundle?.playerPoToken?.takeIf { it.isNotBlank() } ?: tokenBundle?.poToken
+            if (profile.acceptsWebPoToken && tokenBundle != null && tokenBundle.isFresh() && !activePot.isNullOrBlank()) {
                 payload.put(
                     "serviceIntegrityDimensions",
-                    JSONObject().put("poToken", tokenBundle.poToken)
+                    JSONObject().put("poToken", activePot)
                 )
             }
 
@@ -851,10 +916,8 @@ object YouTubeGatewayClient {
                 .header("Origin", if (profile == InnerTubeClientProfile.ANDROID_MUSIC) "https://music.youtube.com" else "https://www.youtube.com")
                 .header("Content-Type", "application/json")
                 .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            if (profile.acceptsWebPoToken) {
-                tokenBundle?.visitorData?.takeIf { it.isNotBlank() }?.let { visitorId ->
-                    reqBuilder.header("X-Goog-Visitor-Id", visitorId)
-                }
+            if (visitorId != null) {
+                reqBuilder.header("X-Goog-Visitor-Id", visitorId)
             }
             if (profile.acceptsWebPoToken) {
                 PoTokenManager.getYouTubeCookieHeader()?.let { cookie ->

@@ -231,7 +231,9 @@ class MainActivity : AppCompatActivity() {
         bgExecutor.submit {
             try { UBlockLiteEngine.ensureLoaded(applicationContext) } catch (_: Throwable) {}
             try { TigerBeatsStudioWidgetProvider.ensureWidgetReceiversEnabled(applicationContext) } catch (_: Throwable) {}
+            try { SealYtDlpEngine.ensureInitialized(applicationContext) } catch (_: Throwable) {}
         }
+        WebViewRenderGuard.pruneInvalidVariationSeeds(applicationContext)
         val wv = createAndAttachStudioWebView(container, themeSpec.windowBgColor)
         val splash = buildLaunchSplashOverlay(themeSpec)
         container.addView(splash)
@@ -1093,6 +1095,31 @@ class MainActivity : AppCompatActivity() {
             }
             webView?.evaluateJavascript(js, null)
         }
+        if (intent.getBooleanExtra("open_player_tab", false)) {
+            val streamTitle = intent.getStringExtra("stream_title")
+            val streamArtist = intent.getStringExtra("stream_artist")
+            val streamYtId = intent.getStringExtra("stream_yt_id")
+            intent.removeExtra("open_player_tab")
+            intent.removeExtra("stream_title")
+            intent.removeExtra("stream_artist")
+            intent.removeExtra("stream_yt_id")
+            val js = buildString {
+                append("if(typeof window.dismissSplash==='function'){try{window.dismissSplash();}catch(_){}}")
+                append("var sp=document.getElementById('splash');if(sp)sp.style.display='none';")
+                if (!streamTitle.isNullOrBlank()) {
+                    append("if(typeof window.__tbRevealPlayingScreenDeckBox==='function'){")
+                    append("window.__tbRevealPlayingScreenDeckBox(${JSONObject.quote(streamTitle)},${JSONObject.quote(streamArtist.orEmpty())},${JSONObject.quote(streamYtId.orEmpty())});")
+                    append("}else{")
+                    append("if(typeof switchV7Screen==='function')switchV7Screen('player');")
+                    append("if(typeof window.__tbSetPlayerStage==='function')window.__tbSetPlayerStage('deck');")
+                    append("}")
+                } else {
+                    append("if(typeof switchV7Screen==='function')switchV7Screen('player');")
+                    append("if(typeof window.__tbSetPlayerStage==='function')window.__tbSetPlayerStage('deck');")
+                }
+            }
+            webView?.evaluateJavascript(js, null)
+        }
         if (intent.getBooleanExtra("open_in_studio_daw", false)) {
             val uri = intent.data
             intent.removeExtra("open_in_studio_daw")
@@ -1654,8 +1681,17 @@ class MainActivity : AppCompatActivity() {
             val localModes = setOf("audio-mp3", "audio-m4a", "audio-opus", "audio-wav", "audio-flac", "video-mp4")
             val remoteModes = setOf("yt-mp3", "yt-m4a", "yt-opus", "yt-wav", "yt-flac", "yt-mp4")
             if (resolvedMode in localModes) {
+                val parsedLocalUri = try { Uri.parse(trimmedInput) } catch (_: Exception) { null }
+                val mimeType = if (parsedLocalUri != null && contentUri(trimmedInput)) {
+                    try { contentResolver.getType(parsedLocalUri)?.lowercase(Locale.ROOT).orEmpty() } catch (_: Exception) { "" }
+                } else ""
                 val validLocal = trimmedInput == selectedConversionUri ||
-                    (contentUri(trimmedInput) && ArmacoPlaybackService.isLocalAudioUri(Uri.parse(trimmedInput)))
+                    (parsedLocalUri != null && contentUri(trimmedInput) && (
+                        ArmacoPlaybackService.isLocalAudioUri(parsedLocalUri) ||
+                            mimeType.startsWith("audio/") ||
+                            mimeType.startsWith("video/") ||
+                            mimeType == "application/ogg"
+                        ))
                 if (!validLocal) {
                     lastConversionStartError = "Please pick a local audio or video file using the Choose Local Media button."
                     return false
@@ -2046,6 +2082,14 @@ class MainActivity : AppCompatActivity() {
                     val b64 = Base64.encodeToString(result.toString().toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
                     val js = "if(window.__onNativeYtStreamDone){window.__onNativeYtStreamDone(" +
                         "${JSONObject.quote(callbackId)},${JSONObject.quote(b64)});}"
+                    webView?.post { webView?.evaluateJavascript(js, null) }
+                } else if (result.optBoolean("ok", false)) {
+                    val rTitle = result.optString("title")
+                    val rAuthor = result.optString("author")
+                    val rGateway = result.optString("gateway", "Ad-Free")
+                    val js = "if(typeof window.__tbRevealPlayingScreenDeckBox==='function'){" +
+                        "window.__tbRevealPlayingScreenDeckBox(${JSONObject.quote(rTitle)},${JSONObject.quote("$rAuthor · $rGateway")},${JSONObject.quote(cleanId.orEmpty())});}" +
+                        "else if(typeof switchV7Screen==='function'){switchV7Screen('player');if(typeof window.__tbSetPlayerStage==='function')window.__tbSetPlayerStage('deck');}"
                     webView?.post { webView?.evaluateJavascript(js, null) }
                 }
             }

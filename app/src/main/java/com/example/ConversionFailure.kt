@@ -6,7 +6,7 @@ import java.util.Locale
 /** Classify native diagnostics locally; only fixed messages reach the UI or preferences. */
 enum class ConversionFailure(val message: String) {
     UNSUPPORTED_URL("Paste a valid HTTPS YouTube or direct media link."),
-    UNSUPPORTED_OUTPUT("Choose MP3 or MP4 output."),
+    UNSUPPORTED_OUTPUT("Choose MP3, M4A, OPUS, WAV, FLAC, or MP4 output."),
     RATE_LIMITED("YouTube is rate limiting requests. Wait before trying again."),
     CHALLENGE_REQUIRED("YouTube requires verification. Open YouTube or import your original file."),
     ACCESS_DENIED("YouTube refused access (403). Open YouTube or import your original file."),

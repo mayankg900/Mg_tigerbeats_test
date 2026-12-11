@@ -293,11 +293,12 @@ html:not(.light-theme) #btnSettingsQuick {
   justify-content: center;
 }
 
-/* Vinyl Deck Base Dimensions + Token-Driven Silhouette */
+/* Vinyl Deck Base Dimensions + Normal Medium Square Box Silhouette */
 html:not(.light-theme) #v7Deck {
-  width: clamp(238px, 64vw, 286px) !important;
-  height: clamp(238px, 64vw, 286px) !important;
-  border-radius: var(--tb-radius-deck) !important;
+  width: clamp(204px, 52vw, 236px) !important;
+  height: clamp(204px, 52vw, 236px) !important;
+  aspect-ratio: 1 / 1;
+  border-radius: 26px !important;
   padding: 12px !important;
   transition: border-radius 320ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 260ms ease, border-color 260ms ease;
 }
@@ -1168,9 +1169,12 @@ html.light-theme #v7PlayerActions .daw-btn {
     inset 0 1px 0 rgba(214, 234, 255, 0.38) !important;
 }
 
-/* Cosmic Blue-Silver Space Medallion Deck with Glowing Sakura Pink Aura */
+/* Cosmic Blue-Silver Space Medium Square Box Deck with Glowing Sakura Pink Aura */
 html.light-theme #v7Deck {
-  border-radius: 50% !important;
+  width: clamp(204px, 52vw, 236px) !important;
+  height: clamp(204px, 52vw, 236px) !important;
+  aspect-ratio: 1 / 1;
+  border-radius: 26px !important;
   background:
     radial-gradient(circle at 24% 20%, rgba(196, 224, 255, 0.24), transparent 50%),
     radial-gradient(circle at 78% 82%, rgba(244, 114, 182, 0.24), transparent 52%),
@@ -1641,7 +1645,7 @@ html:not(.light-theme) #settingsModal input[type="password"] {
   #v10ThemeDock { padding: 5px 6px; gap: 5px; }
   #v10ThemeDock .v10-theme-chip { padding: 4px 9px; font-size: 10.5px; min-height: 30px; }
   #v7ScreenPlayer > .studio-panel { padding: 12px !important; }
-  #v7Deck { width: 232px !important; height: 232px !important; }
+  #v7Deck { width: 196px !important; height: 196px !important; border-radius: 24px !important; }
   #v11UtilityDock { gap: 6px !important; }
   #btnV7PlayPause, #btnV7PlayPause.v11-play-orb-modern { width: 54px !important; height: 54px !important; }
   #v94MainBottomNav .v7-nav-tab { font-size: 9px !important; min-width: 48px; }
@@ -1659,7 +1663,7 @@ html:not(.light-theme) #settingsModal input[type="password"] {
 }
 
 @media (orientation: landscape) and (max-height: 520px) {
-  #v7Deck { width: 204px !important; height: 204px !important; }
+  #v7Deck { width: 176px !important; height: 176px !important; border-radius: 22px !important; }
   #v10ThemeDock { padding: 4px 6px; }
 }
 

@@ -139,6 +139,7 @@ class YouTubeActivity : AppCompatActivity() {
         }
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         super.onCreate(savedInstanceState)
+        WebViewRenderGuard.pruneInvalidVariationSeeds(applicationContext)
         YouTubeGatewayClient.bindContext(this)
         adBlockEnabled = UBlockLiteEngine.getConfig(this).enabled
         bgExecutor.submit {
@@ -1891,7 +1892,7 @@ class YouTubeActivity : AppCompatActivity() {
         val ytId = MediaLink.extractVideoId(targetUrl)
         if (ytId != null) {
             secondaryRow.addView(Button(this).apply {
-                text = "▶ Play Audio"
+                text = "▶ Stream"
                 isAllCaps = false
                 textSize = 12f
                 setTextColor(Color.parseColor("#66E5DF"))
@@ -1945,10 +1946,11 @@ class YouTubeActivity : AppCompatActivity() {
                     Toast.makeText(this, "Could not resolve audio stream right now. Try Download MP3.", Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
+                val streamTitle = primary.title.ifBlank { fallbackTitle }
                 ArmacoPlaybackService.openTrack(
                     context = this,
                     uri = Uri.parse(primary.streamUrl),
-                    title = primary.title.ifBlank { fallbackTitle },
+                    title = streamTitle,
                     artist = primary.author,
                     queue = null,
                     speed = Float.NaN,
@@ -1958,7 +1960,16 @@ class YouTubeActivity : AppCompatActivity() {
                     fallbackUserAgent = backup?.userAgent,
                     videoId = videoId
                 )
-                Toast.makeText(this, "▶ Playing ad-free via ${primary.gatewayName}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "▶ Streaming ad-free via ${primary.gatewayName}", Toast.LENGTH_SHORT).show()
+                startActivity(
+                    Intent(this, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .putExtra("open_player_tab", true)
+                        .putExtra("stream_title", streamTitle)
+                        .putExtra("stream_artist", "${primary.author} · ${primary.gatewayName}")
+                        .putExtra("stream_yt_id", videoId)
+                )
+                finish()
             }
         }
     }

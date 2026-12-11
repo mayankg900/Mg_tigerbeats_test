@@ -29,18 +29,25 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.util.Collections
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
 /**
  * Pipeline A — On-Device Media Download & Export Service.
- * - Bounded 512 KB byte-range chunk downloading (NewPipe/OuterTune pattern) with strict magic-byte & size validation.
- * - Resolution-aware HLS master playlist selector (480p / 720p / 1080p) + #EXT-X-MAP init segment support.
+ * - Multi-connection 2 MB byte-range parallel downloader + instant direct-stream fallback with strict magic-byte & size validation.
+ * - Parallel adaptive HD video+audio fetching and 4-worker HLS segment downloader with per-segment retry.
  * - Honors custom SAF Download Folder when set in Settings, falling back cleanly to Downloads/TigerBeatsStudio.
  * - Live notification progress bar with 1-tap Cancel action and monochrome status bar icon.
  */
@@ -48,7 +55,7 @@ class ConversionService : Service() {
     private val executor = Executors.newSingleThreadExecutor()
     private val cancelled = AtomicBoolean(false)
     @Volatile private var running = false
-    @Volatile private var activeCall: Call? = null
+    private val activeCalls = Collections.synchronizedSet(HashSet<Call>())
     @Volatile private var activeYtDlpProcessId: String? = null
     @Volatile private var workDir: File? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -70,6 +77,12 @@ class ConversionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
             cancelCurrent()
+            if (!running) {
+                active = false
+                update("Conversion cancelled.", 0, "cancelled", null, null)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_SAVE_PO_TOKEN) {
@@ -89,71 +102,82 @@ class ConversionService : Service() {
         active = true
         cancelled.set(false)
 
-        val power = getSystemService(POWER_SERVICE) as? PowerManager
-        if (power != null) {
-            wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TigerBeats:Conversion")
-            wakeLock?.acquire(TimeUnit.HOURS.toMillis(2))
-        }
-        val fgsType = when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM ->
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            else -> 0
-        }
         try {
-            ServiceCompat.startForeground(
-                this,
-                NOTIFICATION_ID,
-                notification("Preparing download…", 0),
-                fgsType
-            )
-        } catch (fgsErr: Exception) {
-            Log.w("TigerBeats", "Primary FGS start fallback: ${fgsErr.message}")
-            try {
-                val fallbackType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val power = getSystemService(POWER_SERVICE) as? PowerManager
+            if (power != null) {
+                wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TigerBeats:Conversion")
+                wakeLock?.acquire(TimeUnit.HOURS.toMillis(2))
+            }
+            val fgsType = when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM ->
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                } else {
-                    0
-                }
+                else -> 0
+            }
+            try {
                 ServiceCompat.startForeground(
                     this,
                     NOTIFICATION_ID,
                     notification("Preparing download…", 0),
-                    fallbackType
+                    fgsType
                 )
-            } catch (_: Exception) {}
-        }
+            } catch (fgsErr: Exception) {
+                Log.w("TigerBeats", "Primary FGS start fallback: ${fgsErr.message}")
+                try {
+                    val fallbackType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    } else {
+                        0
+                    }
+                    ServiceCompat.startForeground(
+                        this,
+                        NOTIFICATION_ID,
+                        notification("Preparing download…", 0),
+                        fallbackType
+                    )
+                } catch (_: Exception) {}
+            }
 
-        val input = intent.getStringExtra("input")
-        val source = intent.getStringExtra("source")
-        val mode = intent.getStringExtra("mode")
-        val rawQuality = intent.getIntExtra("quality", 0)
-        val rawBitrate = intent.getIntExtra("bitrate", -1)
-        val normalizedFormat = (mode ?: "mp3").replace("yt-", "").replace("audio-", "").replace("video-", "").lowercase(Locale.ROOT)
-        val isAudioOutput = normalizedFormat in setOf("mp3", "m4a", "wav", "flac", "opus")
-        val quality = if (isAudioOutput && rawBitrate in 64..320) rawBitrate else rawQuality
-        val outName = intent.getStringExtra("outName")
-        val proxyUrl = intent.getStringExtra("proxyUrl")
-        val reqGvsPoToken = intent.getStringExtra("poToken")
-        val reqPlayerPoToken = intent.getStringExtra("playerPoToken")
-        val reqVisitorData = intent.getStringExtra("visitorData")
-        val eqLow = intent.getFloatExtra("eqLow", 0f)
-        val eqMid = intent.getFloatExtra("eqMid", 0f)
-        val eqHigh = intent.getFloatExtra("eqHigh", 0f)
-        val normalizeLoudness = intent.getBooleanExtra("normalizeLoudness", false)
-        val sampleRateHz = intent.getIntExtra("sampleRateHz", 0)
-        val artistTag = intent.getStringExtra("artist")
-        val trimStartSec = intent.getDoubleExtra("trimStartSec", 0.0)
-        val trimEndSec = intent.getDoubleExtra("trimEndSec", 0.0)
+            update("Starting on-device conversion…", 5, "running", null, null)
 
-        executor.execute {
-            process(
-                input, source, mode, quality, outName, proxyUrl,
-                reqGvsPoToken, reqPlayerPoToken, reqVisitorData,
-                eqLow, eqMid, eqHigh,
-                normalizeLoudness, sampleRateHz, artistTag, trimStartSec, trimEndSec
-            )
+            val input = intent.getStringExtra("input")
+            val source = intent.getStringExtra("source")
+            val mode = intent.getStringExtra("mode")
+            val rawQuality = intent.getIntExtra("quality", 0)
+            val rawBitrate = intent.getIntExtra("bitrate", -1)
+            val normalizedFormat = (mode ?: "mp3").replace("yt-", "").replace("audio-", "").replace("video-", "").lowercase(Locale.ROOT)
+            val isAudioOutput = normalizedFormat in setOf("mp3", "m4a", "wav", "flac", "opus")
+            val quality = if (isAudioOutput && rawBitrate in 64..320) rawBitrate else rawQuality
+            val outName = intent.getStringExtra("outName")
+            val proxyUrl = intent.getStringExtra("proxyUrl")
+            val reqGvsPoToken = intent.getStringExtra("poToken")
+            val reqPlayerPoToken = intent.getStringExtra("playerPoToken")
+            val reqVisitorData = intent.getStringExtra("visitorData")
+            val eqLow = intent.getFloatExtra("eqLow", 0f)
+            val eqMid = intent.getFloatExtra("eqMid", 0f)
+            val eqHigh = intent.getFloatExtra("eqHigh", 0f)
+            val normalizeLoudness = intent.getBooleanExtra("normalizeLoudness", false)
+            val sampleRateHz = intent.getIntExtra("sampleRateHz", 0)
+            val artistTag = intent.getStringExtra("artist")
+            val trimStartSec = intent.getDoubleExtra("trimStartSec", 0.0)
+            val trimEndSec = intent.getDoubleExtra("trimEndSec", 0.0)
+
+            executor.execute {
+                process(
+                    input, source, mode, quality, outName, proxyUrl,
+                    reqGvsPoToken, reqPlayerPoToken, reqVisitorData,
+                    eqLow, eqMid, eqHigh,
+                    normalizeLoudness, sampleRateHz, artistTag, trimStartSec, trimEndSec
+                )
+            }
+        } catch (startErr: Throwable) {
+            Log.e("TigerBeats", "ConversionService startup failed: ${startErr.message}", startErr)
+            running = false
+            active = false
+            releaseWakeLock()
+            update("Failed to start conversion: ${startErr.message ?: startErr.javaClass.simpleName}", 0, "error", null, null)
+            stopSelf()
         }
         return START_NOT_STICKY
     }
@@ -447,7 +471,7 @@ class ConversionService : Service() {
             activeYtDlpProcessId = null
             deleteTree(workDir)
             workDir = null
-            activeCall = null
+            cancelActiveCalls()
             running = false
             active = false
             releaseWakeLock()
@@ -716,23 +740,40 @@ class ConversionService : Service() {
                 if (wantVideo && !candidate.pairedAudioUrl.isNullOrBlank()) {
                     val vidTmp = File(dir, "cand_${index}_vid.tmp")
                     val audTmp = File(dir, "cand_${index}_aud.tmp")
+                    val pairPool = Executors.newFixedThreadPool(2)
                     try {
-                        val vidWritten = downloadChunkedOrDirect(
-                            client = client,
-                            rawUrl = candidate.streamUrl,
-                            userAgent = candidate.userAgent,
-                            knownLength = candidate.contentLength,
-                            dest = vidTmp,
-                            label = "Video via ${candidate.gatewayName}"
-                        )
-                        val audWritten = downloadChunkedOrDirect(
-                            client = client,
-                            rawUrl = candidate.pairedAudioUrl,
-                            userAgent = candidate.userAgent,
-                            knownLength = candidate.pairedAudioContentLength,
-                            dest = audTmp,
-                            label = "Audio via ${candidate.gatewayName}"
-                        )
+                        val vidFuture = pairPool.submit(Callable {
+                            downloadChunkedOrDirect(
+                                client = client,
+                                rawUrl = candidate.streamUrl,
+                                userAgent = candidate.userAgent,
+                                knownLength = candidate.contentLength,
+                                dest = vidTmp,
+                                label = "HD Video + Audio via ${candidate.gatewayName}",
+                                reportProgress = true
+                            )
+                        })
+                        val audFuture = pairPool.submit(Callable {
+                            downloadChunkedOrDirect(
+                                client = client,
+                                rawUrl = candidate.pairedAudioUrl,
+                                userAgent = candidate.userAgent,
+                                knownLength = candidate.pairedAudioContentLength,
+                                dest = audTmp,
+                                label = "Audio via ${candidate.gatewayName}",
+                                reportProgress = false
+                            )
+                        })
+                        val vidWritten = try {
+                            vidFuture.get()
+                        } catch (e: ExecutionException) {
+                            throw (e.cause as? Exception) ?: e
+                        }
+                        val audWritten = try {
+                            audFuture.get()
+                        } catch (e: ExecutionException) {
+                            throw (e.cause as? Exception) ?: e
+                        }
                         if (vidWritten >= MIN_VALID_MEDIA_BYTES && audWritten >= MIN_VALID_MEDIA_BYTES) {
                             val muxedFile = File(dir, "verified_hd.mp4")
                             update("Muxing HD video + audio…", 90, "running", null, null)
@@ -782,6 +823,7 @@ class ConversionService : Service() {
                         }
                         throw IllegalStateException("Adaptive HD mux unavailable; trying next candidate.")
                     } finally {
+                        pairPool.shutdownNow()
                         vidTmp.delete()
                         audTmp.delete()
                     }
@@ -911,7 +953,7 @@ class ConversionService : Service() {
                 throw e
             } catch (e: Exception) {
                 dest.delete()
-                activeCall = null
+                cancelActiveCalls()
                 checkCancelled()
                 val delay = ConversionFailure.classify(e)
                     .retryDelay(retries, ThreadLocalRandom.current().nextInt(500))
@@ -935,86 +977,90 @@ class ConversionService : Service() {
         userAgent: String,
         knownLength: Long,
         dest: File,
-        label: String
+        label: String,
+        reportProgress: Boolean = true
     ): Long {
         val cleanUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(rawUrl)
         val isGoogleVideo = cleanUrl.contains("googlevideo.com/videoplayback", ignoreCase = true)
         var totalExpected = if (knownLength > 0L) knownLength else CorsRangeWebViewInterceptor.extractClen(cleanUrl)
 
-        var offset = 0L
+        val progressLock = Any()
         var lastPct = 8
-        var chunkIndex = 0
-        var forceDirectStream = false
-        val buf = ByteArray(65536)
-
-        FileOutputStream(dest).use { out ->
-            while (true) {
-                checkCancelled()
-                val useChunked = !forceDirectStream && (isGoogleVideo || totalExpected > CHUNK_SIZE_BYTES)
-                val chunkEnd = if (totalExpected > 0L) {
-                    minOf(offset + CHUNK_SIZE_BYTES - 1L, totalExpected - 1L)
-                } else {
-                    offset + CHUNK_SIZE_BYTES - 1L
+        fun maybeEmitProgress(doneBytes: Long) {
+            if (!reportProgress || totalExpected <= 0L) return
+            val pct = (10 + (doneBytes * 82 / totalExpected)).toInt().coerceIn(10, 92)
+            synchronized(progressLock) {
+                if (pct >= lastPct + 3 || (pct >= 92 && lastPct < 92)) {
+                    lastPct = pct
+                    val doneStr = CorsRangeWebViewInterceptor.formatBytes(doneBytes)
+                    val totStr = CorsRangeWebViewInterceptor.formatBytes(totalExpected)
+                    update("$label ($doneStr / $totStr)…", pct, "running", null, null)
                 }
+            }
+        }
 
-                val reqUrl = if (isGoogleVideo && useChunked) {
-                    YouTubeGatewayClient.appendRangeQueryIfGoogleVideo(cleanUrl, offset, chunkEnd)
-                } else {
-                    cleanUrl
-                }
+        fun executeSingleRangeToRaf(
+            raf: RandomAccessFile,
+            rafLock: Any,
+            rangeStart: Long,
+            rangeEnd: Long,
+            useChunked: Boolean,
+            downloadedCounter: AtomicLong,
+            allowDirect403Retry: Boolean
+        ): RangeFetchOutcome {
+            val reqUrl = if (isGoogleVideo && useChunked) {
+                YouTubeGatewayClient.appendRangeQueryIfGoogleVideo(cleanUrl, rangeStart, rangeEnd)
+            } else {
+                cleanUrl
+            }
+            val reqBuilder = Request.Builder()
+                .url(reqUrl)
+                .header("User-Agent", userAgent)
+                .header("Accept", "*/*")
+            if (isGoogleVideo) {
+                reqBuilder.header("Origin", "https://www.youtube.com")
+                reqBuilder.header("Referer", "https://www.youtube.com/")
+            }
+            if (!isGoogleVideo && useChunked) {
+                reqBuilder.header("Range", "bytes=$rangeStart-$rangeEnd")
+            }
 
-                val reqBuilder = Request.Builder()
-                    .url(reqUrl)
-                    .header("User-Agent", userAgent)
-                    .header("Accept", "*/*")
-
-                if (isGoogleVideo) {
-                    reqBuilder.header("Origin", "https://www.youtube.com")
-                    reqBuilder.header("Referer", "https://www.youtube.com/")
-                }
-
-                if (!isGoogleVideo && useChunked) {
-                    reqBuilder.header("Range", "bytes=$offset-$chunkEnd")
-                }
-
-                val call = client.newCall(reqBuilder.build())
-                activeCall = call
-                var chunkBytesRead = 0L
-                var responseCode: Int
-                var isPartial = false
-                var upstreamTotal = -1L
-                var retryDirectWithoutRange = false
-
+            val call = client.newCall(reqBuilder.build())
+            trackCall(call)
+            var bytesReadThisRange = 0L
+            try {
+                val buf = ByteArray(65536)
                 call.execute().use { resp ->
-                    responseCode = resp.code
+                    val code = resp.code
                     if (!resp.isSuccessful) {
-                        if (responseCode == 403 && isGoogleVideo && useChunked && offset == 0L && !forceDirectStream) {
-                            retryDirectWithoutRange = true
-                            return@use
+                        if (code == 403 && allowDirect403Retry) {
+                            return RangeFetchOutcome(
+                                bytesRead = 0L,
+                                responseCode = code,
+                                isPartial = false,
+                                upstreamTotal = -1L,
+                                bodyLen = -1L,
+                                retryDirectWithoutRange = true
+                            )
                         }
-                        throw IllegalStateException("HTTP error $responseCode")
+                        throw IllegalStateException("HTTP error $code")
                     }
                     val rawMime = resp.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT).orEmpty()
-                    if (offset == 0L && (rawMime.contains("mpegurl") || rawMime.contains("vnd.apple.mpegurl"))) {
+                    if (rangeStart == 0L && (rawMime.contains("mpegurl") || rawMime.contains("vnd.apple.mpegurl"))) {
                         val playlistText = resp.body?.string().orEmpty()
-                        activeCall = null
                         throw HlsRedirectDetectedException(playlistText)
                     }
                     if (rawMime.startsWith("text/html") || rawMime.contains("application/json") || rawMime.startsWith("text/plain")) {
                         throw IllegalStateException("The site returned $rawMime instead of a media stream.")
                     }
-
                     val body = resp.body ?: throw IllegalStateException("The site did not provide a compatible stream.")
-                    isPartial = (responseCode == 206) || (isGoogleVideo && useChunked)
-                    upstreamTotal = parseContentRangeTotal(resp.header("Content-Range"))
+                    val isPartial = (code == 206) || (isGoogleVideo && useChunked)
+                    val upstreamTotal = parseContentRangeTotal(resp.header("Content-Range"))
                     val bodyLen = body.contentLength()
-                    if (upstreamTotal > 0L) {
-                        totalExpected = upstreamTotal
-                    } else if (!isPartial && bodyLen > 0L) {
-                        totalExpected = bodyLen
-                    }
+                    var writePos = rangeStart
+                    var checkedHeader = rangeStart > 0L
+
                     body.byteStream().use { input ->
-                        var checkedHeader = offset > 0L
                         while (true) {
                             checkCancelled()
                             val n = input.read(buf)
@@ -1026,48 +1072,199 @@ class ConversionService : Service() {
                                     throw IllegalStateException("The site returned text/HTML instead of real audio/video data.")
                                 }
                             }
-                            out.write(buf, 0, n)
-                            chunkBytesRead += n
-                            offset += n
-
-                            if (totalExpected > 0L) {
-                                val pct = (10 + (offset * 82 / totalExpected)).toInt().coerceIn(10, 92)
-                                if (pct >= lastPct + 3) {
-                                    lastPct = pct
-                                    val doneStr = CorsRangeWebViewInterceptor.formatBytes(offset)
-                                    val totStr = CorsRangeWebViewInterceptor.formatBytes(totalExpected)
-                                    update("$label ($doneStr / $totStr)…", pct, "running", null, null)
-                                }
+                            synchronized(rafLock) {
+                                raf.seek(writePos)
+                                raf.write(buf, 0, n)
+                                writePos += n
                             }
+                            bytesReadThisRange += n
+                            val totalDone = downloadedCounter.addAndGet(n.toLong())
+                            maybeEmitProgress(totalDone)
                         }
                     }
+                    return RangeFetchOutcome(
+                        bytesRead = bytesReadThisRange,
+                        responseCode = code,
+                        isPartial = isPartial,
+                        upstreamTotal = upstreamTotal,
+                        bodyLen = bodyLen,
+                        retryDirectWithoutRange = false
+                    )
                 }
-                activeCall = null
-                if (retryDirectWithoutRange) {
+            } catch (e: Exception) {
+                if (bytesReadThisRange > 0L) {
+                    downloadedCounter.addAndGet(-bytesReadThisRange)
+                }
+                throw e
+            } finally {
+                untrackCall(call)
+            }
+        }
+
+        val downloadedCounter = AtomicLong(0L)
+        val rafLock = Any()
+        var forceDirectStream = false
+
+        RandomAccessFile(dest, "rw").use { raf ->
+            raf.setLength(0L)
+
+            // Stage 1: Fetch chunk 0 (validates headers, magic bytes, exact Content-Range total, and range support)
+            var chunk0: RangeFetchOutcome
+            while (true) {
+                checkCancelled()
+                val useChunked0 = !forceDirectStream && (isGoogleVideo || totalExpected > CHUNK_SIZE_BYTES)
+                val end0 = if (totalExpected > 0L) {
+                    minOf(CHUNK_SIZE_BYTES - 1L, totalExpected - 1L)
+                } else {
+                    CHUNK_SIZE_BYTES - 1L
+                }
+                chunk0 = executeSingleRangeToRaf(
+                    raf = raf,
+                    rafLock = rafLock,
+                    rangeStart = 0L,
+                    rangeEnd = end0,
+                    useChunked = useChunked0,
+                    downloadedCounter = downloadedCounter,
+                    allowDirect403Retry = isGoogleVideo && useChunked0 && !forceDirectStream
+                )
+                if (chunk0.retryDirectWithoutRange) {
                     forceDirectStream = true
+                    downloadedCounter.set(0L)
+                    synchronized(rafLock) { raf.setLength(0L) }
                     continue
                 }
-                chunkIndex++
-
-                if (!useChunked || (!isPartial && responseCode == 200)) break
-                if (chunkBytesRead <= 0L) break
-                if (totalExpected > 0L && offset >= totalExpected) break
-                if (totalExpected <= 0L && chunkBytesRead < CHUNK_SIZE_BYTES) break
-                if (chunkIndex > 2048) {
-                    throw IllegalStateException("Stream exceeded maximum safe download size.")
+                if (chunk0.upstreamTotal > 0L) {
+                    totalExpected = chunk0.upstreamTotal
+                } else if (!chunk0.isPartial && chunk0.bodyLen > 0L) {
+                    totalExpected = chunk0.bodyLen
                 }
+                val finishedInSingleRequest = !useChunked0 ||
+                    (!chunk0.isPartial && chunk0.responseCode == 200) ||
+                    chunk0.bytesRead <= 0L ||
+                    (totalExpected > 0L && chunk0.bytesRead >= totalExpected) ||
+                    (totalExpected <= 0L && chunk0.bytesRead < CHUNK_SIZE_BYTES)
+                if (finishedInSingleRequest) {
+                    break
+                }
+
+                // Stage 2A: Known total size -> fast 3-worker parallel range downloader with per-chunk retry
+                if (totalExpected > chunk0.bytesRead) {
+                    val remainingRanges = computeRemainingRanges(chunk0.bytesRead, totalExpected, CHUNK_SIZE_BYTES)
+                    if (remainingRanges.isNotEmpty()) {
+                        synchronized(rafLock) {
+                            if (raf.length() < totalExpected) raf.setLength(totalExpected)
+                        }
+                        val workers = minOf(PARALLEL_RANGE_WORKERS, remainingRanges.size)
+                        val pool = Executors.newFixedThreadPool(workers)
+                        val cursor = AtomicInteger(0)
+                        try {
+                            val futures = (0 until workers).map {
+                                pool.submit(Callable {
+                                    while (true) {
+                                        checkCancelled()
+                                        val idx = cursor.getAndIncrement()
+                                        if (idx >= remainingRanges.size) break
+                                        val range = remainingRanges[idx]
+                                        var attempt = 0
+                                        while (true) {
+                                            try {
+                                                val res = executeSingleRangeToRaf(
+                                                    raf = raf,
+                                                    rafLock = rafLock,
+                                                    rangeStart = range.first,
+                                                    rangeEnd = range.last,
+                                                    useChunked = true,
+                                                    downloadedCounter = downloadedCounter,
+                                                    allowDirect403Retry = false
+                                                )
+                                                if (res.bytesRead <= 0L) {
+                                                    throw IllegalStateException("Empty range response at ${range.first}-${range.last}")
+                                                }
+                                                break
+                                            } catch (e: CancelledException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                if (cancelled.get()) throw CancelledException()
+                                                if (attempt >= 2) throw e
+                                                attempt++
+                                                Thread.sleep(200L * attempt)
+                                            }
+                                        }
+                                    }
+                                })
+                            }
+                            for (f in futures) {
+                                try {
+                                    f.get()
+                                } catch (e: ExecutionException) {
+                                    throw (e.cause as? Exception) ?: e
+                                }
+                            }
+                        } finally {
+                            pool.shutdownNow()
+                        }
+                    }
+                    break
+                }
+
+                // Stage 2B: Unknown total size -> sequential ranged continuation with retry
+                var offset = chunk0.bytesRead
+                var chunkIndex = 1
+                while (true) {
+                    checkCancelled()
+                    val end = offset + CHUNK_SIZE_BYTES - 1L
+                    var attempt = 0
+                    var nextRes: RangeFetchOutcome
+                    while (true) {
+                        try {
+                            nextRes = executeSingleRangeToRaf(
+                                raf = raf,
+                                rafLock = rafLock,
+                                rangeStart = offset,
+                                rangeEnd = end,
+                                useChunked = true,
+                                downloadedCounter = downloadedCounter,
+                                allowDirect403Retry = false
+                            )
+                            break
+                        } catch (e: CancelledException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (cancelled.get()) throw CancelledException()
+                            if (attempt >= 2) throw e
+                            attempt++
+                            Thread.sleep(200L * attempt)
+                        }
+                    }
+                    offset += nextRes.bytesRead
+                    chunkIndex++
+                    if (nextRes.bytesRead <= 0L || nextRes.bytesRead < CHUNK_SIZE_BYTES) break
+                    if (chunkIndex > 2048) {
+                        throw IllegalStateException("Stream exceeded maximum safe download size.")
+                    }
+                }
+                break
             }
-            out.flush()
         }
 
-        if (offset < MIN_VALID_MEDIA_BYTES) {
-            throw IllegalStateException("Downloaded data too small ($offset bytes) — stream incomplete.")
+        val actualWritten = maxOf(downloadedCounter.get(), if (dest.isFile) dest.length() else 0L)
+        if (actualWritten < MIN_VALID_MEDIA_BYTES) {
+            throw IllegalStateException("Downloaded data too small ($actualWritten bytes) — stream incomplete.")
         }
-        if (totalExpected > MIN_VALID_MEDIA_BYTES && offset < (totalExpected * 0.98).toLong()) {
-            throw IllegalStateException("Connection reset mid-stream ($offset of $totalExpected bytes received).")
+        if (totalExpected > MIN_VALID_MEDIA_BYTES && actualWritten < (totalExpected * 0.98).toLong()) {
+            throw IllegalStateException("Connection reset mid-stream ($actualWritten of $totalExpected bytes received).")
         }
-        return offset
+        return actualWritten
     }
+
+    private data class RangeFetchOutcome(
+        val bytesRead: Long,
+        val responseCode: Int,
+        val isPartial: Boolean,
+        val upstreamTotal: Long,
+        val bodyLen: Long,
+        val retryDirectWithoutRange: Boolean
+    )
 
     private fun downloadHlsPlaylist(
         client: OkHttpClient,
@@ -1082,12 +1279,15 @@ class ConversionService : Service() {
             .header("User-Agent", userAgent)
             .build()
         val call = client.newCall(req)
-        activeCall = call
-        val text = call.execute().use { resp ->
-            if (!resp.isSuccessful) throw IllegalStateException("HTTP error ${resp.code}")
-            resp.body?.string().orEmpty()
+        trackCall(call)
+        val text = try {
+            call.execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("HTTP error ${resp.code}")
+                resp.body?.string().orEmpty()
+            }
+        } finally {
+            untrackCall(call)
         }
-        activeCall = null
         return downloadHlsSegmentsFromText(client, playlistUrl, text, userAgent, title, targetHeight, dir)
     }
 
@@ -1123,38 +1323,90 @@ class ConversionService : Service() {
             throw IllegalStateException("The site did not provide a compatible HLS stream.")
         }
         val capped = segmentUrls.take(800)
+        val hlsTmpDir = File(dir, "hls_parts_${UUID.randomUUID().toString().take(8)}").apply { mkdirs() }
         val dest = File(dir, "hls_stream.mp4")
+        val workers = minOf(HLS_PARALLEL_WORKERS, capped.size)
+        val pool = Executors.newFixedThreadPool(workers)
+        val completion = ExecutorCompletionService<Int>(pool)
         var written = 0L
-        FileOutputStream(dest).use { out ->
-            val buf = ByteArray(65536)
+        val completedCount = AtomicInteger(0)
+
+        try {
             capped.forEachIndexed { idx, segUrl ->
-                checkCancelled()
-                val segReq = Request.Builder()
-                    .url(segUrl)
-                    .header("User-Agent", userAgent)
-                    .build()
-                val segCall = client.newCall(segReq)
-                activeCall = segCall
-                segCall.execute().use { resp ->
-                    if (!resp.isSuccessful) throw IllegalStateException("HTTP error ${resp.code}")
-                    resp.body?.byteStream()?.use { input ->
-                        while (true) {
-                            checkCancelled()
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            written += n
+                completion.submit(Callable {
+                    var attempt = 0
+                    val partFile = File(hlsTmpDir, "seg_$idx.part")
+                    while (true) {
+                        checkCancelled()
+                        val segReq = Request.Builder()
+                            .url(segUrl)
+                            .header("User-Agent", userAgent)
+                            .build()
+                        val segCall = client.newCall(segReq)
+                        trackCall(segCall)
+                        try {
+                            segCall.execute().use { resp ->
+                                if (!resp.isSuccessful) throw IllegalStateException("HTTP error ${resp.code}")
+                                val bytes = resp.body?.bytes() ?: ByteArray(0)
+                                partFile.writeBytes(bytes)
+                            }
+                            val done = completedCount.incrementAndGet()
+                            val pct = (10 + (done * 72 / capped.size)).coerceIn(10, 82)
+                            if (done == 1 || done % 4 == 0 || done == capped.size) {
+                                update("Downloading HLS ($done/${capped.size})…", pct, "running", null, null)
+                            }
+                            return@Callable idx
+                        } catch (e: CancelledException) {
+                            partFile.delete()
+                            throw e
+                        } catch (e: Exception) {
+                            partFile.delete()
+                            if (cancelled.get()) throw CancelledException()
+                            if (attempt >= 2) throw e
+                            attempt++
+                            Thread.sleep(180L * attempt)
+                        } finally {
+                            untrackCall(segCall)
                         }
                     }
-                }
-                activeCall = null
-                val pct = (10 + ((idx + 1) * 82 / capped.size)).coerceIn(10, 92)
-                if (idx == 0 || (idx + 1) % 4 == 0 || idx == capped.lastIndex) {
-                    val sizeStr = CorsRangeWebViewInterceptor.formatBytes(written)
-                    update("Downloading HLS (${idx + 1}/${capped.size} · $sizeStr)…", pct, "running", null, null)
-                }
+                    idx
+                })
             }
-            out.flush()
+
+            val readySet = HashSet<Int>()
+            var nextFlushIdx = 0
+            FileOutputStream(dest).use { out ->
+                val copyBuf = ByteArray(65536)
+                for (i in capped.indices) {
+                    checkCancelled()
+                    val finishedIdx = try {
+                        completion.take().get()
+                    } catch (e: ExecutionException) {
+                        throw (e.cause as? Exception) ?: e
+                    }
+                    readySet.add(finishedIdx)
+                    while (readySet.remove(nextFlushIdx)) {
+                        val partFile = File(hlsTmpDir, "seg_$nextFlushIdx.part")
+                        if (partFile.isFile) {
+                            FileInputStream(partFile).use { pin ->
+                                while (true) {
+                                    checkCancelled()
+                                    val n = pin.read(copyBuf)
+                                    if (n < 0) break
+                                    out.write(copyBuf, 0, n)
+                                    written += n
+                                }
+                            }
+                            partFile.delete()
+                        }
+                        nextFlushIdx++
+                    }
+                }
+                out.flush()
+            }
+        } finally {
+            pool.shutdownNow()
+            deleteTree(hlsTmpDir)
         }
         if (written < MIN_VALID_MEDIA_BYTES) {
             throw IllegalStateException("HLS download incomplete ($written bytes received).")
@@ -1536,9 +1788,25 @@ class ConversionService : Service() {
             .build()
     }
 
+    private fun trackCall(call: Call) {
+        activeCalls.add(call)
+    }
+
+    private fun untrackCall(call: Call) {
+        activeCalls.remove(call)
+    }
+
+    private fun cancelActiveCalls() {
+        val snapshot = synchronized(activeCalls) { activeCalls.toList() }
+        for (call in snapshot) {
+            try { call.cancel() } catch (_: Exception) {}
+        }
+        activeCalls.clear()
+    }
+
     private fun cancelCurrent() {
         cancelled.set(true)
-        try { activeCall?.cancel() } catch (_: Exception) {}
+        cancelActiveCalls()
         SealYtDlpEngine.cancelProcess(activeYtDlpProcessId)
     }
 
@@ -1604,12 +1872,30 @@ class ConversionService : Service() {
         private const val CHANNEL_ID = "conversion_channel"
         private const val NOTIFICATION_ID = 9403
         private const val TIMEOUT_NOTIFICATION_ID = 9406
-        private const val CHUNK_SIZE_BYTES = 524_288L // 512 KB bounded chunks
+        private const val CHUNK_SIZE_BYTES = 2_097_152L // 2 MB high-throughput bounded chunks
+        private const val PARALLEL_RANGE_WORKERS = 3
+        private const val HLS_PARALLEL_WORKERS = 4
         internal const val MIN_VALID_MEDIA_BYTES = 16_384L // Reject tiny/corrupt byte-sized downloads
         @Volatile
         private var active = false
 
         fun isConversionRunning(): Boolean = active
+
+        fun computeRemainingRanges(
+            startOffset: Long,
+            totalLength: Long,
+            chunkSize: Long = CHUNK_SIZE_BYTES
+        ): List<LongRange> {
+            if (startOffset >= totalLength || chunkSize <= 0L) return emptyList()
+            val out = ArrayList<LongRange>()
+            var pos = startOffset
+            while (pos < totalLength) {
+                val end = minOf(pos + chunkSize - 1L, totalLength - 1L)
+                out.add(pos..end)
+                pos = end + 1L
+            }
+            return out
+        }
 
         fun parseContentRangeTotal(header: String?): Long {
             if (header.isNullOrBlank()) return -1L

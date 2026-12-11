@@ -68,4 +68,17 @@ class StreamDownloadIntegrityTest {
         assertNull(MediaLink.canonicalOrDirectMedia("https://192.168.1.10/audio.m4a"))
         assertNull(MediaLink.canonicalOrDirectMedia("http://example.com/insecure.mp3"))
     }
+
+    @Test
+    fun `splits remaining media bytes into contiguous non-overlapping parallel ranges`() {
+        val ranges = ConversionService.computeRemainingRanges(
+            startOffset = 2_097_152L,
+            totalLength = 5_500_000L,
+            chunkSize = 2_097_152L
+        )
+        assertEquals(2, ranges.size)
+        assertEquals(2_097_152L..4_194_303L, ranges[0])
+        assertEquals(4_194_304L..5_499_999L, ranges[1])
+        assertTrue(ConversionService.computeRemainingRanges(5_500_000L, 5_500_000L).isEmpty())
+    }
 }

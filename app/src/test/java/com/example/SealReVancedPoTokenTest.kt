@@ -75,6 +75,7 @@ class SealReVancedPoTokenTest {
         assertTrue(mp3Args.contains("web+MnQ_VALID_PO_TOKEN_STRING_99999999999999"))
         assertTrue(mp3Spec.options.any { it.first == "--audio-format" && it.second == "mp3" })
         assertTrue(mp3Spec.options.any { it.first == "--audio-quality" && it.second == "320K" })
+        assertTrue(mp3Spec.options.any { it.first == "--http-chunk-size" && it.second == "2M" })
         assertTrue(mp3Spec.options.any { it.first == "--proxy" && it.second == "http://127.0.0.1:8080" })
 
         val mp4Spec = SealYtDlpEngine.buildCommandSpec(

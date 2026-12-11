@@ -73,7 +73,10 @@ html.light-theme .v10-theme-chip.active {
    2. AUDIOPHILE TURNTABLE DECK, LIVE TELEMETRY PILL & THEME-TRUE 3D PLAY ORB
    ============================================================================ */
 #v7Deck {
-  border-radius: 30px !important;
+  width: clamp(204px, 52vw, 236px) !important;
+  height: clamp(204px, 52vw, 236px) !important;
+  aspect-ratio: 1 / 1;
+  border-radius: 26px !important;
   background:
     radial-gradient(circle at 30% 20%, rgba(var(--liquid-rim), 0.14), transparent 56%),
     radial-gradient(circle at 76% 80%, rgba(var(--liquid-rim-2, var(--liquid-rim)), 0.08), transparent 56%),
