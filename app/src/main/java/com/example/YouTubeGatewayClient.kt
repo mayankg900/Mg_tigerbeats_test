@@ -184,6 +184,8 @@ object YouTubeGatewayClient {
 
     private fun fetchHealthyCobaltInstances(client: OkHttpClient): List<String> {
         val trackerUrls = listOf(
+            "https://cobalt.directory/api/instances.json",
+            "https://api.cobalt.directory/instances.json",
             "https://instances.cobalt.best/api/instances.json",
             "https://instances.cobalt.best/instances.json"
         )
@@ -264,7 +266,7 @@ object YouTubeGatewayClient {
     private fun fetchHealthyInvidiousInstances(client: OkHttpClient): List<String> {
         return try {
             val req = Request.Builder()
-                .url("https://api.invidious.io/instances.json?sort_by=health")
+                .url("https://api.invidious.io/instances.json?sort_by=type,health")
                 .header("User-Agent", UA_CHROME_MOBILE)
                 .build()
             val fastClient = client.newBuilder()
@@ -814,24 +816,125 @@ object YouTubeGatewayClient {
             }
         }
 
+        // 0. Instant 0ms return if user already watched/opened this video in YouTubeActivity
+        PoTokenManager.getCachedLiveStream(videoId, wantVideo = false)?.let { live ->
+            if (probeStreamReachable(live, fastProbeClient)) {
+                return listOf(live)
+            }
+        }
+
         val client = if (proxyUrl.isNullOrBlank()) fastProbeClient else buildClient(proxyUrl)
         val results = ArrayList<ResolvedStream>(2)
         val seen = HashSet<String>()
         var unverifiedFallback: ResolvedStream? = null
 
-        fun collectParallelWave(wave: List<InnerTubeClientProfile>) {
-            val futures = wave.map { profile ->
+        val orderedAudioProfiles = ConversionPriorityMemory.prioritize(
+            appContext,
+            ConversionPriorityMemory.BUCKET_INNERTUBE_AUDIO,
+            listOf(
+                InnerTubeClientProfile.ANDROID_VR,
+                InnerTubeClientProfile.WEB_EMBEDDED,
+                InnerTubeClientProfile.TV_SIMPLY,
+                InnerTubeClientProfile.IOS,
+                InnerTubeClientProfile.ANDROID_MUSIC
+            )
+        ) { it.name }
+
+        // Single fast parallel race: top 2 InnerTube clients + Cobalt tunnels + Invidious/Piped mirrors (~7.5s cap)
+        val wave1InnerTube = orderedAudioProfiles.take(2).map { profile ->
+            profile to racePool.submit(Callable {
+                val found = resolveViaInnerTubeClient(client, videoId, profile, wantVideo = false, maxHeight = 0)
+                    ?: return@Callable null
+                val normalized = found.copy(streamUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(found.streamUrl))
+                val verified = probeStreamReachable(normalized, client)
+                Pair(normalized, verified)
+            })
+        }
+        val cobaltFuture = racePool.submit(Callable {
+            resolveAllFromCobalt(client, videoId, wantVideo = false, maxHeight = 0)
+        })
+        val mirrorFuture = racePool.submit(Callable {
+            resolveAllFromMirrors(client, videoId, wantVideo = false, maxHeight = 0)
+        })
+
+        val raceDeadline = System.currentTimeMillis() + 7_500L
+        for ((profile, future) in wave1InnerTube) {
+            val waitMs = (raceDeadline - System.currentTimeMillis()).coerceAtLeast(250L)
+            val pair = try {
+                future.get(waitMs, TimeUnit.MILLISECONDS)
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            val (stream, verified) = pair
+            if (unverifiedFallback == null) unverifiedFallback = stream
+            if (verified && seen.add(stream.streamUrl)) {
+                ConversionPriorityMemory.recordSuccess(
+                    appContext,
+                    ConversionPriorityMemory.BUCKET_INNERTUBE_AUDIO,
+                    profile.name
+                )
+                results.add(stream)
+                if (results.size >= 2) break
+            }
+        }
+
+        if (results.size < 2) {
+            val waitMs = (raceDeadline - System.currentTimeMillis()).coerceAtLeast(350L)
+            val cobaltStreams = try {
+                cobaltFuture.get(waitMs, TimeUnit.MILLISECONDS)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            for (cs in cobaltStreams) {
+                if (seen.add(cs.streamUrl)) {
+                    if (probeStreamReachable(cs, client)) {
+                        results.add(cs)
+                        if (results.size >= 2) break
+                    } else if (unverifiedFallback == null) {
+                        unverifiedFallback = cs
+                    }
+                }
+            }
+        } else {
+            cobaltFuture.cancel(true)
+        }
+
+        if (results.isEmpty()) {
+            val waitMs = (raceDeadline - System.currentTimeMillis()).coerceAtLeast(350L)
+            val mirrorStreams = try {
+                mirrorFuture.get(waitMs, TimeUnit.MILLISECONDS)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            for (mirror in mirrorStreams) {
+                if (seen.add(mirror.streamUrl)) {
+                    if (probeStreamReachable(mirror, client)) {
+                        results.add(mirror)
+                        if (results.size >= 2) break
+                    } else if (unverifiedFallback == null) {
+                        unverifiedFallback = mirror
+                    }
+                }
+            }
+        } else {
+            mirrorFuture.cancel(true)
+        }
+
+        // Remaining InnerTube profiles in parallel (fast 4.5s cap) only if parallel wave found nothing
+        if (results.isEmpty() && orderedAudioProfiles.size > 2) {
+            val remFutures = orderedAudioProfiles.drop(2).map { profile ->
                 profile to racePool.submit(Callable {
                     val found = resolveViaInnerTubeClient(client, videoId, profile, wantVideo = false, maxHeight = 0)
                         ?: return@Callable null
                     val normalized = found.copy(streamUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(found.streamUrl))
-                    val verified = probeStreamReachable(normalized, client)
-                    Pair(normalized, verified)
+                    Pair(normalized, probeStreamReachable(normalized, client))
                 })
             }
-            for ((profile, future) in futures) {
+            val remDeadline = System.currentTimeMillis() + 4_500L
+            for ((profile, future) in remFutures) {
+                val waitMs = (remDeadline - System.currentTimeMillis()).coerceAtLeast(250L)
                 val pair = try {
-                    future.get(5, TimeUnit.SECONDS)
+                    future.get(waitMs, TimeUnit.MILLISECONDS)
                 } catch (_: Exception) {
                     null
                 } ?: continue
@@ -849,46 +952,6 @@ object YouTubeGatewayClient {
             }
         }
 
-        val orderedAudioProfiles = ConversionPriorityMemory.prioritize(
-            appContext,
-            ConversionPriorityMemory.BUCKET_INNERTUBE_AUDIO,
-            listOf(
-                InnerTubeClientProfile.ANDROID_VR,
-                InnerTubeClientProfile.WEB_EMBEDDED,
-                InnerTubeClientProfile.TV_SIMPLY,
-                InnerTubeClientProfile.IOS,
-                InnerTubeClientProfile.ANDROID_MUSIC
-            )
-        ) { it.name }
-
-        // Wave 1: Top 2 prioritized InnerTube clients in parallel
-        collectParallelWave(orderedAudioProfiles.take(2))
-
-        // Wave 2: Only if Wave 1 found 0 verified streams, race the remaining profiles in parallel
-        if (results.isEmpty() && orderedAudioProfiles.size > 2) {
-            collectParallelWave(orderedAudioProfiles.drop(2))
-        }
-
-        if (results.isEmpty()) {
-            val cobaltStreams = resolveAllFromCobalt(client, videoId, wantVideo = false, maxHeight = 0)
-            for (cs in cobaltStreams) {
-                if (probeStreamReachable(cs, client)) {
-                    results.add(cs)
-                    break
-                } else if (unverifiedFallback == null) {
-                    unverifiedFallback = cs
-                }
-            }
-        }
-        if (results.isEmpty()) {
-            raceResolveFromMirrors(client, videoId, wantVideo = false, maxHeight = 0)?.let { mirror ->
-                if (probeStreamReachable(mirror, client)) {
-                    results.add(mirror)
-                } else if (unverifiedFallback == null) {
-                    unverifiedFallback = mirror
-                }
-            }
-        }
         if (results.isEmpty()) {
             val ctx = appContext
             if (ctx != null) {

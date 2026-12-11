@@ -13739,7 +13739,7 @@ function wireNativeConverter() {
     if (detail) {
       const parts = [];
       parts.push(isFresh ? ('PO Token: Active (' + (st.poTokenPreview || 'verified') + age + ')') : 'PO Token: Auto-mints on demand (zero-login)');
-      parts.push(hasVis ? 'VisitorData ✓' : 'VisitorData: pending');
+      parts.push(hasVis ? ('VisitorData ✓' + (st.visitorPreview ? (' (' + st.visitorPreview + ')') : '')) : 'VisitorData: pending');
       if (st.source && st.source !== 'none') parts.push('Source: ' + st.source);
       detail.textContent = parts.join(' · ');
     }

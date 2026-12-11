@@ -2056,16 +2056,12 @@ class MainActivity : AppCompatActivity() {
                     result.put("ok", false).put("error", "Invalid YouTube video ID.")
                 } else {
                     val pair = YouTubeGatewayClient.resolveAudioStreamPair(cleanId)
-                    var resolved = pair.firstOrNull()
+                    val resolved = pair.firstOrNull()
                     val backup = pair.getOrNull(1)
-                    if (resolved == null) {
-                        // Unstoppable Seal yt-dlp + PO Token fallback so Stream never fails with "no screen / no play"
-                        resolved = SealYtDlpEngine.resolveAudioStreamFallback(this@MainActivity, cleanId)
-                    }
                     if (resolved == null) {
                         result.put("ok", false).put(
                             "error",
-                            "Could not reach an ad-free audio stream right now. Tap 👁 Preview or ⤓ MP3 instead."
+                            "Ad-free audio stream blocked on this network IP. Opening Preview or tap MP3 Convert."
                         )
                     } else {
                         val finalTitle = title?.takeIf { it.isNotBlank() && !it.startsWith("YouTube Video (") } ?: resolved.title

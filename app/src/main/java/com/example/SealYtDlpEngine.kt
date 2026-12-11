@@ -687,7 +687,18 @@ object SealYtDlpEngine {
             val forceIpv4: Boolean = true
         )
 
-        var activeTokenBundle = tokenBundle
+        val ytVideoId = if (isYouTube) MediaLink.extractVideoId(url) else null
+        var activeTokenBundle = if (isYouTube && (tokenBundle == null || !tokenBundle.isFresh() || !tokenBundle.hasVisitorData)) {
+            onProgress(7, "Minting BotGuard PO Token & VisitorData…")
+            PoTokenManager.mintForVideoBlocking(
+                context = context,
+                client = YouTubeGatewayClient.buildClient(proxyUrl),
+                videoId = ytVideoId,
+                timeoutMs = 8_500L
+            )
+        } else {
+            tokenBundle
+        }
         val hasFreshPoToken = activeTokenBundle?.isFresh() == true
         val hasAuthCookies = isYouTube && cookiesFile != null && PoTokenManager.hasAuthenticatedYouTubeCookies()
         val potTag = if (hasFreshPoToken) " + PO Token" else ""

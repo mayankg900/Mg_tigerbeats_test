@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>BotGuard Attestation</title>
+</head>
+<body>
+<script>
+(function () {
+  'use strict';
+
+  function base64ToU8(b64) {
+    var clean = String(b64 || '').replace(/-/g, '+').replace(/_/g, '/');
+    while (clean.length % 4 !== 0) clean += '=';
+    var bin = atob(clean);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) {
+      out[i] = bin.charCodeAt(i);
+    }
+    return out;
+  }
+
+  function u8ToWebSafeBase64(u8) {
+    if (!u8) return '';
+    if (typeof u8 === 'string') return u8;
+    var arr = u8 instanceof Uint8Array ? u8 : new Uint8Array(u8);
+    var bin = '';
+    for (var i = 0; i < arr.length; i++) {
+      bin += String.fromCharCode(arr[i]);
+    }
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_');
+  }
+
+  function encodeIdentifier(idStr) {
+    var str = String(idStr || '');
+    if (typeof TextEncoder !== 'undefined') {
+      return new TextEncoder().encode(str);
+    }
+    var utf8 = unescape(encodeURIComponent(str));
+    var out = new Uint8Array(utf8.length);
+    for (var i = 0; i < utf8.length; i++) {
+      out[i] = utf8.charCodeAt(i);
+    }
+    return out;
+  }
+
+  var state = {
+    webPoSignalOutput: [],
+    mintCallback: null,
+    vmFunctions: {}
+  };
+
+  /**
+   * Step 1: Evaluates Google's BotGuard interpreter JS, initializes the VM with `program`,
+   * executes `asyncSnapshotFunction` to capture `botguardResponse` + `webPoSignalOutput[0]`,
+   * and returns `botguardResponse` back to Kotlin via `TbBgBridge.onBotGuardSnapshot(...)`.
+   */
+  window.__tbRunBotGuardSnapshot = function (interpreterJs, globalName, program) {
+    try {
+      state.webPoSignalOutput = [];
+      state.mintCallback = null;
+      state.vmFunctions = {};
+
+      if (interpreterJs && interpreterJs.length > 0) {
+        (0, eval)(interpreterJs);
+      }
+
+      var vm = window[globalName] || globalThis[globalName];
+      if (!vm || typeof vm.a !== 'function') {
+        if (window.TbBgBridge) {
+          window.TbBgBridge.onError('BotGuard VM global "' + globalName + '" not found after script eval');
+        }
+        return;
+      }
+
+      var vmFunctionsCallback = function (
+        asyncSnapshotFunction,
+        shutdownFunction,
+        passEventFunction,
+        checkCameraFunction
+      ) {
+        state.vmFunctions = {
+          asyncSnapshotFunction: asyncSnapshotFunction,
+          shutdownFunction: shutdownFunction,
+          passEventFunction: passEventFunction,
+          checkCameraFunction: checkCameraFunction
+        };
+      };
+
+      var syncResult = vm.a(
+        program,
+        vmFunctionsCallback,
+        true,
+        undefined,
+        function () {},
+        [[], []]
+      );
+
+      var asyncFn = state.vmFunctions.asyncSnapshotFunction;
+      if (typeof asyncFn === 'function') {
+        asyncFn(
+          function (bgResponse) {
+            try {
+              if (!bgResponse || typeof bgResponse !== 'string') {
+                if (window.TbBgBridge) window.TbBgBridge.onError('Empty BotGuard snapshot response');
+                return;
+              }
+              if (window.TbBgBridge) {
+                window.TbBgBridge.onBotGuardSnapshot(bgResponse);
+              }
+            } catch (cbErr) {
+              if (window.TbBgBridge) window.TbBgBridge.onError('Snapshot callback error: ' + cbErr);
+            }
+          },
+          [undefined, undefined, state.webPoSignalOutput, undefined]
+        );
+      } else if (syncResult && typeof syncResult[0] === 'function') {
+        var syncResp = syncResult[0]([undefined, undefined, state.webPoSignalOutput, undefined]);
+        if (window.TbBgBridge) {
+          window.TbBgBridge.onBotGuardSnapshot(String(syncResp || ''));
+        }
+      } else {
+        if (window.TbBgBridge) {
+          window.TbBgBridge.onError('BotGuard VM did not expose asyncSnapshotFunction');
+        }
+      }
+    } catch (err) {
+      if (window.TbBgBridge) {
+        window.TbBgBridge.onError('BotGuard snapshot exception: ' + (err && err.message ? err.message : String(err)));
+      }
+    }
+  };
+
+  /**
+   * Step 2: Initializes the cryptographic WebPO minter using `integrityToken` returned by
+   * `google.internal.waa.v1.Waa/GenerateIT`, then mints BOTH the visitorData-bound GVS PO Token
+   * and an optional videoId-bound Content/Player PO Token.
+   */
+  window.__tbMintWithIntegrityToken = async function (integrityTokenB64, visitorData, videoId) {
+    try {
+      var getMinter = state.webPoSignalOutput && state.webPoSignalOutput[0];
+      if (typeof getMinter !== 'function') {
+        if (window.TbBgBridge) window.TbBgBridge.onError('PMD: webPoSignalOutput[0] minter missing');
+        return;
+      }
+
+      var itBytes = base64ToU8(integrityTokenB64);
+      var mintCallback = await getMinter(itBytes);
+      if (typeof mintCallback !== 'function') {
+        if (window.TbBgBridge) window.TbBgBridge.onError('APF: getMinter did not return mint function');
+        return;
+      }
+      state.mintCallback = mintCallback;
+
+      var gvsToken = '';
+      if (visitorData && visitorData.length > 0) {
+        var gvsRaw = await mintCallback(encodeIdentifier(visitorData));
+        gvsToken = u8ToWebSafeBase64(gvsRaw);
+      }
+
+      var playerToken = '';
+      if (videoId && videoId.length > 0) {
+        var playerRaw = await mintCallback(encodeIdentifier(videoId));
+        playerToken = u8ToWebSafeBase64(playerRaw);
+      }
+
+      if (window.TbBgBridge) {
+        window.TbBgBridge.onPoTokensMinted(gvsToken, playerToken);
+      }
+    } catch (err) {
+      if (window.TbBgBridge) {
+        window.TbBgBridge.onError('Mint exception: ' + (err && err.message ? err.message : String(err)));
+      }
+    }
+  };
+
+  if (window.TbBgBridge) {
+    window.TbBgBridge.onHarnessReady();
+  }
+})();
+</script>
+</body>
+</html>

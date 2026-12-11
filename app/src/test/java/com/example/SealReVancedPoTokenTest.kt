@@ -442,4 +442,52 @@ class SealReVancedPoTokenTest {
         assertTrue(args.contains("web_safari.gvs+MnQ_SAFARI_TEST_TOKEN_9876543210"))
         assertTrue(args.contains("web_embedded.gvs+MnQ_SAFARI_TEST_TOKEN_9876543210"))
     }
+
+    @Test
+    fun `BotGuardPoTokenEngine parses sw_js_data VisitorData, descrambles WAA Create challenges, and parses GenerateIT responses`() {
+        // 1. /sw.js_data VisitorData extraction
+        val swPayload = ")]}'\n[[[\"foo\",null,[\"CgtRQk12WG83dE1aYyi9u93ABjIKCgJVUxIEGgAgRA%3D%3D\"]]]]"
+        val vis = BotGuardPoTokenEngine.extractVisitorDataFromSwJsData(swPayload)
+        assertNotNull(vis)
+        assertTrue(vis!!.startsWith("CgtRQk12WG83dE1aY"))
+
+        // 2. WAA/Create scrambled payload (`(byte - 97)` before Base64, reversed by `descramble` adding `+ 97`)
+        val plainChallengeJson = """["msg_1",[null,null,null,null,["//www.google.com/js/th/botguard_vm.js"]],null,"hash_abc123","${"A".repeat(96)}","bgVmGlobal",null,"exp_blob"]"""
+        val rawBytes = plainChallengeJson.toByteArray(Charsets.UTF_8)
+        val scrambledBytes = ByteArray(rawBytes.size) { i -> (((rawBytes[i].toInt() and 0xFF) - 97) and 0xFF).toByte() }
+        val scrambledB64 = android.util.Base64.encodeToString(scrambledBytes, android.util.Base64.NO_WRAP)
+
+        val descrambled = BotGuardPoTokenEngine.descramble(scrambledB64)
+        assertEquals(plainChallengeJson, descrambled)
+
+        val waaCreateResponse = """[null,"$scrambledB64"]"""
+        val parsed = BotGuardPoTokenEngine.parseBotGuardChallenge(waaCreateResponse)
+        assertNotNull(parsed)
+        assertEquals("https://www.google.com/js/th/botguard_vm.js", parsed!!.interpreterUrl)
+        assertEquals("bgVmGlobal", parsed.globalName)
+        assertEquals("A".repeat(96), parsed.program)
+        assertEquals("hash_abc123", parsed.interpreterHash)
+
+        // 3. WAA/GenerateIT response parsing
+        val itJson = """["CAESIGludGVncml0eV90b2tlbl92YWx1ZV8xMjM0NTY=",43200,36000,"fallback_token_9876543210"]"""
+        val itResp = BotGuardPoTokenEngine.parseIntegrityTokenResponse(itJson)
+        assertNotNull(itResp)
+        assertEquals("CAESIGludGVncml0eV90b2tlbl92YWx1ZV8xMjM0NTY=", itResp!!.integrityToken)
+        assertEquals(43_200L, itResp.estimatedTtlSecs)
+        assertEquals("fallback_token_9876543210", itResp.websafeFallbackToken)
+
+        // 4. Dual GVS + Per-Video Player PO Token extractor args include web.player & web_embedded.player
+        val dualBundle = PoTokenManager.TokenBundle(
+            poToken = "MnQ_GVS_TOKEN_12345678901234567890",
+            visitorData = vis,
+            source = "botguard_waa",
+            updatedAtMs = System.currentTimeMillis(),
+            isManual = false,
+            playerPoToken = "MnQ_VID_PLAYER_TOKEN_0987654321098"
+        )
+        val dualArgs = PoTokenManager.buildYtDlpExtractorArgs(dualBundle)
+        assertTrue(dualArgs.contains("mweb.player+MnQ_VID_PLAYER_TOKEN_0987654321098"))
+        assertTrue(dualArgs.contains("web.player+MnQ_VID_PLAYER_TOKEN_0987654321098"))
+        assertTrue(dualArgs.contains("web_embedded.player+MnQ_VID_PLAYER_TOKEN_0987654321098"))
+    }
 }

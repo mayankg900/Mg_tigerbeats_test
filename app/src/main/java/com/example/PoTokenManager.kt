@@ -342,6 +342,8 @@ object PoTokenManager {
             }
             if (player != null) {
                 potList.add("mweb.player+$player")
+                potList.add("web.player+$player")
+                potList.add("web_embedded.player+$player")
             }
             if (gvs != null) {
                 potList.add("web+$gvs")
@@ -737,68 +739,102 @@ object PoTokenManager {
         return resultRef.get()
     }
 
-    /** Synchronous InnerTube `/youtubei/v1/visitor_id` fetch for fresh VisitorData without WebView. */
+    /** Synchronous authentic VisitorData (`Cgt...`) fetch via `/sw.js_data` + InnerTube fallback. */
     fun fetchFreshVisitorData(client: OkHttpClient): String? {
-        return try {
-            val payload = JSONObject().put(
-                "context",
-                JSONObject().put(
-                    "client",
-                    JSONObject()
-                        .put("clientName", "MWEB")
-                        .put("clientVersion", "2.20250410.01.00")
-                        .put("hl", "en")
-                        .put("gl", "US")
-                )
-            )
-            val req = Request.Builder()
-                .url("https://youtubei.googleapis.com/youtubei/v1/visitor_id?prettyPrint=false")
-                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .header("User-Agent", YouTubeGatewayClient.UA_CHROME_MOBILE)
-                .header("Origin", "https://m.youtube.com")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val json = JSONObject(resp.body?.string().orEmpty())
-                json.optJSONObject("responseContext")
-                    ?.optString("visitorData")
-                    ?.takeIf { it.length >= 8 }
-            }
-        } catch (_: Exception) {
-            null
+        return BotGuardPoTokenEngine.fetchVisitorData(client)
+    }
+
+    /**
+     * Mints a fresh cryptographic BotGuard WAA PO Token pair (`gvsPoToken` bound to `visitorData` +
+     * `playerPoToken` bound to [videoId]) locally on-device with zero YouTube login.
+     */
+    fun mintForVideoBlocking(
+        context: Context,
+        client: OkHttpClient,
+        videoId: String?,
+        timeoutMs: Long = 9_500L
+    ): TokenBundle {
+        val cached = getCached(context)
+        if (cached.isManual && cached.isFresh()) return cached
+        if (Looper.myLooper() == Looper.getMainLooper()) return cached
+        if (cached.isFresh() && cached.hasGvsToken && cached.hasVisitorData && videoId.isNullOrBlank()) {
+            return cached
         }
+        val cleanVid = MediaLink.extractVideoId(videoId)
+        val res = BotGuardPoTokenEngine.mintPoTokensBlocking(
+            context = context,
+            client = client,
+            existingVisitorData = cached.visitorData,
+            videoId = cleanVid,
+            timeoutMs = timeoutMs
+        )
+        if (res.isSuccess || !res.visitorData.isNullOrBlank()) {
+            save(
+                context = context,
+                poToken = res.gvsPoToken ?: res.playerPoToken,
+                visitorData = res.visitorData,
+                source = if (res.isSuccess) res.source else cached.source.ifBlank { "sw_js_visitor" },
+                isManual = false,
+                playerPoToken = res.playerPoToken
+            )
+            if (res.isSuccess) return getCached(context)
+        }
+        return ensureTokenBundleBlocking(context, client, timeoutMs = 4_500L)
     }
 
     /**
      * Ensures we have the best available TokenBundle:
      * 1) Returns fresh cache immediately with zero delay.
-     * 2) Otherwise runs headless WebView BotGuard minting FIRST so `gvsPoToken`, `playerPoToken`,
-     *    and `visitorData` are captured atomically from the exact same YouTube session.
-     * 3) Falls back to InnerTube `/visitor_id` only if WebView minting yielded no `visitorData`.
+     * 2) Runs genuine BotGuard WAA (`Waa/Create` -> WebView VM -> `Waa/GenerateIT` -> `mint`) FIRST
+     *    so `gvsPoToken` + `visitorData` are minted cryptographically without hitting watch-page bot walls.
+     * 3) Falls back to legacy WebView watch harvester only if WAA could not be reached.
      */
-    fun ensureTokenBundleBlocking(context: Context, client: OkHttpClient, timeoutMs: Long = 4500L): TokenBundle {
+    fun ensureTokenBundleBlocking(context: Context, client: OkHttpClient, timeoutMs: Long = 8_500L): TokenBundle {
         val cached = getCached(context)
-        if (cached.isFresh() || Looper.myLooper() == Looper.getMainLooper()) return cached
+        if (cached.isFresh() && cached.hasVisitorData) return cached
+        if (Looper.myLooper() == Looper.getMainLooper()) return cached
 
+        // 1. Real BotGuard WAA cryptographic minting (fast ~2-3s, works without login)
+        val waaRes = BotGuardPoTokenEngine.mintPoTokensBlocking(
+            context = context,
+            client = client,
+            existingVisitorData = cached.visitorData,
+            videoId = null,
+            timeoutMs = timeoutMs.coerceAtMost(9_000L)
+        )
+        if (waaRes.isSuccess || !waaRes.visitorData.isNullOrBlank()) {
+            save(
+                context = context,
+                poToken = waaRes.gvsPoToken ?: waaRes.playerPoToken,
+                visitorData = waaRes.visitorData,
+                source = if (waaRes.isSuccess) waaRes.source else cached.source.ifBlank { "sw_js_visitor" },
+                isManual = false,
+                playerPoToken = waaRes.playerPoToken
+            )
+        }
+        val afterWaa = getCached(context)
+        if (afterWaa.isFresh()) return afterWaa
+
+        // 2. Fallback: passive WebView harvest + VisitorData ensure
         val latch = CountDownLatch(1)
         mintPoTokenAsync(context) { latch.countDown() }
         try {
-            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+            latch.await(timeoutMs.coerceAtMost(5_000L), TimeUnit.MILLISECONDS)
         } catch (_: InterruptedException) {}
 
         val minted = getCached(context)
         if (minted.isFresh() || minted.hasVisitorData) return minted
 
         fetchFreshVisitorData(client)?.let { vis ->
-            save(context, poToken = null, visitorData = vis, source = minted.source.ifBlank { "innertube_visitor" })
+            save(context, poToken = null, visitorData = vis, source = minted.source.ifBlank { "sw_js_visitor" })
         }
         return getCached(context)
     }
 
     /**
-     * Spins up a short-lived off-screen WebView on the main looper to let YouTube's official
-     * embed player execute BotGuard and harvest genuine `mweb.gvs` + `mweb.player` PO tokens
-     * paired with their exact matching `visitorData`.
+     * Mints a fresh cryptographic BotGuard PO Token + authentic VisitorData asynchronously.
+     * Uses Google's real WAA (`Waa/Create` -> WebView BotGuard VM -> `Waa/GenerateIT` -> `mint`)
+     * engine first, falling back to mobile YouTube WebView harvesting only if WAA fails.
      */
     @SuppressLint("SetJavaScriptEnabled")
     fun mintPoTokenAsync(context: Context, onComplete: ((TokenBundle) -> Unit)? = null) {
@@ -808,6 +844,44 @@ object PoTokenManager {
             return
         }
 
+        Thread({
+            try {
+                val existing = getCached(appCtx)
+                val waaRes = BotGuardPoTokenEngine.mintPoTokensBlocking(
+                    context = appCtx,
+                    client = YouTubeGatewayClient.defaultClient,
+                    existingVisitorData = existing.visitorData,
+                    videoId = null,
+                    timeoutMs = 9_500L
+                )
+                if (waaRes.isSuccess || !waaRes.visitorData.isNullOrBlank()) {
+                    if (!existing.isManual) {
+                        save(
+                            context = appCtx,
+                            poToken = waaRes.gvsPoToken ?: waaRes.playerPoToken,
+                            visitorData = waaRes.visitorData,
+                            source = if (waaRes.isSuccess) waaRes.source else existing.source.ifBlank { "sw_js_visitor" },
+                            isManual = false,
+                            playerPoToken = waaRes.playerPoToken
+                        )
+                    }
+                }
+                if (waaRes.isSuccess) {
+                    mintInFlight.set(false)
+                    Handler(Looper.getMainLooper()).post {
+                        onComplete?.invoke(getCached(appCtx))
+                    }
+                    return@Thread
+                }
+            } catch (_: Throwable) {}
+
+            // Fallback: legacy mobile YouTube watch WebView harvester
+            mintViaLegacyWatchWebView(appCtx, onComplete)
+        }, "tb-botguard-mint").apply { isDaemon = true }.start()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun mintViaLegacyWatchWebView(appCtx: Context, onComplete: ((TokenBundle) -> Unit)?) {
         val handler = Handler(Looper.getMainLooper())
         handler.post {
             var webView: WebView? = null
@@ -1066,6 +1140,7 @@ object PoTokenManager {
             .put("isManual", b.isManual)
             .put("ageMinutes", ageMin)
             .put("poTokenPreview", (b.poToken ?: b.playerPoToken)?.take(12)?.plus("…").orEmpty())
+            .put("visitorPreview", b.visitorData?.take(14)?.plus("…").orEmpty())
             .toString()
     }
 }
