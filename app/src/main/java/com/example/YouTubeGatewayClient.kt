@@ -62,19 +62,79 @@ object YouTubeGatewayClient {
 
     private val pipedGateways = listOf(
         "https://api.piped.private.coffee",
+        "https://api.piped.yt",
         "https://pipedapi.kavin.rocks",
+        "https://pipedapi-libre.kavin.rocks",
         "https://pipedapi.adminforge.de",
-        "https://pipedapi.drgns.space",
         "https://pipedapi.leptons.xyz",
-        "https://pipedapi.r4fo.com"
+        "https://pipedapi.drgns.space"
     )
 
     private val invidiousGateways = listOf(
         "https://inv.nadeko.net",
         "https://invidious.nerdvpn.de",
-        "https://yt.artemislena.eu",
-        "https://invidious.protokolla.fi"
+        "https://yt.chocolatemoo53.com",
+        "https://invidious.tiekoetter.com",
+        "https://invidious.protokolla.fi",
+        "https://yewtu.be",
+        "https://invidious.perennialte.ch"
     )
+
+    private val mirrorRegistryLock = Any()
+    @Volatile private var dynamicInvidiousGateways: List<String> = emptyList()
+    @Volatile private var lastMirrorRegistryFetchMs: Long = 0L
+    private const val MIRROR_REGISTRY_TTL_MS = 30L * 60L * 1000L
+
+    private fun getActiveInvidiousGateways(client: OkHttpClient): List<String> {
+        val now = System.currentTimeMillis()
+        if (dynamicInvidiousGateways.isEmpty() || now - lastMirrorRegistryFetchMs > MIRROR_REGISTRY_TTL_MS) {
+            synchronized(mirrorRegistryLock) {
+                if (dynamicInvidiousGateways.isEmpty() || now - lastMirrorRegistryFetchMs > MIRROR_REGISTRY_TTL_MS) {
+                    lastMirrorRegistryFetchMs = now
+                    val discovered = fetchHealthyInvidiousInstances(client)
+                    if (discovered.isNotEmpty()) {
+                        dynamicInvidiousGateways = discovered
+                    }
+                }
+            }
+        }
+        val merged = LinkedHashSet<String>()
+        merged.addAll(dynamicInvidiousGateways)
+        merged.addAll(invidiousGateways)
+        return merged.toList()
+    }
+
+    private fun fetchHealthyInvidiousInstances(client: OkHttpClient): List<String> {
+        return try {
+            val req = Request.Builder()
+                .url("https://api.invidious.io/instances.json?sort_by=health")
+                .header("User-Agent", UA_CHROME_MOBILE)
+                .build()
+            val fastClient = client.newBuilder()
+                .connectTimeout(3500, TimeUnit.MILLISECONDS)
+                .readTimeout(4000, TimeUnit.MILLISECONDS)
+                .build()
+            fastClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val arr = JSONArray(resp.body?.string() ?: return emptyList())
+                val out = ArrayList<String>()
+                for (i in 0 until arr.length()) {
+                    val pair = arr.optJSONArray(i) ?: continue
+                    val info = pair.optJSONObject(1) ?: continue
+                    if (info.optString("type") != "https") continue
+                    if (!info.optBoolean("api", false)) continue
+                    val uri = info.optString("uri").trim().removeSuffix("/")
+                    if (uri.startsWith("https://") && !uri.contains(".onion") && !uri.contains(".i2p")) {
+                        out.add(uri)
+                        if (out.size >= 8) break
+                    }
+                }
+                out
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
 
     private val ytIdRegex = Regex("(?:v=|youtu\\.be/|shorts/)([A-Za-z0-9_-]{11})")
     private val racePool = Executors.newCachedThreadPool()
@@ -518,7 +578,7 @@ object YouTubeGatewayClient {
             appendFoundStream(found)
         }
 
-        // Wave 2: If fewer than 2 candidates succeeded, race remaining InnerTube profiles + mirrors concurrently
+        // Wave 2: If fewer than 2 candidates succeeded, race remaining InnerTube profiles + ALL healthy Invidious/Piped mirrors concurrently
         if (out.size < 2) {
             val wave2Profiles = profiles.drop(3)
             val wave2Futures = wave2Profiles.map { profile ->
@@ -527,7 +587,7 @@ object YouTubeGatewayClient {
                 })
             }
             val mirrorFuture = racePool.submit(Callable {
-                raceResolveFromMirrors(client, videoId, wantVideo, maxHeight)
+                resolveAllFromMirrors(client, videoId, wantVideo, maxHeight)
             })
             for (future in wave2Futures) {
                 val found = try {
@@ -537,12 +597,14 @@ object YouTubeGatewayClient {
                 }
                 appendFoundStream(found)
             }
-            val mirrorStream = try {
-                mirrorFuture.get(6, TimeUnit.SECONDS)
+            val mirrorStreams = try {
+                mirrorFuture.get(9, TimeUnit.SECONDS)
             } catch (_: Exception) {
-                null
+                emptyList()
             }
-            addUnique(mirrorStream)
+            for (ms in mirrorStreams) {
+                addUnique(ms)
+            }
         }
 
         return out
@@ -662,25 +724,46 @@ object YouTubeGatewayClient {
         videoId: String,
         wantVideo: Boolean,
         maxHeight: Int
-    ): ResolvedStream? {
-        val tasks = ArrayList<Callable<ResolvedStream>>()
-        for (gw in pipedGateways.take(3)) {
-            tasks.add(Callable {
-                resolveViaPiped(client, gw, videoId, wantVideo, maxHeight)
-                    ?: throw IllegalStateException("No Piped stream")
-            })
-        }
-        for (gw in invidiousGateways.take(2)) {
-            tasks.add(Callable {
+    ): ResolvedStream? = resolveAllFromMirrors(client, videoId, wantVideo, maxHeight).firstOrNull()
+
+    /**
+     * Queries live healthy Invidious (`?local=true` server-proxied) and Piped API instances in parallel
+     * so cloud/datacenter IP bot blocks on direct YouTube endpoints are bypassed cleanly.
+     */
+    private fun resolveAllFromMirrors(
+        client: OkHttpClient,
+        videoId: String,
+        wantVideo: Boolean,
+        maxHeight: Int
+    ): List<ResolvedStream> {
+        val activeInvidious = getActiveInvidiousGateways(client)
+        val futures = ArrayList<java.util.concurrent.Future<ResolvedStream?>>()
+        // Prioritize Invidious (?local=true proxies media through the Invidious node's clean IP)
+        for (gw in activeInvidious.take(6)) {
+            futures.add(racePool.submit(Callable {
                 resolveViaInvidious(client, gw, videoId, wantVideo, maxHeight)
-                    ?: throw IllegalStateException("No Invidious stream")
-            })
+            }))
         }
-        return try {
-            racePool.invokeAny(tasks, 6, TimeUnit.SECONDS)
-        } catch (_: Exception) {
-            null
+        for (gw in pipedGateways.take(5)) {
+            futures.add(racePool.submit(Callable {
+                resolveViaPiped(client, gw, videoId, wantVideo, maxHeight)
+            }))
         }
+        val out = ArrayList<ResolvedStream>()
+        val deadline = System.currentTimeMillis() + 8_000L
+        for (f in futures) {
+            val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(250L)
+            val stream = try {
+                f.get(remaining, TimeUnit.MILLISECONDS)
+            } catch (_: Exception) {
+                null
+            }
+            if (stream != null) {
+                out.add(stream)
+                if (out.size >= 4) break
+            }
+        }
+        return out
     }
 
     /** Quick bounded range probe to verify a candidate actually delivers real audio/video bytes (not 403/HTML). */
@@ -868,7 +951,7 @@ object YouTubeGatewayClient {
             }
 
             var tokenBundle = appContext?.let { PoTokenManager.getCached(it) }
-            if (tokenBundle == null || !tokenBundle.hasVisitorData) {
+            if (profile.acceptsWebPoToken && (tokenBundle == null || !tokenBundle.hasVisitorData)) {
                 val freshVis = PoTokenManager.fetchFreshVisitorData(defaultClient)
                 if (!freshVis.isNullOrBlank()) {
                     appContext?.let { ctx ->
@@ -877,7 +960,8 @@ object YouTubeGatewayClient {
                     }
                 }
             }
-            val visitorId = tokenBundle?.visitorData?.takeIf { it.isNotBlank() }
+            // Only attach Web visitorData to Web-family InnerTube clients; mismatched Web visitorData triggers 403/LOGIN_REQUIRED on native VR/iOS clients.
+            val visitorId = if (profile.acceptsWebPoToken) tokenBundle?.visitorData?.takeIf { it.isNotBlank() } else null
             if (visitorId != null) {
                 clientObj.put("visitorData", visitorId)
             }
@@ -902,10 +986,11 @@ object YouTubeGatewayClient {
                 )
             }
 
-            val endpoint = if (profile == InnerTubeClientProfile.ANDROID_MUSIC) {
-                "https://music.youtube.com/youtubei/v1/player?prettyPrint=false"
-            } else {
-                "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
+            val endpoint = when (profile) {
+                InnerTubeClientProfile.ANDROID_MUSIC -> "https://music.youtube.com/youtubei/v1/player?prettyPrint=false"
+                InnerTubeClientProfile.ANDROID_VR,
+                InnerTubeClientProfile.IOS -> "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false"
+                else -> "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
             }
 
             val reqBuilder = Request.Builder()
@@ -913,9 +998,13 @@ object YouTubeGatewayClient {
                 .header("User-Agent", profile.userAgent)
                 .header("X-YouTube-Client-Name", profile.clientIdHeader)
                 .header("X-YouTube-Client-Version", profile.clientVersion)
-                .header("Origin", if (profile == InnerTubeClientProfile.ANDROID_MUSIC) "https://music.youtube.com" else "https://www.youtube.com")
                 .header("Content-Type", "application/json")
                 .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            if (profile.acceptsWebPoToken) {
+                reqBuilder.header("Origin", "https://www.youtube.com")
+            } else if (profile == InnerTubeClientProfile.ANDROID_MUSIC) {
+                reqBuilder.header("Origin", "https://music.youtube.com")
+            }
             if (visitorId != null) {
                 reqBuilder.header("X-Goog-Visitor-Id", visitorId)
             }
@@ -1283,7 +1372,10 @@ object YouTubeGatewayClient {
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
-                val json = JSONObject(resp.body?.string() ?: return null)
+                val bodyStr = resp.body?.string() ?: return null
+                if (!bodyStr.trimStart().startsWith("{")) return null
+                val json = JSONObject(bodyStr)
+                if (json.has("error")) return null
                 val title = json.optString("title").ifBlank { "YouTube Track" }
                 val author = json.optString("author").ifBlank { "YouTube" }
                 val hlsUrl = json.optString("hlsUrl").takeIf { it.startsWith("https://") }

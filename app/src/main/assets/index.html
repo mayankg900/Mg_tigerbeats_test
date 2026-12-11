@@ -1488,57 +1488,121 @@ html.low-ram-guard *::after {
     <div id="v7YtResultsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 overflow-y-auto max-h-[52vh] pr-1"></div>
 
     <!-- ON-DEVICE YT-DLP × FFMPEG CONVERTER -->
-    <div id="v9NativeConverter" class="bg-slate-950/95 border border-emerald-500/35 rounded-xl p-3.5 flex flex-col gap-3">
-      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+    <div id="v9NativeConverter" class="v13-conv-card rounded-2xl p-3.5 flex flex-col gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 pb-2.5">
         <div class="flex items-center gap-2 flex-wrap">
-          <span class="text-xs font-extrabold tracking-wider text-emerald-300">ON-DEVICE CONVERTER</span>
+          <span class="text-xs font-extrabold tracking-wider text-emerald-300">⚡ ON-DEVICE CONVERTER</span>
           <span id="v9EngineBadge" class="text-[9.5px] mono px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 font-bold">Engine Ready</span>
         </div>
         <button type="button" id="btnV9UpdateEngine" class="text-[9.5px] mono px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 font-bold hover:bg-cyan-500/25">↻ Update</button>
       </div>
       <p id="v9EngineDetail" class="text-[9.5px] mono text-slate-400 empty:hidden"></p>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        <label class="flex flex-col gap-1 text-[10px] text-slate-400">Output Format &amp; Source
-          <select id="v9Mode" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs mono text-emerald-300" aria-label="Conversion format mode">
-            <option value="yt-mp3" selected>YouTube → MP3 (libmp3lame)</option>
-            <option value="yt-mp4">YouTube → MP4 (HD Video)</option>
-            <option value="yt-m4a">YouTube → M4A (AAC HQ)</option>
-            <option value="yt-opus">YouTube → OPUS (Hi-Fi VBR)</option>
-            <option value="yt-wav">YouTube → WAV (Studio 16-bit)</option>
-            <option value="yt-flac">YouTube → FLAC (Lossless)</option>
-            <option value="audio-mp3">Local Audio/Video → MP3</option>
-            <option value="audio-m4a">Local Audio/Video → M4A</option>
-            <option value="audio-opus">Local Audio/Video → OPUS</option>
-            <option value="audio-wav">Local Audio/Video → WAV</option>
-            <option value="audio-flac">Local Audio/Video → FLAC</option>
-            <option value="video-mp4">Local Video → MP4 (H.264)</option>
-          </select>
-        </label>
-        <label id="v9BitrateWrap" class="flex flex-col gap-1 text-[10px] text-slate-400">Audio bitrate
-          <select id="v9Bitrate" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-2 text-xs mono text-emerald-300" aria-label="Audio bitrate">
-            <option value="128">128 kbps</option>
-            <option value="192">192 kbps</option>
-            <option value="256">256 kbps</option>
-            <option value="320" selected>320 kbps (Studio)</option>
-          </select>
-        </label>
-        <label id="v9QualityWrap" class="flex flex-col gap-1 text-[10px] text-slate-400">Video resolution
-          <select id="v9Quality" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-2 text-xs mono text-cyan-300" aria-label="Video quality"><option value="0" selected>Auto (Best Available)</option><option value="360">360p</option><option value="480">480p</option><option value="720">720p HD</option><option value="1080">1080p Full HD</option></select>
-        </label>
+
+      <!-- Source Switcher: YouTube / URL vs Local Device File -->
+      <div class="v13-seg-wrap" role="tablist" aria-label="Converter source">
+        <button type="button" id="btnV9SrcYt" class="v13-seg-btn is-active" role="tab" aria-selected="true">🌐 YouTube / Link</button>
+        <button type="button" id="btnV9SrcLocal" class="v13-seg-btn" role="tab" aria-selected="false">📂 Local File</button>
       </div>
-      <label id="v9UrlWrap" class="flex flex-col gap-1 text-[10px] text-slate-400">YouTube video URL or direct HTTPS media link
-        <input id="v9YtUrl" type="url" aria-label="YouTube video URL or direct HTTPS media link" inputmode="url" autocomplete="url" placeholder="https://www.youtube.com/watch?v=…" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs mono text-white outline-none focus:border-sky-400">
-      </label>
+
+      <!-- 1-Tap Format Pills (synced with #v9Mode) -->
+      <div class="flex flex-col gap-1.5">
+        <div class="flex items-center justify-between text-[10px] text-slate-400">
+          <span class="font-bold tracking-wide uppercase">Output Format</span>
+          <span id="v9FormatHint" class="mono text-[9.5px] text-emerald-300">MP3 · Auto Cover Art + ID3</span>
+        </div>
+        <div id="v9FormatPills" class="v13-pill-grid">
+          <button type="button" class="v13-fmt-pill is-active" data-fmt="mp3"><span>MP3</span><small>Studio</small></button>
+          <button type="button" class="v13-fmt-pill" data-fmt="mp4"><span>MP4</span><small>HD Video</small></button>
+          <button type="button" class="v13-fmt-pill" data-fmt="m4a"><span>M4A</span><small>AAC + Art</small></button>
+          <button type="button" class="v13-fmt-pill" data-fmt="opus"><span>OPUS</span><small>Hi-Fi</small></button>
+          <button type="button" class="v13-fmt-pill" data-fmt="wav"><span>WAV</span><small>16-bit</small></button>
+          <button type="button" class="v13-fmt-pill" data-fmt="flac"><span>FLAC</span><small>Lossless</small></button>
+        </div>
+      </div>
+
+      <!-- 1-Tap Audio Bitrate Pills (synced with #v9Bitrate) -->
+      <div id="v9BitrateWrap" class="flex flex-col gap-1.5">
+        <span class="text-[10px] text-slate-400 font-bold tracking-wide uppercase">Audio Bitrate</span>
+        <div id="v9BitratePills" class="grid grid-cols-4 gap-1.5">
+          <button type="button" class="v13-qual-pill" data-bitrate="128">128k</button>
+          <button type="button" class="v13-qual-pill" data-bitrate="192">192k</button>
+          <button type="button" class="v13-qual-pill" data-bitrate="256">256k</button>
+          <button type="button" class="v13-qual-pill is-active" data-bitrate="320">320k HQ</button>
+        </div>
+      </div>
+
+      <!-- 1-Tap Video Resolution Pills (synced with #v9Quality) -->
+      <div id="v9QualityWrap" class="hidden flex-col gap-1.5">
+        <span class="text-[10px] text-slate-400 font-bold tracking-wide uppercase">Video Resolution</span>
+        <div id="v9QualityPills" class="grid grid-cols-5 gap-1.5">
+          <button type="button" class="v13-qual-pill is-active" data-quality="0">Auto</button>
+          <button type="button" class="v13-qual-pill" data-quality="360">360p</button>
+          <button type="button" class="v13-qual-pill" data-quality="480">480p</button>
+          <button type="button" class="v13-qual-pill" data-quality="720">720p</button>
+          <button type="button" class="v13-qual-pill" data-quality="1080">1080p</button>
+        </div>
+      </div>
+
+      <!-- Hidden Native Selects kept in full sync for backward compatibility -->
+      <div class="hidden" aria-hidden="true">
+        <select id="v9Mode" aria-label="Conversion format mode">
+          <option value="yt-mp3" selected>YouTube → MP3 (libmp3lame)</option>
+          <option value="yt-mp4">YouTube → MP4 (HD Video)</option>
+          <option value="yt-m4a">YouTube → M4A (AAC HQ)</option>
+          <option value="yt-opus">YouTube → OPUS (Hi-Fi VBR)</option>
+          <option value="yt-wav">YouTube → WAV (Studio 16-bit)</option>
+          <option value="yt-flac">YouTube → FLAC (Lossless)</option>
+          <option value="audio-mp3">Local Audio/Video → MP3</option>
+          <option value="audio-m4a">Local Audio/Video → M4A</option>
+          <option value="audio-opus">Local Audio/Video → OPUS</option>
+          <option value="audio-wav">Local Audio/Video → WAV</option>
+          <option value="audio-flac">Local Audio/Video → FLAC</option>
+          <option value="video-mp4">Local Video → MP4 (H.264)</option>
+        </select>
+        <select id="v9Bitrate" aria-label="Audio bitrate">
+          <option value="128">128 kbps</option>
+          <option value="192">192 kbps</option>
+          <option value="256">256 kbps</option>
+          <option value="320" selected>320 kbps (Studio)</option>
+        </select>
+        <select id="v9Quality" aria-label="Video quality">
+          <option value="0" selected>Auto (Best Available)</option>
+          <option value="360">360p</option>
+          <option value="480">480p</option>
+          <option value="720">720p HD</option>
+          <option value="1080">1080p Full HD</option>
+        </select>
+      </div>
+
+      <!-- Smart URL Bar with 1-Tap Paste & Clear -->
+      <div id="v9UrlWrap" class="flex flex-col gap-1.5">
+        <span class="text-[10px] text-slate-400 font-bold">YouTube Video Link or Direct HTTPS Media URL</span>
+        <div class="flex items-center gap-1.5">
+          <input id="v9YtUrl" type="url" aria-label="YouTube video URL or direct HTTPS media link" inputmode="url" autocomplete="url" placeholder="Paste YouTube link (youtube.com / youtu.be)…" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs mono text-white outline-none focus:border-emerald-400">
+          <button type="button" id="btnV9PasteUrl" class="daw-btn daw-btn-blue px-3 py-2.5 text-[10.5px] font-extrabold shrink-0" title="Paste link from clipboard">📋 PASTE</button>
+          <button type="button" id="btnV9ClearUrl" class="hidden daw-btn px-2.5 py-2.5 text-[10.5px] font-bold shrink-0" title="Clear link" aria-label="Clear URL">✕</button>
+        </div>
+        <!-- Live YouTube Preview Strip -->
+        <div id="v9YtPreviewCard" class="hidden v13-yt-preview">
+          <img id="v9YtPreviewImg" alt="YouTube video cover preview" loading="lazy">
+          <div class="min-w-0 flex-1 flex flex-col gap-0.5">
+            <span id="v9YtPreviewTitle" class="text-[11px] font-bold text-white truncate">YouTube Video Ready</span>
+            <span id="v9YtPreviewSub" class="text-[9.5px] mono text-cyan-300 truncate">Cover art auto-embedded · Fast parallel engine</span>
+          </div>
+          <button type="button" id="btnV9PreviewStream" class="daw-btn daw-btn-gold px-2.5 py-1.5 text-[10px] font-extrabold shrink-0">▶ STREAM</button>
+        </div>
+      </div>
+
       <label id="v9NameWrap" class="flex flex-col gap-1 text-[10px] text-slate-400">Output file name <span class="text-slate-500">(optional · extension added automatically)</span>
-        <input id="v9OutputName" type="text" aria-label="Optional output file name" maxlength="90" autocomplete="off" placeholder="Use source title" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs mono text-white outline-none focus:border-emerald-400">
+        <input id="v9OutputName" type="text" aria-label="Optional output file name" maxlength="90" autocomplete="off" placeholder="Auto-detect original track title" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs mono text-white outline-none focus:border-emerald-400">
       </label>
-      <div id="v9UploadWrap" class="hidden flex-col gap-1">
+      <div id="v9UploadWrap" class="hidden flex-col gap-1.5">
         <button type="button" id="btnV9PickMedia" class="daw-btn daw-btn-blue w-full py-2.5 px-3 text-xs font-bold">📂 CHOOSE LOCAL AUDIO OR VIDEO</button>
         <p id="v9SelectedMedia" class="text-[10px] text-slate-400 truncate">No local media selected.</p>
         <p id="v9MediaProbeInfo" class="hidden text-[9.5px] mono text-cyan-300 bg-slate-900/90 border border-cyan-500/30 rounded-lg px-2.5 py-1"></p>
       </div>
       <!-- FFMPEG STUDIO DSP, METADATA & PRECISION TRIM -->
-      <details id="v9FfmpegStudioOpts" class="bg-slate-900/80 border border-slate-800 rounded-lg px-3 py-2">
+      <details id="v9FfmpegStudioOpts" class="bg-slate-900/80 border border-slate-800 rounded-xl px-3 py-2">
         <summary class="cursor-pointer select-none text-[10px] mono font-bold tracking-wider text-cyan-300 flex items-center justify-between">
           <span>🎛️ FFMPEG STUDIO DSP · LOUDNORM · TRIM · TAGS</span>
           <span class="text-[9px] text-slate-400">Optional</span>
@@ -1569,10 +1633,10 @@ html.low-ram-guard *::after {
         </div>
       </details>
       <div class="flex flex-wrap gap-2">
-        <button type="button" id="btnV9Start" class="daw-btn daw-btn-emerald flex-1 py-2.5 px-3 text-xs font-extrabold">⚡ START ON-DEVICE CONVERSION</button>
-        <button type="button" id="btnV9Cancel" disabled class="daw-btn daw-btn-danger py-2.5 px-4 text-xs font-bold opacity-50">CANCEL</button>
+        <button type="button" id="btnV9Start" class="daw-btn daw-btn-emerald flex-1 py-3 px-3 text-xs font-extrabold">⚡ START ON-DEVICE CONVERSION</button>
+        <button type="button" id="btnV9Cancel" disabled class="daw-btn daw-btn-danger py-3 px-4 text-xs font-bold opacity-50">CANCEL</button>
       </div>
-      <div id="v9JobPanel" class="hidden bg-slate-900 border border-slate-800 rounded-lg p-3 flex flex-col gap-2.5" aria-live="polite">
+      <div id="v9JobPanel" class="hidden bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col gap-2.5" aria-live="polite">
         <div class="armaco-conv-speedo-row">
           <div class="armaco-conv-speedo-wrap">
             <canvas id="v9JobSpeedoCanvas" class="armaco-conv-speedo-canvas" width="236" height="184" aria-hidden="true"></canvas>
@@ -1588,15 +1652,21 @@ html.low-ram-guard *::after {
           </div>
         </div>
         <p id="v9JobError" class="hidden text-[10px] text-rose-300 break-words"></p>
-        <button type="button" id="btnV9VerifyYt" class="hidden daw-btn daw-btn-gold w-full py-2 px-3 text-xs font-extrabold">🔐 OPEN YOUTUBE TO VERIFY SESSION</button>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" id="btnV9Retry" class="hidden daw-btn daw-btn-emerald flex-1 py-2 px-3 text-xs font-extrabold">↻ RETRY CONVERSION</button>
+          <button type="button" id="btnV9VerifyYt" class="hidden daw-btn daw-btn-gold flex-1 py-2 px-3 text-xs font-extrabold">🔐 VERIFY YOUTUBE SESSION</button>
+        </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
           <button type="button" id="btnV9LoadPlayer" class="hidden daw-btn daw-btn-gold w-full py-2 px-3 text-xs font-bold">▶ PLAY IN PLAYER</button>
           <button type="button" id="btnV9LoadDaw" class="hidden daw-btn daw-btn-emerald w-full py-2 px-3 text-xs font-bold">🎛️ OPEN IN DAW</button>
           <button type="button" id="btnV9Share" class="hidden daw-btn daw-btn-blue w-full py-2 px-3 text-xs font-bold">📤 SHARE FILE</button>
         </div>
       </div>
-      <div class="border-t border-slate-800 pt-2">
-        <div class="text-[10px] mono font-bold tracking-wider text-cyan-300 mb-1">SAVED DOWNLOADS &amp; CONVERSIONS</div>
+      <div class="border-t border-slate-800/90 pt-2.5">
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <span class="text-[10px] mono font-bold tracking-wider text-cyan-300">SAVED DOWNLOADS &amp; CONVERSIONS</span>
+          <span id="v9HistoryCount" class="text-[9px] mono text-slate-400"></span>
+        </div>
         <div id="v9HistoryList" class="flex flex-col gap-1.5 text-[10px] text-slate-400">No conversions yet.</div>
       </div>
     </div>
@@ -13204,11 +13274,15 @@ function v9SetMessage(message, isError = false) {
   const el = $('v9JobMessage');
   const err = $('v9JobError');
   const verifyBtn = $('btnV9VerifyYt');
+  const retryBtn = $('btnV9Retry');
   const msgStr = String(message || '');
   if (el) el.textContent = msgStr;
   if (err) {
     err.textContent = isError ? msgStr : '';
     err.classList.toggle('hidden', !isError);
+  }
+  if (retryBtn) {
+    retryBtn.classList.toggle('hidden', !isError || v9NativeBusy);
   }
   if (verifyBtn) {
     const needsVerify = isError && /CHALLENGE_REQUIRED|not a bot|sign in|verification|403/i.test(msgStr);
@@ -13216,9 +13290,37 @@ function v9SetMessage(message, isError = false) {
   }
 }
 
+function v9UpdateYoutubePreview() {
+  const urlEl = $('v9YtUrl');
+  const card = $('v9YtPreviewCard');
+  const img = $('v9YtPreviewImg');
+  const titleEl = $('v9YtPreviewTitle');
+  const subEl = $('v9YtPreviewSub');
+  const clearBtn = $('btnV9ClearUrl');
+  const raw = urlEl ? urlEl.value.trim() : '';
+  if (clearBtn) clearBtn.classList.toggle('hidden', !raw);
+  if (!card) return;
+  const mode = $('v9Mode') ? $('v9Mode').value : 'yt-mp3';
+  const ytId = mode.startsWith('yt-') ? extractYouTubeId(raw) : null;
+  if (!ytId) {
+    card.classList.add('hidden');
+    return;
+  }
+  const fmt = mode.replace(/^yt-/, '').toUpperCase();
+  if (img) img.src = 'https://i.ytimg.com/vi/' + ytId + '/mqdefault.jpg';
+  if (titleEl) titleEl.textContent = 'YouTube · ' + ytId;
+  if (subEl) {
+    subEl.textContent = (fmt === 'MP3' || fmt === 'M4A')
+      ? (fmt + ' · Cover art auto-embedded · Fast parallel engine')
+      : (fmt + ' · Fast on-device yt-dlp × FFmpeg');
+  }
+  card.classList.remove('hidden');
+}
+
 function v9SyncModeFields() {
   const mode = $('v9Mode') ? $('v9Mode').value : 'yt-mp3';
   const isYt = mode.startsWith('yt-');
+  const fmt = mode.replace(/^(yt|audio|video)-/, '') || 'mp3';
   const usesBitrate = ['yt-mp3', 'yt-m4a', 'yt-opus', 'audio-mp3', 'audio-m4a', 'audio-opus'].includes(mode);
   const needsLocalFile = mode.startsWith('audio-') || mode === 'video-mp4';
   const isVideoMode = ['yt-mp4', 'video-mp4'].includes(mode);
@@ -13228,9 +13330,43 @@ function v9SyncModeFields() {
     $('v9UploadWrap').classList.toggle('flex', needsLocalFile);
   }
   if ($('v9BitrateWrap')) $('v9BitrateWrap').classList.toggle('hidden', !usesBitrate);
-  if ($('v9QualityWrap')) $('v9QualityWrap').classList.toggle('hidden', !isVideoMode);
+  if ($('v9QualityWrap')) {
+    $('v9QualityWrap').classList.toggle('hidden', !isVideoMode);
+    $('v9QualityWrap').classList.toggle('flex', isVideoMode);
+  }
   if ($('v9SampleRateWrap')) $('v9SampleRateWrap').classList.toggle('hidden', isVideoMode || mode.endsWith('-opus'));
   if ($('btnV9PickMedia')) $('btnV9PickMedia').textContent = mode === 'video-mp4' ? '📂 CHOOSE LOCAL VIDEO' : '📂 CHOOSE LOCAL AUDIO OR VIDEO';
+
+  // Sync segmented source switcher
+  if ($('btnV9SrcYt')) {
+    $('btnV9SrcYt').classList.toggle('is-active', isYt);
+    $('btnV9SrcYt').setAttribute('aria-selected', isYt ? 'true' : 'false');
+  }
+  if ($('btnV9SrcLocal')) {
+    $('btnV9SrcLocal').classList.toggle('is-active', !isYt);
+    $('btnV9SrcLocal').setAttribute('aria-selected', !isYt ? 'true' : 'false');
+  }
+  // Sync 1-tap format pills
+  const fmtPills = document.querySelectorAll('#v9FormatPills .v13-fmt-pill');
+  fmtPills.forEach(btn => btn.classList.toggle('is-active', btn.dataset.fmt === fmt));
+  // Sync 1-tap bitrate & quality pills
+  const curBitrate = $('v9Bitrate') ? String($('v9Bitrate').value) : '320';
+  document.querySelectorAll('#v9BitratePills .v13-qual-pill').forEach(btn => btn.classList.toggle('is-active', btn.dataset.bitrate === curBitrate));
+  const curQuality = $('v9Quality') ? String($('v9Quality').value) : '0';
+  document.querySelectorAll('#v9QualityPills .v13-qual-pill').forEach(btn => btn.classList.toggle('is-active', btn.dataset.quality === curQuality));
+
+  if ($('v9FormatHint')) {
+    const hints = {
+      mp3: isYt ? 'MP3 · Auto Cover Art + ID3 Tags' : 'MP3 · libmp3lame Studio Encode',
+      mp4: isYt ? 'MP4 · Parallel HD Video + AAC Mux' : 'MP4 · H.264 Hardware Compatible',
+      m4a: isYt ? 'M4A · HQ AAC + Embedded Cover Art' : 'M4A · Fast Native/AAC Remux',
+      opus: 'OPUS · Transparent Hi-Fi VBR',
+      wav: 'WAV · Uncompressed 16-bit Studio PCM',
+      flac: 'FLAC · Bit-Perfect Lossless Archive'
+    };
+    $('v9FormatHint').textContent = hints[fmt] || (fmt.toUpperCase() + ' · On-Device FFmpeg');
+  }
+  v9UpdateYoutubePreview();
 }
 
 function v9SetProgress(progress, status, message) {
@@ -13391,18 +13527,100 @@ function wireNativeConverter() {
   });
   if ($('btnV9LoadPlayer')) $('btnV9LoadPlayer').addEventListener('click', () => v9LoadNativeMp3IntoStudio('player'));
   if ($('btnV9LoadDaw')) $('btnV9LoadDaw').addEventListener('click', () => v9LoadNativeMp3IntoStudio('studio'));
+  if ($('btnV9Retry')) $('btnV9Retry').addEventListener('click', () => v9StartConversion());
+
+  // Source switcher tabs (YouTube/URL vs Local File)
+  function v9SetSourceAndFormat(source, fmt) {
+    const modeEl = $('v9Mode');
+    if (!modeEl) return;
+    const cleanFmt = String(fmt || 'mp3').toLowerCase();
+    const nextMode = source === 'local'
+      ? (cleanFmt === 'mp4' ? 'video-mp4' : ('audio-' + cleanFmt))
+      : ('yt-' + cleanFmt);
+    modeEl.value = nextMode;
+    v9SyncModeFields();
+  }
+  if ($('btnV9SrcYt')) $('btnV9SrcYt').addEventListener('click', () => {
+    const curFmt = ($('v9Mode')?.value || 'yt-mp3').replace(/^(yt|audio|video)-/, '');
+    v9SetSourceAndFormat('yt', curFmt);
+  });
+  if ($('btnV9SrcLocal')) $('btnV9SrcLocal').addEventListener('click', () => {
+    const curFmt = ($('v9Mode')?.value || 'yt-mp3').replace(/^(yt|audio|video)-/, '');
+    v9SetSourceAndFormat('local', curFmt);
+  });
+  document.querySelectorAll('#v9FormatPills .v13-fmt-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const isLocal = !($('v9Mode')?.value || 'yt-mp3').startsWith('yt-');
+      v9SetSourceAndFormat(isLocal ? 'local' : 'yt', btn.dataset.fmt || 'mp3');
+    });
+  });
+  document.querySelectorAll('#v9BitratePills .v13-qual-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if ($('v9Bitrate') && btn.dataset.bitrate) $('v9Bitrate').value = btn.dataset.bitrate;
+      v9SyncModeFields();
+    });
+  });
+  document.querySelectorAll('#v9QualityPills .v13-qual-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if ($('v9Quality') && btn.dataset.quality !== undefined) $('v9Quality').value = btn.dataset.quality;
+      v9SyncModeFields();
+    });
+  });
+  if ($('btnV9PasteUrl')) $('btnV9PasteUrl').addEventListener('click', async () => {
+    try {
+      let text = '';
+      if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+        text = await navigator.clipboard.readText();
+      }
+      text = String(text || '').trim();
+      if (!text) {
+        if ($('v9YtUrl')) $('v9YtUrl').focus();
+        toast('Clipboard empty — long-press input to paste link.');
+        return;
+      }
+      if ($('v9YtUrl')) $('v9YtUrl').value = text;
+      if (extractYouTubeId(text) && $('v7YtInput')) $('v7YtInput').value = text;
+      v9UpdateYoutubePreview();
+      toast('✓ Link pasted');
+    } catch (_) {
+      if ($('v9YtUrl')) $('v9YtUrl').focus();
+      toast('Tap & hold the URL field to paste your link.');
+    }
+  });
+  if ($('btnV9ClearUrl')) $('btnV9ClearUrl').addEventListener('click', () => {
+    if ($('v9YtUrl')) $('v9YtUrl').value = '';
+    v9UpdateYoutubePreview();
+    if ($('v9YtUrl')) $('v9YtUrl').focus();
+  });
+  if ($('btnV9PreviewStream')) $('btnV9PreviewStream').addEventListener('click', () => {
+    const raw = ($('v9YtUrl') && $('v9YtUrl').value || '').trim();
+    const ytId = extractYouTubeId(raw);
+    if (ytId && typeof streamYoutubeAudioInApp === 'function') {
+      streamYoutubeAudioInApp(ytId, 'YouTube Stream · ' + ytId, 'YouTube');
+    } else if (ytId && typeof window.AndroidBridge?.openYouTubeVideoInApp === 'function') {
+      window.AndroidBridge.openYouTubeVideoInApp(ytId);
+    }
+  });
+
   if ($('v7YtBitrateSel') && $('v9Bitrate')) {
     $('v7YtBitrateSel').addEventListener('change', () => {
-      if (['128', '192', '256', '320'].includes($('v7YtBitrateSel').value)) $('v9Bitrate').value = $('v7YtBitrateSel').value;
+      if (['128', '192', '256', '320'].includes($('v7YtBitrateSel').value)) {
+        $('v9Bitrate').value = $('v7YtBitrateSel').value;
+        v9SyncModeFields();
+      }
     });
   }
   if ($('v7YtInput')) $('v7YtInput').addEventListener('input', () => {
     const value = $('v7YtInput').value.trim();
-    if (extractYouTubeId(value) && $('v9YtUrl')) $('v9YtUrl').value = value;
+    if (extractYouTubeId(value) && $('v9YtUrl')) {
+      $('v9YtUrl').value = value;
+      v9UpdateYoutubePreview();
+    }
   });
   if ($('v9YtUrl')) $('v9YtUrl').addEventListener('input', () => {
     const value = $('v9YtUrl').value.trim();
     if (extractYouTubeId(value) && $('v7YtInput')) $('v7YtInput').value = value;
+    v9UpdateYoutubePreview();
   });
   window.onSealEngineStatusUpdated = function(st) {
     const badge = $('v9EngineBadge');
@@ -13481,6 +13699,7 @@ function wireNativeConverter() {
 let v9LastNativeName = '';
 function v9RefreshNativeHistory() {
   const list = $('v9HistoryList');
+  const countEl = $('v9HistoryCount');
   if (!list) return;
   let rows = [];
   try {
@@ -13490,22 +13709,40 @@ function v9RefreshNativeHistory() {
   } catch (_) { rows = []; }
   list.replaceChildren();
   if (!Array.isArray(rows) || rows.length === 0) {
+    if (countEl) countEl.textContent = '';
     list.textContent = 'No conversions yet.'; return;
   }
+  if (countEl) countEl.textContent = rows.length + ' saved';
   rows.slice(0, 20).forEach(row => {
     const item = document.createElement('div');
-    item.className = 'flex items-center gap-2 rounded-lg bg-slate-900 px-2.5 py-2';
-    const label = document.createElement('span');
-    label.className = 'min-w-0 flex-1 truncate';
-    const date = Number(row.date) > 0 ? new Date(Number(row.date)).toLocaleString() : '';
-    const sizeMb = Number(row.sizeBytes) > 0 ? ' · ' + (Number(row.sizeBytes) / (1024 * 1024)).toFixed(1) + ' MB' : '';
-    label.textContent = (row.name || 'Converted media') + sizeMb + (date ? ' · ' + date : '');
-    const isAudio = /\.(mp3|m4a|aac|ogg|opus|webm|wav|flac)$/i.test(row.name || '');
+    item.className = 'flex items-center gap-2 rounded-xl bg-slate-900/95 border border-slate-800/90 px-2.5 py-2';
+    const rawName = String(row.name || 'Converted media');
+    const extMatch = rawName.match(/\.([A-Za-z0-9]{2,5})$/);
+    const extLabel = (extMatch ? extMatch[1] : String(row.mode || 'FILE')).toUpperCase().slice(0, 4);
+    const badge = document.createElement('span');
+    badge.className = 'v13-hist-badge' +
+      (extLabel === 'MP4' ? ' is-video' : ((extLabel === 'FLAC' || extLabel === 'WAV') ? ' is-lossless' : ''));
+    badge.textContent = extLabel;
+
+    const meta = document.createElement('div');
+    meta.className = 'min-w-0 flex-1 flex flex-col';
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'text-[10.5px] font-bold text-slate-100 truncate';
+    titleSpan.textContent = rawName.replace(/\.[A-Za-z0-9]{2,5}$/, '');
+    const subSpan = document.createElement('span');
+    subSpan.className = 'text-[9px] mono text-slate-400 truncate';
+    const date = Number(row.date) > 0 ? new Date(Number(row.date)).toLocaleDateString() : '';
+    const sizeMb = Number(row.sizeBytes) > 0 ? (Number(row.sizeBytes) / (1024 * 1024)).toFixed(1) + ' MB' : '';
+    subSpan.textContent = [sizeMb, date].filter(Boolean).join(' · ') || 'Saved to Downloads';
+    meta.append(titleSpan, subSpan);
+
+    const isAudio = /\.(mp3|m4a|aac|ogg|opus|webm|wav|flac)$/i.test(rawName);
+    item.append(badge, meta);
     if (isAudio && row.uri && window.AndroidBridge && typeof window.AndroidBridge.playDeviceSong === 'function') {
       const playBtn = document.createElement('button');
-      playBtn.type = 'button'; playBtn.className = 'daw-btn daw-btn-blue py-1 px-2 text-[10px] font-bold'; playBtn.textContent = '▶ PLAY';
+      playBtn.type = 'button'; playBtn.className = 'daw-btn daw-btn-blue py-1.5 px-2 text-[9.5px] font-extrabold shrink-0'; playBtn.textContent = '▶ PLAY';
       playBtn.addEventListener('click', () => {
-        const cleanTitle = String(row.name || 'Downloaded Audio').replace(/\.[A-Za-z0-9]{2,5}$/, '');
+        const cleanTitle = rawName.replace(/\.[A-Za-z0-9]{2,5}$/, '');
         const reqId = window.AndroidBridge.playDeviceSong(row.uri, cleanTitle, 'TigerBeats Downloads', '[]', 0);
         if (reqId) {
           if (typeof switchV7Screen === 'function') switchV7Screen('player');
@@ -13515,18 +13752,16 @@ function v9RefreshNativeHistory() {
         }
       });
       const dawBtn = document.createElement('button');
-      dawBtn.type = 'button'; dawBtn.className = 'daw-btn daw-btn-emerald py-1 px-2 text-[10px] font-bold'; dawBtn.textContent = '🎛️ DAW';
+      dawBtn.type = 'button'; dawBtn.className = 'daw-btn daw-btn-emerald py-1.5 px-2 text-[9.5px] font-extrabold shrink-0'; dawBtn.textContent = '🎛️ DAW';
       dawBtn.addEventListener('click', () => {
-        v9LoadNativeMp3IntoStudio('studio', row.uri, row.name || 'Downloaded Audio');
+        v9LoadNativeMp3IntoStudio('studio', row.uri, rawName);
       });
-      item.append(label, playBtn, dawBtn);
-    } else {
-      item.append(label);
+      item.append(playBtn, dawBtn);
     }
     const share = document.createElement('button');
-    share.type = 'button'; share.className = 'daw-btn py-1 px-2 text-[10px] font-bold'; share.textContent = 'SHARE';
+    share.type = 'button'; share.className = 'daw-btn py-1.5 px-2 text-[9.5px] font-bold shrink-0'; share.textContent = '📤'; share.setAttribute('aria-label', 'Share file');
     share.addEventListener('click', () => {
-      const mime = /\.mp4$/i.test(row.name || '') ? 'video/mp4' : 'audio/*';
+      const mime = /\.mp4$/i.test(rawName) ? 'video/mp4' : 'audio/*';
       if (!window.AndroidBridge || !window.AndroidBridge.shareNativeFile(row.uri || '', mime)) v9SetMessage('Could not share this history item.', true);
     });
     item.append(share); list.appendChild(item);

@@ -4,9 +4,17 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,16 +39,23 @@ import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PhoneInTalk
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SurroundSound
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.BottomSheetDefaults
@@ -63,13 +78,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,24 +106,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.os.Handler
+import android.os.Looper
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private val DolbyStudioColorScheme = darkColorScheme(
     primary = Color(0xFF38BDF8),
     onPrimary = Color(0xFF04131E),
     primaryContainer = Color(0xFF0B3552),
     onPrimaryContainer = Color(0xFFD6F1FF),
-    secondary = Color(0xFFA78BFA),
-    onSecondary = Color(0xFF140C29),
+    secondary = Color(0xFFFB7185),
+    onSecondary = Color(0xFF2B0611),
     tertiary = Color(0xFF34D399),
-    background = Color(0xFF070B14),
-    surface = Color(0xFF0C1220),
-    surfaceVariant = Color(0xFF141D30),
+    background = Color(0xFF060913),
+    surface = Color(0xFF0B1120),
+    surfaceVariant = Color(0xFF121C30),
     onBackground = Color(0xFFF1F5F9),
     onSurface = Color(0xFFF1F5F9),
     onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF263550)
+    outline = Color(0xFF24344F)
 )
 
 /**
@@ -153,14 +175,18 @@ fun SystemDolbyControlContent(
 ) {
     val context = LocalContext.current
     val state by SystemDolbyEngine.state.collectAsStateWithLifecycle()
+    val soundTestPlayer = remember { DolbySoundTestPlayer() }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    var isSoundTesting by remember { mutableStateOf(false) }
 
     LaunchedEffect(context) {
         SystemDolbyEngine.initialize(context)
     }
 
-    // Always restore active DSP if the user leaves the screen while A/B Compare Bypass is held on
+    // Always restore active DSP and stop sound test if the user leaves the screen
     DisposableEffect(Unit) {
         onDispose {
+            soundTestPlayer.stop()
             if (SystemDolbyEngine.state.value.isCompareBypassActive) {
                 SystemDolbyEngine.setCompareBypass(false)
             }
@@ -194,6 +220,7 @@ fun SystemDolbyControlContent(
                 DolbyHeaderSection(
                     state = state,
                     effectiveRiseDb = effectiveRiseDb,
+                    isSoundTesting = isSoundTesting,
                     onMasterToggle = { enabled ->
                         if (enabled) {
                             SystemDolbyEngine.start(context)
@@ -203,13 +230,32 @@ fun SystemDolbyControlContent(
                     },
                     onCompareToggle = { bypass ->
                         SystemDolbyEngine.setCompareBypass(bypass)
+                    },
+                    onSoundTestToggle = {
+                        if (isSoundTesting) {
+                            soundTestPlayer.stop()
+                            isSoundTesting = false
+                        } else {
+                            isSoundTesting = true
+                            soundTestPlayer.start {
+                                mainHandler.post { isSoundTesting = false }
+                            }
+                        }
                     }
                 )
 
                 DolbyEqCurveCard(
                     preset = state.config.preset,
                     eqGainsDb = effectiveEqDb,
-                    isActive = state.isEnabled && !state.isPausedForCall && !state.isCompareBypassActive
+                    customOffsetsDb = state.config.customEqOffsetsDb,
+                    hasCustomTrim = state.config.hasCustomEqTrim,
+                    isActive = state.isEnabled && !state.isPausedForCall && !state.isCompareBypassActive,
+                    onCustomBandChange = { idx, gainDb ->
+                        SystemDolbyEngine.setCustomEqBand(idx, gainDb, context)
+                    },
+                    onResetCustomEq = {
+                        SystemDolbyEngine.resetCustomEq(context)
+                    }
                 )
 
                 DolbyPresetSelector(
@@ -224,6 +270,7 @@ fun SystemDolbyControlContent(
                     effectiveRiseDb = effectiveRiseDb,
                     virtualizerStrength = state.config.virtualizerStrength,
                     bassBoostStrength = state.config.bassBoostStrength,
+                    dialogueClarityStrength = state.config.dialogueClarityStrength,
                     onVolumeLevelerChange = { value ->
                         SystemDolbyEngine.setVolumeLevelerStrength(value, context)
                     },
@@ -232,6 +279,9 @@ fun SystemDolbyControlContent(
                     },
                     onBassChange = { value ->
                         SystemDolbyEngine.setBassBoostStrength(value, context)
+                    },
+                    onDialogueClarityChange = { value ->
+                        SystemDolbyEngine.setDialogueClarityStrength(value, context)
                     }
                 )
 
@@ -272,11 +322,14 @@ fun SystemDolbyControlContent(
 private fun DolbyHeaderSection(
     state: SystemDolbyState,
     effectiveRiseDb: Float,
+    isSoundTesting: Boolean,
     onMasterToggle: (Boolean) -> Unit,
-    onCompareToggle: (Boolean) -> Unit
+    onCompareToggle: (Boolean) -> Unit,
+    onSoundTestToggle: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val isLive = state.isEnabled && state.isServiceRunning
+    val isActivelyProcessing = isLive && !state.isPausedForCall && !state.isCompareBypassActive
     val statusColor = when {
         state.isCompareBypassActive -> Color(0xFFF59E0B)
         state.isPausedForCall -> Color(0xFFF59E0B)
@@ -288,18 +341,18 @@ private fun DolbyHeaderSection(
         state.isCompareBypassActive -> "A/B COMPARE · ORIGINAL FLAT"
         state.isPausedForCall -> "PAUSED FOR CALL"
         isLive && state.isAudioEffectVerifiedActive -> "3D HARDWARE DSP LIVE"
-        isLive -> "ARMED · WAITING FOR AUDIO"
+        isLive -> "ARMED · READY FOR AUDIO"
         else -> "STANDBY"
     }
 
     Card(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
         border = BorderStroke(
-            width = 1.dp,
+            width = 1.2.dp,
             color = when {
-                state.isCompareBypassActive -> Color(0xFFF59E0B).copy(alpha = 0.65f)
-                isLive -> colors.primary.copy(alpha = 0.55f)
+                state.isCompareBypassActive -> Color(0xFFF59E0B).copy(alpha = 0.72f)
+                isLive -> colors.primary.copy(alpha = 0.65f)
                 else -> colors.outline
             }
         )
@@ -307,6 +360,14 @@ private fun DolbyHeaderSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            if (isActivelyProcessing) colors.primary.copy(alpha = 0.14f) else Color.Transparent,
+                            Color.Transparent
+                        )
+                    )
+                )
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -320,28 +381,38 @@ private fun DolbyHeaderSection(
                     modifier = Modifier.weight(1f)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = colors.primaryContainer,
-                        modifier = Modifier.size(44.dp)
+                        shape = RoundedCornerShape(15.dp),
+                        color = if (isActivelyProcessing) colors.primaryContainer else colors.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isActivelyProcessing) colors.primary.copy(alpha = 0.55f) else colors.outline
+                        ),
+                        modifier = Modifier.size(46.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.SurroundSound,
                                 contentDescription = "MGarmac-o System Engine",
-                                tint = colors.primary,
-                                modifier = Modifier.size(24.dp)
+                                tint = if (isActivelyProcessing) colors.primary else colors.onSurfaceVariant,
+                                modifier = Modifier.size(25.dp)
                             )
                         }
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
-                        Text(
-                            text = "Tiger Beats MGarmac-o",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Tiger Beats MGarmac-o",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            LiveAcousticPulseBars(active = isActivelyProcessing || isSoundTesting)
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -397,29 +468,47 @@ private fun DolbyHeaderSection(
                 )
             }
 
-            if (isLive) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilledTonalButton(
+                    onClick = onSoundTestToggle,
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = if (isSoundTesting) colors.secondary.copy(alpha = 0.24f) else colors.surface,
+                        contentColor = if (isSoundTesting) colors.secondary else colors.onSurface
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("dolby_sound_test_button")
                 ) {
-                    Text(
-                        text = state.activeEngineSummary,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp)
+                    Icon(
+                        imageVector = if (isSoundTesting) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isSoundTesting) "Stop 3D soundcheck" else "Play 3D soundcheck",
+                        modifier = Modifier.size(18.dp)
                     )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isSoundTesting) "Stop Test" else "3D Sound Test",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (isLive) {
                     FilledTonalButton(
                         onClick = { onCompareToggle(!state.isCompareBypassActive) },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = if (state.isCompareBypassActive) {
-                                Color(0xFFF59E0B).copy(alpha = 0.22f)
+                                Color(0xFFF59E0B).copy(alpha = 0.24f)
                             } else {
                                 colors.primaryContainer
                             },
@@ -430,6 +519,7 @@ private fun DolbyHeaderSection(
                             }
                         ),
                         modifier = Modifier
+                            .weight(1f)
                             .height(48.dp)
                             .testTag("dolby_ab_compare_button")
                     ) {
@@ -440,13 +530,60 @@ private fun DolbyHeaderSection(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (state.isCompareBypassActive) "Back to 3D" else "Compare Original",
+                            text = if (state.isCompareBypassActive) "Back to 3D" else "Compare Flat",
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
+
+            if (isLive && state.activeEngineSummary.isNotBlank()) {
+                Text(
+                    text = "Active Chain: ${state.activeEngineSummary}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveAcousticPulseBars(active: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val transition = rememberInfiniteTransition(label = "mgarmac_pulse")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "mgarmac_phase"
+    )
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.height(14.dp)
+    ) {
+        for (i in 0 until 4) {
+            val hFraction = if (active) {
+                (0.32f + 0.68f * ((sin(phase + i * 1.15f) + 1f) * 0.5f)).coerceIn(0.25f, 1f)
+            } else {
+                0.22f
+            }
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height((14f * hFraction).dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (active) colors.primary else colors.outline)
+            )
         }
     }
 }
@@ -490,15 +627,20 @@ private fun InfoPill(
 private fun DolbyEqCurveCard(
     preset: DolbyPreset,
     eqGainsDb: FloatArray,
-    isActive: Boolean
+    customOffsetsDb: List<Float>,
+    hasCustomTrim: Boolean,
+    isActive: Boolean,
+    onCustomBandChange: (Int, Float) -> Unit,
+    onResetCustomEq: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val lineColor = if (isActive) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.55f)
-    val fillTop = lineColor.copy(alpha = if (isActive) 0.28f else 0.10f)
+    val fillTop = lineColor.copy(alpha = if (isActive) 0.30f else 0.10f)
     val gridColor = colors.outline.copy(alpha = 0.55f)
+    var showCustomEq by remember { mutableStateOf(false) }
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
         border = BorderStroke(1.dp, colors.outline)
     ) {
@@ -513,17 +655,44 @@ private fun DolbyEqCurveCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "10-Band Pre/Post EQ + 3D MBC",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = preset.displayName,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "10-Band Pre/Post EQ + 3D MBC",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (hasCustomTrim) "${preset.displayName} · Custom Tuned" else preset.displayName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                FilledTonalButton(
+                    onClick = { showCustomEq = !showCustomEq },
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = if (showCustomEq || hasCustomTrim) colors.primaryContainer else colors.surface,
+                        contentColor = if (showCustomEq || hasCustomTrim) colors.onPrimaryContainer else colors.onSurfaceVariant
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("dolby_toggle_custom_eq_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "Toggle custom 10-band equalizer",
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (showCustomEq) "Hide EQ" else "Tune 10-Band",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
             Text(
@@ -535,7 +704,7 @@ private fun DolbyEqCurveCard(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(86.dp)
+                    .height(90.dp)
                     .padding(top = 4.dp)
             ) {
                 val w = size.width
@@ -581,6 +750,7 @@ private fun DolbyEqCurveCard(
                     style = Stroke(width = 4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
                 for (pt in points) {
+                    drawCircle(color = colors.surface, radius = 6.5f, center = pt)
                     drawCircle(color = lineColor, radius = 4.5f, center = pt)
                 }
             }
@@ -595,6 +765,90 @@ private fun DolbyEqCurveCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant
                     )
+                }
+            }
+
+            AnimatedVisibility(visible = showCustomEq) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    HorizontalDivider(color = colors.outline.copy(alpha = 0.65f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Custom 10-Band Trim (-6 to +6 dB)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurface,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        TextButton(
+                            onClick = onResetCustomEq,
+                            enabled = hasCustomTrim,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("dolby_reset_custom_eq_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestartAlt,
+                                contentDescription = "Reset custom EQ flat",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Reset Flat", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    DolbyFrequencyBands.LABELS.forEachIndexed { idx, label ->
+                        val offset = customOffsetsDb.getOrElse(idx) { 0f }
+                        val bandAccent = when {
+                            idx <= 2 -> colors.secondary
+                            idx in 3..6 -> colors.primary
+                            else -> colors.tertiary
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.width(34.dp)
+                            )
+                            Slider(
+                                value = offset,
+                                onValueChange = { raw ->
+                                    val snapped = (raw * 2f).roundToInt() / 2f
+                                    onCustomBandChange(idx, snapped)
+                                },
+                                valueRange = -6f..6f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = bandAccent,
+                                    activeTrackColor = bandAccent,
+                                    inactiveTrackColor = colors.outline
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("dolby_custom_eq_band_$idx")
+                            )
+                            Text(
+                                text = String.format(Locale.US, "%+.1f", offset),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = if (kotlin.math.abs(offset) >= 0.05f) bandAccent else colors.onSurfaceVariant,
+                                modifier = Modifier.width(40.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -655,13 +909,15 @@ private fun DolbySlidersCard(
     effectiveRiseDb: Float,
     virtualizerStrength: Int,
     bassBoostStrength: Int,
+    dialogueClarityStrength: Int,
     onVolumeLevelerChange: (Int) -> Unit,
     onVirtualizerChange: (Int) -> Unit,
-    onBassChange: (Int) -> Unit
+    onBassChange: (Int) -> Unit,
+    onDialogueClarityChange: (Int) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
         border = BorderStroke(1.dp, colors.outline)
     ) {
@@ -673,7 +929,7 @@ private fun DolbySlidersCard(
         ) {
             SliderControlRow(
                 icon = Icons.Rounded.VolumeUp,
-                title = "Volume Rise (Leveler)",
+                title = "Volume Rise (Dolby Leveler)",
                 valueLabel = String.format(Locale.US, "%d%% (+%.1f dB)", (volumeLevelerStrength / 10f).roundToInt(), effectiveRiseDb),
                 sliderValue = volumeLevelerStrength / 1000f,
                 onValueChange = { onVolumeLevelerChange((it * 1000f).roundToInt()) },
@@ -703,6 +959,18 @@ private fun DolbySlidersCard(
                 onValueChange = { onBassChange((it * 1000f).roundToInt()) },
                 accentColor = colors.secondary,
                 testTag = "dolby_bass_slider"
+            )
+
+            HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
+
+            SliderControlRow(
+                icon = Icons.Rounded.RecordVoiceOver,
+                title = "Dialogue & Vocal Clarity",
+                valueLabel = "${(dialogueClarityStrength / 10f).roundToInt()}%",
+                sliderValue = dialogueClarityStrength / 1000f,
+                onValueChange = { onDialogueClarityChange((it * 1000f).roundToInt()) },
+                accentColor = Color(0xFFA78BFA),
+                testTag = "dolby_dialogue_slider"
             )
         }
     }
@@ -776,9 +1044,10 @@ private fun DolbyRoutingAndCompatibilityCard(
     val adbCommand = remember(context.packageName) {
         SystemDolbyEngine.getAdbDumpCommand(context)
     }
+    var showAdvancedAdb by remember { mutableStateOf(false) }
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
         border = BorderStroke(1.dp, colors.outline)
     ) {
@@ -810,13 +1079,18 @@ private fun DolbyRoutingAndCompatibilityCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { showAdvancedAdb = !showAdvancedAdb }
+                        .padding(vertical = 4.dp)
+                        .testTag("dolby_advanced_adb_toggle"),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Optional ADB DUMP Discovery",
+                            text = "Advanced: Deep Session Discovery (ADB)",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -824,56 +1098,71 @@ private fun DolbyRoutingAndCompatibilityCard(
                             text = if (state.hasDumpPermission) {
                                 "Granted — deep session discovery active"
                             } else {
-                                "Optional power-user grant to detect hidden audio sessions"
+                                "Optional power-user grant · tap to expand"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (state.hasDumpPermission) colors.tertiary else colors.onSurfaceVariant
                         )
                     }
-                    IconButton(
-                        onClick = onRefreshDump,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("dolby_refresh_dump_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh DUMP permission status",
-                            tint = colors.primary
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = colors.surface,
-                    border = BorderStroke(1.dp, colors.outline)
-                ) {
-                    Text(
-                        text = adbCommand,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = onCopyAdbCommand,
-                    border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("dolby_copy_adb_button")
-                ) {
                     Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = "Copy ADB command",
-                        modifier = Modifier.size(18.dp)
+                        imageVector = if (showAdvancedAdb) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (showAdvancedAdb) "Collapse ADB instructions" else "Expand ADB instructions",
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(24.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Copy ADB Command")
+                }
+
+                AnimatedVisibility(visible = showAdvancedAdb) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = colors.surface,
+                            border = BorderStroke(1.dp, colors.outline)
+                        ) {
+                            Text(
+                                text = adbCommand,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onCopyAdbCommand,
+                                border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("dolby_copy_adb_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copy ADB command",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Copy ADB Command")
+                            }
+                            IconButton(
+                                onClick = onRefreshDump,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("dolby_refresh_dump_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Refresh DUMP permission status",
+                                    tint = colors.primary
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

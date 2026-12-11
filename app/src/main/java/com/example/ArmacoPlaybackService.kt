@@ -106,7 +106,7 @@ class ArmacoPlaybackService : Service() {
     private var fallbackUserAgent: String? = null
     private var localSinkRetryUsed = false
 
-    private var earGuardEnabled = true
+    private var earGuardEnabled = false
     private var skipSilenceEnabled = false
     private var loudnessBoostDb = 0
     private var noiseCancelMode = ArmacoFloatDspProcessor.NoiseCancelMode.OFF
@@ -259,7 +259,7 @@ class ArmacoPlaybackService : Service() {
         YouTubeGatewayClient.bindContext(this)
         val prefs = getSharedPreferences(LISTENING_PREFS, MODE_PRIVATE)
         ListeningEffects.Profile.fromId(prefs.getString("profile", null))?.let { profile = it }
-        earGuardEnabled = prefs.getBoolean("earguard_enabled", true)
+        earGuardEnabled = prefs.getBoolean("earguard_enabled", false)
         noiseCancelMode = ArmacoFloatDspProcessor.NoiseCancelMode.fromId(prefs.getString("noise_cancel_mode", "off"))
         humFilterHz = prefs.getInt("hum_filter_hz", 0).let { if (it == 50 || it == 60) it else 0 }
         val rv = ReVancedEngine.getSettings(this)
@@ -1223,7 +1223,7 @@ class ArmacoPlaybackService : Service() {
             1f
         }
         val earGuardCeiling = if (earGuardEnabled) {
-            if (floatDspProcessor.isFloatPipelineActive) 0.78f else 0.595f
+            if (floatDspProcessor.isFloatPipelineActive) 0.94f else 0.78f
         } else {
             1f
         }

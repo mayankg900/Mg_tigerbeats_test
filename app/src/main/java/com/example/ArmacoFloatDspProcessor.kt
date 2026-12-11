@@ -19,6 +19,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 /**
  * Lock-Free 32-Bit Floating-Point Audiophile DSP & Real-Time Noise Cancellation Engine
@@ -60,7 +61,7 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
     data class DspConfig(
         val profile: ListeningEffects.Profile = ListeningEffects.Profile.ARMACO_REFERENCE,
         val tuning: ListeningEffects.CustomTuning = ListeningEffects.CustomTuning(),
-        val earGuardEnabled: Boolean = true,
+        val earGuardEnabled: Boolean = false,
         val loudnessBoostDb: Int = 0,
         val noiseCancelMode: NoiseCancelMode = NoiseCancelMode.OFF,
         val humFilterHz: Int = 0, // 0 = off, 50 = 50 Hz, 60 = 60 Hz
@@ -124,8 +125,20 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
     private val eqBands = Array(EQ_FREQS.size) { StereoBiquad() }
     private var eqEnabled = false
 
-    // Stage 5: Mid/Side 3D Spatial + 120 Hz Sub-Bass Mono Anchor + Natural Headphone Crossfeed
+    // Stage 4.5: MGarmac-o Upward Dynamic Rise Leveler + Psychoacoustic Sub-Bass Harmonic Warmth
+    private val bassExciterLp = MonoBiquad()
+    private var bassWarmthMix = 0.0f
+    private var dynamicRiseMaxGain = 1.0f
+    private var riseEnv = 0.05f
+    private var riseAttackCoef = 0.002f
+    private var riseReleaseCoef = 0.0002f
+
+    // Stage 5: Mid/Side 3D Spatial + 140 Hz Sub-Bass Mono Anchor + Micro-Delay 3D Halo + Natural Headphone Crossfeed
     private val sideBassLp = MonoBiquad()
+    private val sideHaloDelay = FloatArray(64)
+    private var sideHaloWriteIdx = 0
+    private var sideHaloDelaySamples = 18
+    private var spatialHaloMix = 0.0f
     private val crossfeedLpL = MonoBiquad()
     private val crossfeedLpR = MonoBiquad()
     private val crossfeedDelayL = FloatArray(32)
@@ -368,18 +381,49 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
             }
         }
 
-        // 5) Route-Aware Mid/Side 3D Spatializer + 120 Hz Sub-Bass Mono Anchor + Crossfeed
-        if (stereoWidth != 1.0f || crossfeedMix > 0.001f) {
+        // 4.5) MGarmac-o Psychoacoustic Sub-Bass Harmonic Warmth + Upward Dynamic Rise Leveler
+        if (bassWarmthMix > 0.001f) {
+            val monoIn = (l + r) * 0.5f
+            val sub = bassExciterLp.process(monoIn)
+            // Soft harmonic enrichment adds rich 2nd/3rd bass overtones audible even on phone speakers
+            val warmHarm = (tanh((sub * 2.4f).toDouble()).toFloat() - sub * 0.65f) * bassWarmthMix
+            l += warmHarm
+            r += warmHarm
+        }
+
+        if (dynamicRiseMaxGain > 1.005f) {
+            val instMag = max(abs(l), abs(r))
+            riseEnv += (if (instMag > riseEnv) riseAttackCoef else riseReleaseCoef) * (instMag - riseEnv)
+            // Smooth upward-richness curve: lifts quiet/moderate passages cleanly while easing off on loud peaks
+            val envClamped = riseEnv.coerceIn(0.015f, 0.72f)
+            val liftProgress = ((0.55f - envClamped) / (0.55f - 0.05f)).coerceIn(0f, 1f)
+            val smoothLift = liftProgress * liftProgress * (3f - 2f * liftProgress)
+            val riseGain = 1.0f + (dynamicRiseMaxGain - 1.0f) * (0.35f + 0.65f * smoothLift)
+            l *= riseGain
+            r *= riseGain
+        }
+
+        // 5) Route-Aware Mid/Side 3D Spatializer + 140 Hz Sub-Bass Mono Anchor + 3D Surround Halo + Crossfeed
+        if (stereoWidth != 1.0f || spatialHaloMix > 0.001f || crossfeedMix > 0.001f) {
             val mid = (l + r) * 0.5f
             val side = (l - r) * 0.5f
-            // Collapse sub-bass (<120 Hz) in the Side channel to clean tight Mono
+            // Collapse sub-bass (<140 Hz) in the Side channel to clean tight Mono punch
             val sideSub = sideBassLp.process(side)
             val sideHigh = side - sideSub
-            val shapedSide = sideSub * 0.25f + sideHigh * stereoWidth
+            var shapedSide = sideSub * 0.20f + sideHigh * stereoWidth
+
+            // Subtle micro-delayed upper-band surround halo (adds 3D wraparound depth without vocal comb-filtering)
+            if (spatialHaloMix > 0.001f) {
+                val hIdx = (sideHaloWriteIdx - sideHaloDelaySamples + sideHaloDelay.size) and 63
+                sideHaloDelay[sideHaloWriteIdx] = sideHigh
+                sideHaloWriteIdx = (sideHaloWriteIdx + 1) and 63
+                shapedSide += sideHaloDelay[hIdx] * spatialHaloMix
+            }
+
             l = mid + shapedSide
             r = mid - shapedSide
 
-            // Subtle natural acoustic headphone crossfeed (prevents super-wide headphone listening fatigue)
+            // Ultra-gentle acoustic headphone crossfeed (preserves wide 3D stage while preventing ear fatigue)
             if (crossfeedMix > 0.001f) {
                 val rIdx = (crossfeedWriteIdx - crossfeedDelaySamples + crossfeedDelayL.size) and 31
                 crossfeedDelayL[crossfeedWriteIdx] = l
@@ -388,7 +432,7 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
 
                 val bleedToL = crossfeedLpL.process(crossfeedDelayR[rIdx]) * crossfeedMix
                 val bleedToR = crossfeedLpR.process(crossfeedDelayL[rIdx]) * crossfeedMix
-                val norm = 1f / (1f + crossfeedMix * 0.65f)
+                val norm = 1f / (1f + crossfeedMix * 0.55f)
                 l = (l + bleedToL) * norm
                 r = (r + bleedToR) * norm
             }
@@ -512,28 +556,68 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
         }
         eqEnabled = anyEqActive
 
-        // Stage 5: Route-aware spatializer & headphone crossfeed
-        sideBassLp.setLowPass(sr, 120f, 0.7071f)
+        // Stage 4.5: MGarmac-o Upward Dynamic Rise & Sub-Bass Harmonic Exciter
+        bassExciterLp.setLowPass(sr, 125f, 0.7071f)
+        riseAttackCoef = (1.0 - exp(-1.0 / (0.018 * sr))).toFloat()
+        riseReleaseCoef = (1.0 - exp(-1.0 / (0.180 * sr))).toFloat()
+
+        val bassExtra = if (cfg.tuning.bassMb > 0) (cfg.tuning.bassMb / 450f) * 0.08f else 0f
+        bassWarmthMix = when (cfg.profile) {
+            ListeningEffects.Profile.ORIGINAL -> if (cfg.tuning.bassMb > 100) bassExtra else 0f
+            ListeningEffects.Profile.ARMACO_REFERENCE -> (0.09f + bassExtra).coerceAtMost(0.24f)
+            ListeningEffects.Profile.CINEMA, ListeningEffects.Profile.SPATIAL_8D -> (0.14f + bassExtra).coerceAtMost(0.26f)
+            ListeningEffects.Profile.BASS -> (0.22f + bassExtra).coerceAtMost(0.30f)
+            ListeningEffects.Profile.SLOWED -> (0.16f + bassExtra).coerceAtMost(0.26f)
+            ListeningEffects.Profile.VOCAL_STUDIO -> 0.04f
+            else -> (0.10f + bassExtra).coerceAtMost(0.24f)
+        }
+
+        val riseDb = when (cfg.profile) {
+            ListeningEffects.Profile.ORIGINAL -> 0.0f
+            ListeningEffects.Profile.ARMACO_REFERENCE -> 2.0f
+            ListeningEffects.Profile.CINEMA -> 3.0f
+            ListeningEffects.Profile.SPATIAL_8D -> 3.0f
+            ListeningEffects.Profile.BASS -> 3.2f
+            ListeningEffects.Profile.VOCAL_STUDIO -> 2.5f
+            ListeningEffects.Profile.SLOWED -> 2.4f
+            ListeningEffects.Profile.LOFI -> 1.8f
+            ListeningEffects.Profile.NIGHTCORE -> 2.0f
+        }
+        val effectiveRiseDb = if (cfg.earGuardEnabled) riseDb * 0.65f else riseDb
+        dynamicRiseMaxGain = if (effectiveRiseDb > 0.05f) {
+            10.0.pow(effectiveRiseDb / 20.0).toFloat()
+        } else {
+            1.0f
+        }
+
+        // Stage 5: Route-aware 3D spatializer, surround halo & gentle headphone crossfeed
+        sideBassLp.setLowPass(sr, 140f, 0.7071f)
+        sideHaloDelaySamples = (sr * 0.00042f).toInt().coerceIn(8, 56)
         crossfeedLpL.setLowPass(sr, 700f, 0.7071f)
         crossfeedLpR.setLowPass(sr, 700f, 0.7071f)
         crossfeedDelaySamples = (sr * 0.00022f).toInt().coerceIn(4, 24)
 
         val desiredVirt = cfg.profile.effectiveVirtualizerStrength(cfg.tuning) / 1000f
-        if (!cfg.audioRoute.isHeadphone || cfg.nativeSpatialActive) {
-            // Never apply headphone widening/crossfeed on phone speakers or double-spatialize OS Spatializer
+        if (cfg.nativeSpatialActive) {
+            // Respect Android 13+ Native Spatializer without double-spatializing
             stereoWidth = 1.0f
+            spatialHaloMix = 0.0f
+            crossfeedMix = 0.0f
+        } else if (!cfg.audioRoute.isHeadphone) {
+            // Speaker-safe psychoacoustic 3D widening + gentle upper-band halo (sub-bass locked mono)
+            stereoWidth = (1.0f + desiredVirt * 0.22f).coerceIn(1.0f, 1.22f)
+            spatialHaloMix = if (desiredVirt > 0.20f) (desiredVirt * 0.08f).coerceAtMost(0.08f) else 0.0f
             crossfeedMix = 0.0f
         } else {
-            stereoWidth = (1.0f + desiredVirt * 0.38f).coerceIn(1.0f, 1.42f)
-            crossfeedMix = if (desiredVirt > 0.15f) (0.08f + desiredVirt * 0.06f) else 0.0f
+            // Headphones / Wired DAC / Bluetooth: expansive holographic Dolby 3D soundstage
+            stereoWidth = (1.0f + desiredVirt * 0.62f).coerceIn(1.0f, 1.62f)
+            spatialHaloMix = if (desiredVirt > 0.15f) (desiredVirt * 0.16f).coerceAtMost(0.16f) else 0.0f
+            crossfeedMix = if (desiredVirt > 0.20f) (0.025f + desiredVirt * 0.02f) else 0.0f
         }
 
-        // Loudness boost & safe headroom (in 32-bit float; true-peak limiter catches any overshoot)
+        // Loudness boost & clean headroom (in 32-bit float; -1.0 dBTP true-peak limiter catches every overshoot)
         val effBoostDb = ListeningEffects.computeLoudnessGainMb(cfg.loudnessBoostDb, cfg.earGuardEnabled) / 100f
-        val isBoostedOrShaped =
-            cfg.profile != ListeningEffects.Profile.ORIGINAL || cfg.loudnessBoostDb > 0 || cfg.tuning.isActive
-        val earGuardTrimDb = if (cfg.earGuardEnabled && isBoostedOrShaped) -1.2f else 0f
-        val totalGainDb = (effBoostDb + earGuardTrimDb).coerceIn(-6f, 9f)
+        val totalGainDb = effBoostDb.coerceIn(-6f, 9f)
         makeupLinear = 10.0.pow(totalGainDb / 20.0).toFloat()
     }
 
@@ -549,7 +633,11 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
         gainLow = 1f; gainMid = 1f; gainHigh = 1f
         smoothedNrDb = 0f
         for (b in eqBands) b.reset()
+        bassExciterLp.reset()
+        riseEnv = 0.05f
         sideBassLp.reset()
+        sideHaloDelay.fill(0f)
+        sideHaloWriteIdx = 0
         crossfeedLpL.reset()
         crossfeedLpR.reset()
         crossfeedDelayL.fill(0f)

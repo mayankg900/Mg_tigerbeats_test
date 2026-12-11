@@ -61,23 +61,23 @@ class ListeningEffects {
             id = "armaco_reference",
             rate = 1f,
             tapePitch = false,
-            headroom = 0.94f,
+            headroom = 0.96f,
             room = PresetReverb.PRESET_NONE,
             send = 0f,
-            millibels = intArrayOf(110, -55, 25, 85, 115),
-            bassBoostStrength = 220,
-            virtualizerStrength = 340
+            millibels = intArrayOf(180, -60, 75, 165, 195),
+            bassBoostStrength = 340,
+            virtualizerStrength = 480
         ),
         CINEMA(
             id = "dolby_cinema",
             rate = 1f,
             tapePitch = false,
-            headroom = 0.85f,
+            headroom = 0.92f,
             room = PresetReverb.PRESET_PLATE,
-            send = 0.11f,
-            millibels = intArrayOf(210, -110, 155, 295, 245),
-            bassBoostStrength = 480,
-            virtualizerStrength = 900
+            send = 0.14f,
+            millibels = intArrayOf(310, -105, 195, 355, 320),
+            bassBoostStrength = 640,
+            virtualizerStrength = 960
         ),
         SLOWED(
             id = "slowed_reverb",
@@ -138,11 +138,11 @@ class ListeningEffects {
             id = "spatial_8d",
             rate = 1f,
             tapePitch = false,
-            headroom = 0.82f,
+            headroom = 0.90f,
             room = PresetReverb.PRESET_PLATE,
-            send = 0.16f,
-            millibels = intArrayOf(195, -105, 145, 275, 225),
-            bassBoostStrength = 520,
+            send = 0.18f,
+            millibels = intArrayOf(290, -110, 185, 340, 310),
+            bassBoostStrength = 620,
             virtualizerStrength = 1000
         );
 
@@ -356,28 +356,40 @@ class ListeningEffects {
                 DynamicsProcessing(0, sessionId, cfg).also { dynamicsProcessing = it }
             }
 
-            // Gentle, transparent 3-band mastering glue (Low < 220 Hz, Mid 220–3500 Hz, High > 3500 Hz)
+            // Dolby-style 3-band upward mastering glue (Low < 220 Hz, Mid 220–3500 Hz, High > 3500 Hz)
+            // Adds smooth presence & volume lift while brickwall limiter keeps peaks strictly distortion-free.
             val mbc = DynamicsProcessing.Mbc(true, true, 3)
             val cutoffs = floatArrayOf(220f, 3500f, 20000f)
-            val thresholds = if (profile == Profile.BASS) {
-                floatArrayOf(-16f, -18f, -17f)
-            } else {
-                floatArrayOf(-19f, -20f, -18f)
+            val thresholds = when (profile) {
+                Profile.BASS -> floatArrayOf(-20f, -21f, -20f)
+                Profile.CINEMA, Profile.SPATIAL_8D -> floatArrayOf(-21f, -23f, -22f)
+                Profile.VOCAL_STUDIO -> floatArrayOf(-19f, -24f, -21f)
+                else -> floatArrayOf(-20f, -21f, -20f)
             }
-            val ratios = floatArrayOf(1.6f, 1.45f, 1.65f)
+            val ratios = floatArrayOf(1.9f, 1.75f, 1.85f)
+            val postGains = when (profile) {
+                Profile.ORIGINAL -> floatArrayOf(0f, 0f, 0f)
+                Profile.CINEMA, Profile.SPATIAL_8D -> floatArrayOf(2.0f, 2.2f, 2.1f)
+                Profile.BASS -> floatArrayOf(2.6f, 1.6f, 1.8f)
+                Profile.VOCAL_STUDIO -> floatArrayOf(0.8f, 2.5f, 1.6f)
+                Profile.ARMACO_REFERENCE -> floatArrayOf(1.3f, 1.4f, 1.5f)
+                else -> floatArrayOf(1.5f, 1.5f, 1.4f)
+            }
+            val highTrim = if (earGuardEnabled) -1.2f else 0f
             for (b in 0 until 3) {
+                val pg = if (b == 2) (postGains[b] + highTrim).coerceAtLeast(0f) else postGains[b]
                 val band = DynamicsProcessing.MbcBand(
                     true,
                     cutoffs[b],
-                    12f,    // attack ms
-                    110f,   // release ms
+                    9f,     // crisp musical attack ms
+                    85f,    // smooth musical release ms
                     ratios[b],
                     thresholds[b],
-                    6f,     // soft knee dB
-                    -90f,   // noise gate threshold off (handled in 32-bit float denoiser)
+                    7f,     // soft knee dB
+                    -90f,   // noise gate off (handled in 32-bit float denoiser)
                     1.0f,   // expander ratio 1:1
-                    0f,     // pre-gain
-                    0f      // post-gain
+                    if (profile == Profile.ORIGINAL) 0f else 1.2f, // gentle input warmth
+                    pg      // clean upward mastering rise
                 )
                 mbc.setBand(b, band)
             }
@@ -388,9 +400,9 @@ class ListeningEffects {
                 true,
                 0,
                 1.0f,   // 1 ms attack
-                60.0f,  // 60 ms release
-                10.0f,  // brickwall ratio
-                -1.0f,  // -1.0 dB ceiling
+                55.0f,  // 55 ms release
+                16.0f,  // brickwall ratio
+                -0.6f,  // -0.6 dB ceiling
                 0.0f
             )
             dp.setLimiterAllChannelsTo(limiter)

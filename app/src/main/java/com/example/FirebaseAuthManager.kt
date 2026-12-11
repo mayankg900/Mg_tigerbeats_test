@@ -44,10 +44,16 @@ object FirebaseAuthManager {
         false
     }
 
+    @SuppressLint("DiscouragedApi")
     internal fun resolveDefaultWebClientId(context: Context): String {
         val appCtx = context.applicationContext
         return try {
-            appCtx.getString(R.string.default_web_client_id).trim()
+            val resId = appCtx.resources.getIdentifier(
+                "default_web_client_id",
+                "string",
+                appCtx.packageName
+            )
+            if (resId != 0) appCtx.getString(resId).trim() else ""
         } catch (_: Exception) {
             ""
         }

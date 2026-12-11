@@ -1093,5 +1093,151 @@ html.obsidian-fury-armaco .obsidian-rose-hero {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* ============================================================================
+   9. ON-DEVICE CONVERTER — LIQUID STUDIO PILLS, PREVIEW CARD & FORMAT BADGES
+   ============================================================================ */
+.v13-conv-card {
+  background:
+    radial-gradient(circle at 88% 8%, rgba(16, 185, 129, 0.14), transparent 45%),
+    radial-gradient(circle at 12% 96%, rgba(56, 189, 248, 0.10), transparent 50%),
+    rgba(6, 10, 20, 0.94);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  box-shadow: 0 18px 36px -18px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  margin-bottom: 112px;
+}
+
+.v13-seg-wrap {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.v13-seg-btn {
+  min-height: 36px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #94a3b8;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+
+.v13-seg-btn.is-active {
+  color: #ecfdf5;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.32), rgba(14, 165, 233, 0.24));
+  border-color: rgba(52, 211, 153, 0.58);
+  box-shadow: 0 4px 14px -4px rgba(16, 185, 129, 0.45);
+}
+
+.v13-pill-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (min-width: 520px) {
+  .v13-pill-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.v13-fmt-pill,
+.v13-qual-pill {
+  min-height: 38px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.15;
+  transition: all 140ms ease;
+}
+
+.v13-fmt-pill small {
+  font-size: 8.5px;
+  font-weight: 600;
+  opacity: 0.72;
+}
+
+.v13-fmt-pill.is-active {
+  background: linear-gradient(145deg, rgba(16, 185, 129, 0.28), rgba(6, 182, 212, 0.22));
+  border-color: rgba(52, 211, 153, 0.78);
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(16, 185, 129, 0.28);
+}
+
+.v13-qual-pill {
+  min-height: 34px;
+  flex-direction: row;
+  gap: 4px;
+}
+
+.v13-qual-pill.is-active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #e0f2fe;
+}
+
+.v13-yt-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+}
+
+.v13-yt-preview img {
+  width: 68px;
+  height: 44px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #020617;
+}
+
+.v13-hist-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  color: #6ee7b7;
+  flex-shrink: 0;
+}
+
+.v13-hist-badge.is-video {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+
+.v13-hist-badge.is-lossless {
+  background: rgba(244, 114, 182, 0.18);
+  border-color: rgba(244, 114, 182, 0.45);
+  color: #f9a8d4;
+}
+
 
 

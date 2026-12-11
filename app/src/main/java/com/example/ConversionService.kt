@@ -362,10 +362,15 @@ class ConversionService : Service() {
                 // Automatically try whichever engine succeeded last time on this device FIRST.
                 val engineOrder = ConversionPriorityMemory.prioritize(this, engineBucket, defaultEngineOrder) { it }
 
+                val coverArtworkFile: File? = if (videoId != null && !wantVideo && (format == "mp3" || format == "m4a")) {
+                    fetchYoutubeCoverArtwork(videoId, proxyUrl, dir)
+                } else {
+                    null
+                }
                 val hasStudioDsp = SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null ||
                     normalizeLoudness || sampleRateHz > 0 || !artistTag.isNullOrBlank() || trimStartSec > 0.05 || trimEndSec > 0.25
                 val needsAudioTranscode: (DownloadedMedia) -> Boolean = { media ->
-                    !wantVideo && (!media.extension.equals(format, ignoreCase = true) || hasStudioDsp)
+                    !wantVideo && (!media.extension.equals(format, ignoreCase = true) || hasStudioDsp || coverArtworkFile != null)
                 }
                 val needsVideoTranscode: (DownloadedMedia) -> Boolean = { media ->
                     wantVideo && (!media.extension.equals("mp4", ignoreCase = true) || hasStudioDsp)
@@ -374,7 +379,8 @@ class ConversionService : Service() {
                     when {
                         needsAudioTranscode(media) -> maybeTranscodeAudioFormat(
                             media, format, quality, dir, eqLow, eqMid, eqHigh,
-                            normalizeLoudness, sampleRateHz, artistTag, trimStartSec, trimEndSec
+                            normalizeLoudness, sampleRateHz, artistTag, trimStartSec, trimEndSec,
+                            artworkFile = coverArtworkFile
                         )
                         needsVideoTranscode(media) -> maybeTranscodeVideoToMp4(
                             media, quality, dir, normalizeLoudness, artistTag, trimStartSec, trimEndSec
@@ -502,7 +508,8 @@ class ConversionService : Service() {
         sampleRateHz: Int = 0,
         artistTag: String? = null,
         trimStartSec: Double = 0.0,
-        trimEndSec: Double = 0.0
+        trimEndSec: Double = 0.0,
+        artworkFile: File? = null
     ): DownloadedMedia {
         checkCancelled()
         val fmt = targetFormat.lowercase(Locale.ROOT)
@@ -512,6 +519,7 @@ class ConversionService : Service() {
             if (SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null) append(" + EQ")
             if (normalizeLoudness) append(" + -14 LUFS")
             if (trimStartSec > 0.05 || trimEndSec > 0.25) append(" + Trim")
+            if (artworkFile != null && (fmt == "mp3" || fmt == "m4a")) append(" + Art")
         }
         val rateLabel = if (fmt == "wav" || fmt == "flac") fmt.uppercase(Locale.ROOT) else "${bitrate}k ${fmt.uppercase(Locale.ROOT)}"
         update("FFmpeg encoding $rateLabel$eqSuffix…", 74, "running", null, null)
@@ -530,6 +538,7 @@ class ConversionService : Service() {
             artist = artistTag,
             trimStartSec = trimStartSec,
             trimEndSec = trimEndSec,
+            artworkFile = artworkFile,
             onProgress = { ffPct, ffMsg ->
                 if (!cancelled.get()) {
                     val mapped = (74 + (ffPct * 0.20f).toInt()).coerceIn(74, 94)
@@ -555,6 +564,7 @@ class ConversionService : Service() {
                 artist = artistTag,
                 trimStartSec = trimStartSec,
                 trimEndSec = trimEndSec,
+                artworkFile = artworkFile,
                 onProgress = { ffPct, ffMsg ->
                     if (!cancelled.get()) {
                         val mapped = (74 + (ffPct * 0.20f).toInt()).coerceIn(74, 94)
@@ -572,6 +582,47 @@ class ConversionService : Service() {
             Log.w("TigerBeats", "FFmpeg stage skipped (${SealYtDlpEngine.getLastFfmpegError()}); keeping ${raw.extension}")
             raw
         }
+    }
+
+    /**
+     * Fetches the YouTube video's JPEG cover thumbnail with a short 2.5s timeout so MP3/M4A exports
+     * get crisp embedded album art without ever slowing down or failing a conversion.
+     */
+    private fun fetchYoutubeCoverArtwork(videoId: String, proxyUrl: String?, dir: File): File? {
+        if (videoId.isBlank()) return null
+        val dest = File(dir, "yt_cover_$videoId.jpg")
+        val urls = listOf(
+            "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+            "https://i.ytimg.com/vi/$videoId/mqdefault.jpg"
+        )
+        val artClient = YouTubeGatewayClient.buildClient(proxyUrl).newBuilder()
+            .connectTimeout(2500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .readTimeout(2500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .build()
+        for (artUrl in urls) {
+            if (cancelled.get()) return null
+            try {
+                val req = Request.Builder()
+                    .url(artUrl)
+                    .header("User-Agent", YouTubeGatewayClient.UA_CHROME_MOBILE)
+                    .build()
+                artClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val bytes = resp.body?.bytes()
+                        if (bytes != null && bytes.size in 1_024..4_000_000) {
+                            // Verify JPEG magic bytes (FF D8)
+                            if ((bytes[0].toInt() and 0xFF) == 0xFF && (bytes[1].toInt() and 0xFF) == 0xD8) {
+                                dest.writeBytes(bytes)
+                                return dest
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Non-fatal: continue to next fallback or proceed without embedded artwork
+            }
+        }
+        return null
     }
 
     private fun maybeTranscodeVideoToMp4(
@@ -698,7 +749,9 @@ class ConversionService : Service() {
     ): DownloadedMedia {
         update("Resolving verified media streams…", 4, "running", null, null)
         val client = YouTubeGatewayClient.buildClient(proxyUrl)
-        val candidates = ArrayList(YouTubeGatewayClient.resolveStreamCandidates(videoId, wantVideo, quality, proxyUrl))
+        val candidates = ArrayList<ResolvedStream>()
+        PoTokenManager.getCachedLiveStream(videoId, wantVideo)?.let { candidates.add(it) }
+        candidates.addAll(YouTubeGatewayClient.resolveStreamCandidates(videoId, wantVideo, quality, proxyUrl))
         if (candidates.isEmpty()) {
             update("Resolving via built-in YouTube engine…", 7, "running", null, null)
             PoTokenManager.resolveStreamViaWebViewBlocking(this, videoId, wantVideo)?.let { candidates.add(it) }
@@ -985,6 +1038,7 @@ class ConversionService : Service() {
         var totalExpected = if (knownLength > 0L) knownLength else CorsRangeWebViewInterceptor.extractClen(cleanUrl)
 
         val progressLock = Any()
+        val downloadStartMs = android.os.SystemClock.elapsedRealtime()
         var lastPct = 8
         fun maybeEmitProgress(doneBytes: Long) {
             if (!reportProgress || totalExpected <= 0L) return
@@ -994,7 +1048,14 @@ class ConversionService : Service() {
                     lastPct = pct
                     val doneStr = CorsRangeWebViewInterceptor.formatBytes(doneBytes)
                     val totStr = CorsRangeWebViewInterceptor.formatBytes(totalExpected)
-                    update("$label ($doneStr / $totStr)…", pct, "running", null, null)
+                    val elapsedMs = (android.os.SystemClock.elapsedRealtime() - downloadStartMs).coerceAtLeast(250L)
+                    val bytesPerSec = (doneBytes * 1000L) / elapsedMs
+                    val speedSuffix = if (bytesPerSec >= 1024L) {
+                        " · ${CorsRangeWebViewInterceptor.formatBytes(bytesPerSec)}/s"
+                    } else {
+                        ""
+                    }
+                    update("$label ($doneStr / $totStr$speedSuffix)…", pct, "running", null, null)
                 }
             }
         }

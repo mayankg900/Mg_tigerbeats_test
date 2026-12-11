@@ -1614,6 +1614,10 @@ class YouTubeActivity : AppCompatActivity() {
         PoTokenManager.harvestFromStreamUrl(this, url)
         val type = CorsRangeWebViewInterceptor.detectStreamType(url) ?: return
         val cleanUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(url)
+        val activeVideoId = MediaLink.extractVideoId(lastLoadedUrl)
+        if (activeVideoId != null) {
+            PoTokenManager.rememberSniffedStream(activeVideoId, cleanUrl, type, title = null)
+        }
         val dedupeKey = CorsRangeWebViewInterceptor.streamDedupeKey(cleanUrl)
         synchronized(detected) {
             if (!detected.containsKey(dedupeKey) && detected.size < 25) {

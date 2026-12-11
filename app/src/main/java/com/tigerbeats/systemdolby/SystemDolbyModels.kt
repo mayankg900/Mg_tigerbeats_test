@@ -243,11 +243,18 @@ data class SystemDolbyConfig(
     val bassBoostStrength: Int = DolbyPreset.CINEMA_3D.defaultBassBoostStrength,
     val volumeLevelerStrength: Int = DolbyPreset.CINEMA_3D.defaultVolumeLevelerStrength,
     val compatibilityModeSession0: Boolean = true,
-    val autoDeviceTuning: Boolean = true
+    val autoDeviceTuning: Boolean = true,
+    val dialogueClarityStrength: Int = 450,
+    val customEqOffsetsDb: List<Float> = List(DolbyFrequencyBands.FREQUENCIES_HZ.size) { 0f }
 ) {
+    /** True if the user has applied any non-zero trim on the 10-band custom graphic EQ. */
+    val hasCustomEqTrim: Boolean
+        get() = customEqOffsetsDb.any { kotlin.math.abs(it) >= 0.05f }
+
     /**
      * Computes the effective 10-band Pre-EQ curve (dB) combining preset, output device profile,
-     * and the user's sub-bass slider adjustment, safely bounded to [-12 dB, +12 dB].
+     * sub-bass slider adjustment, dialogue clarity boost, and user 10-band custom EQ offsets,
+     * safely bounded to [-12 dB, +12 dB].
      */
     fun computeEffectiveEqDb(outputDevice: AudioOutputDevice): FloatArray {
         val base = preset.eqGainsDb
@@ -255,6 +262,8 @@ data class SystemDolbyConfig(
         val bassDeltaNorm = ((bassBoostStrength - preset.defaultBassBoostStrength) / 1000f)
             .coerceIn(-0.85f, 0.85f)
         val bassScale = if (autoDeviceTuning) outputDevice.bassScale else 1.0f
+        // Dialogue clarity centers around 450 (neutral); raising to 1000 adds up to +3.0 dB vocal presence
+        val dialogueDelta = ((dialogueClarityStrength - 450) / 550f).coerceIn(-0.85f, 1.0f)
 
         return FloatArray(DolbyFrequencyBands.FREQUENCIES_HZ.size) { index ->
             val sliderBassTrim = when (index) {
@@ -263,7 +272,15 @@ data class SystemDolbyConfig(
                 2 -> bassDeltaNorm * 2.4f * bassScale
                 else -> 0f
             }
-            (base[index] + deviceOffset[index] + sliderBassTrim).coerceIn(-12f, 12f)
+            val dialogueTrim = when (index) {
+                4 -> dialogueDelta * 0.9f   // 500 Hz warmth
+                5 -> dialogueDelta * 2.1f   // 1 kHz vocal core
+                6 -> dialogueDelta * 3.0f   // 2 kHz dialogue intelligibility
+                7 -> dialogueDelta * 2.2f   // 4 kHz consonant crispness
+                else -> 0f
+            }
+            val userTrim = customEqOffsetsDb.getOrElse(index) { 0f }.coerceIn(-6f, 6f)
+            (base[index] + deviceOffset[index] + sliderBassTrim + dialogueTrim + userTrim).coerceIn(-12f, 12f)
         }
     }
 

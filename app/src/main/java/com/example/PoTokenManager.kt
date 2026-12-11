@@ -45,10 +45,129 @@ object PoTokenManager {
     private const val KEY_MANUAL = "is_manual"
 
     private const val TOKEN_TTL_MS = 6L * 60L * 60L * 1000L // 6 hours
+    private const val LIVE_STREAM_TTL_MS = 25L * 60L * 1000L // 25 minutes
     private val mintInFlight = AtomicBoolean(false)
     private val harvesterInFlight = AtomicBoolean(false)
     private val cookieFlushExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "tb-cookie-flush").apply { isDaemon = true }
+    }
+
+    private data class SniffedVideoStreams(
+        var audioUrl: String? = null,
+        var audioMime: String = "audio/mp4",
+        var videoUrl: String? = null,
+        var title: String = "YouTube Track",
+        var userAgent: String = YouTubeGatewayClient.UA_CHROME_MOBILE,
+        var updatedAtMs: Long = System.currentTimeMillis()
+    )
+
+    private val sniffCacheLock = Any()
+    private val sniffedStreamsByVideoId = LinkedHashMap<String, SniffedVideoStreams>(20, 0.75f, true)
+
+    /**
+     * Caches Chromium-intercepted, BotGuard-approved googlevideo stream URLs by videoId
+     * so converting a video played in YouTubeActivity succeeds instantly with zero bot-checks.
+     */
+    fun rememberSniffedStream(
+        videoId: String?,
+        rawUrl: String?,
+        streamType: String?,
+        title: String? = null,
+        userAgent: String = YouTubeGatewayClient.UA_CHROME_MOBILE
+    ) {
+        val cleanId = MediaLink.extractVideoId(videoId) ?: return
+        if (rawUrl.isNullOrBlank() || !rawUrl.startsWith("https://")) return
+        val normalized = CorsRangeWebViewInterceptor.normalizeStreamUrl(rawUrl)
+        val lower = normalized.lowercase()
+        val typeLower = streamType.orEmpty().lowercase()
+        val isAudio = typeLower.contains("audio") ||
+            lower.contains("mime=audio") ||
+            lower.contains("itag=140") || lower.contains("itag=251") ||
+            lower.contains("itag=139") || lower.contains("itag=250") || lower.contains("itag=249")
+        val isVideo = !isAudio && (
+            typeLower.contains("video") || typeLower.contains("mp4") ||
+                lower.contains("mime=video") ||
+                lower.contains("itag=18") || lower.contains("itag=22") ||
+                lower.contains("itag=137") || lower.contains("itag=136") || lower.contains("itag=135")
+            )
+        if (!isAudio && !isVideo) return
+
+        val cleanTitle = title?.trim()
+            ?.removeSuffix(" - YouTube")
+            ?.takeIf { it.isNotBlank() && !it.equals("YouTube", ignoreCase = true) }
+
+        synchronized(sniffCacheLock) {
+            val entry = sniffedStreamsByVideoId.getOrPut(cleanId) { SniffedVideoStreams() }
+            entry.updatedAtMs = System.currentTimeMillis()
+            entry.userAgent = userAgent
+            if (cleanTitle != null) entry.title = cleanTitle
+            if (isAudio) {
+                // Prefer MP4/AAC (itag=140) over WebM when both are sniffed
+                if (entry.audioUrl == null || lower.contains("mime=audio%2fmp4") || lower.contains("mime=audio/mp4") || lower.contains("itag=140")) {
+                    entry.audioUrl = normalized
+                    entry.audioMime = if (lower.contains("webm")) "audio/webm" else "audio/mp4"
+                }
+            } else if (isVideo) {
+                if (entry.videoUrl == null || lower.contains("mime=video%2fmp4") || lower.contains("mime=video/mp4")) {
+                    entry.videoUrl = normalized
+                }
+            }
+            while (sniffedStreamsByVideoId.size > 20) {
+                val oldest = sniffedStreamsByVideoId.keys.firstOrNull() ?: break
+                sniffedStreamsByVideoId.remove(oldest)
+            }
+        }
+    }
+
+    /** Returns a fresh cached Chromium-sniffed ResolvedStream for [videoId] if available. */
+    fun getCachedLiveStream(videoId: String?, wantVideo: Boolean): ResolvedStream? {
+        val cleanId = MediaLink.extractVideoId(videoId) ?: return null
+        val now = System.currentTimeMillis()
+        synchronized(sniffCacheLock) {
+            val entry = sniffedStreamsByVideoId[cleanId] ?: return null
+            if (now - entry.updatedAtMs > LIVE_STREAM_TTL_MS) {
+                sniffedStreamsByVideoId.remove(cleanId)
+                return null
+            }
+            val aud = entry.audioUrl
+            val vid = entry.videoUrl
+            return if (!wantVideo) {
+                val url = aud ?: vid ?: return null
+                ResolvedStream(
+                    streamUrl = url,
+                    title = entry.title,
+                    author = "YouTube",
+                    mimeType = if (aud != null) entry.audioMime else "video/mp4",
+                    gatewayName = "WebView Live Cache",
+                    userAgent = entry.userAgent,
+                    contentLength = CorsRangeWebViewInterceptor.extractClen(url)
+                )
+            } else {
+                when {
+                    vid != null && aud != null -> ResolvedStream(
+                        streamUrl = vid,
+                        title = entry.title,
+                        author = "YouTube",
+                        mimeType = "video/mp4",
+                        gatewayName = "WebView Live Cache HD",
+                        userAgent = entry.userAgent,
+                        contentLength = CorsRangeWebViewInterceptor.extractClen(vid),
+                        pairedAudioUrl = aud,
+                        pairedAudioContentLength = CorsRangeWebViewInterceptor.extractClen(aud)
+                    )
+                    vid != null -> ResolvedStream(
+                        streamUrl = vid,
+                        title = entry.title,
+                        author = "YouTube",
+                        mimeType = "video/mp4",
+                        gatewayName = "WebView Live Cache",
+                        userAgent = entry.userAgent,
+                        contentLength = CorsRangeWebViewInterceptor.extractClen(vid)
+                    )
+                    else -> null
+                }
+            }
+        }
     }
 
     data class TokenBundle(
@@ -335,10 +454,12 @@ object PoTokenManager {
         context: Context,
         videoId: String,
         wantVideo: Boolean,
-        timeoutMs: Long = 7_500L
+        timeoutMs: Long = 13_500L
     ): ResolvedStream? {
         if (Looper.myLooper() == Looper.getMainLooper()) return null
         val cleanId = MediaLink.extractVideoId(videoId) ?: return null
+        // Instant 0ms return if user already watched/opened this video in YouTubeActivity
+        getCachedLiveStream(cleanId, wantVideo)?.let { return it }
         if (!harvesterInFlight.compareAndSet(false, true)) return null
         val appCtx = context.applicationContext
         val latch = CountDownLatch(1)
@@ -346,6 +467,7 @@ object PoTokenManager {
         val capturedAudioUrl = AtomicReference<String?>(null)
         val capturedAudioMime = AtomicReference("audio/mp4")
         val capturedVideoUrl = AtomicReference<String?>(null)
+        val capturedHlsUrl = AtomicReference<String?>(null)
         val capturedTitle = AtomicReference("YouTube Track")
         val handler = Handler(Looper.getMainLooper())
 
@@ -356,17 +478,25 @@ object PoTokenManager {
             fun buildResolved(): ResolvedStream? {
                 val aud = capturedAudioUrl.get()
                 val vid = capturedVideoUrl.get()
+                val hls = capturedHlsUrl.get()
                 val title = capturedTitle.get().ifBlank { "YouTube Track" }
+                if (aud != null) rememberSniffedStream(cleanId, aud, capturedAudioMime.get(), title)
+                if (vid != null) rememberSniffedStream(cleanId, vid, "video/mp4", title)
                 return if (!wantVideo) {
-                    val url = aud ?: vid ?: return null
+                    val url = aud ?: vid ?: hls ?: return null
                     ResolvedStream(
                         streamUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(url),
                         title = title,
                         author = "YouTube",
-                        mimeType = if (aud != null) capturedAudioMime.get() else "video/mp4",
+                        mimeType = when {
+                            aud != null -> capturedAudioMime.get()
+                            vid != null -> "video/mp4"
+                            else -> "application/vnd.apple.mpegurl"
+                        },
                         gatewayName = "WebView Live Player",
                         userAgent = YouTubeGatewayClient.UA_CHROME_MOBILE,
-                        contentLength = CorsRangeWebViewInterceptor.extractClen(url)
+                        contentLength = CorsRangeWebViewInterceptor.extractClen(url),
+                        hlsManifestUrl = hls
                     )
                 } else {
                     when {
@@ -378,6 +508,7 @@ object PoTokenManager {
                             gatewayName = "WebView Live HD",
                             userAgent = YouTubeGatewayClient.UA_CHROME_MOBILE,
                             contentLength = CorsRangeWebViewInterceptor.extractClen(vid),
+                            hlsManifestUrl = hls,
                             pairedAudioUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(aud),
                             pairedAudioContentLength = CorsRangeWebViewInterceptor.extractClen(aud)
                         )
@@ -388,7 +519,18 @@ object PoTokenManager {
                             mimeType = "video/mp4",
                             gatewayName = "WebView Live Video",
                             userAgent = YouTubeGatewayClient.UA_CHROME_MOBILE,
-                            contentLength = CorsRangeWebViewInterceptor.extractClen(vid)
+                            contentLength = CorsRangeWebViewInterceptor.extractClen(vid),
+                            hlsManifestUrl = hls
+                        )
+                        hls != null -> ResolvedStream(
+                            streamUrl = hls,
+                            title = title,
+                            author = "YouTube",
+                            mimeType = "application/vnd.apple.mpegurl",
+                            gatewayName = "WebView Live HLS",
+                            userAgent = YouTubeGatewayClient.UA_CHROME_MOBILE,
+                            contentLength = -1L,
+                            hlsManifestUrl = hls
                         )
                         else -> null
                     }
@@ -417,6 +559,12 @@ object PoTokenManager {
                 val wv = WebView(appCtx)
                 webView = wv
                 WebViewRenderGuard.configureSafeLayer(wv)
+                // Give detached WebView a real viewport so Chromium initializes HTML5 video & BotGuard cleanly
+                wv.measure(
+                    android.view.View.MeasureSpec.makeMeasureSpec(480, android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(320, android.view.View.MeasureSpec.EXACTLY)
+                )
+                wv.layout(0, 0, 480, 320)
                 wv.settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
@@ -441,7 +589,78 @@ object PoTokenManager {
                         val cleanVis = visitorData?.trim()?.takeIf { it.length >= 8 }
                         if (cleanVis != null) harvestFromWebPage(appCtx, null, cleanVis)
                     }
+
+                    @JavascriptInterface
+                    fun onDirectStream(url: String?, mime: String?, isVideo: Boolean) {
+                        if (url.isNullOrBlank() || !url.startsWith("https://")) return
+                        val cleanMime = mime?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+                        if (cleanMime.contains("mpegurl") || url.contains(".m3u8", ignoreCase = true)) {
+                            if (capturedHlsUrl.get() == null) capturedHlsUrl.set(url)
+                            return
+                        }
+                        harvestFromStreamUrl(appCtx, url)
+                        if (!isVideo && capturedAudioUrl.get() == null) {
+                            capturedAudioUrl.set(url)
+                            capturedAudioMime.set(if (cleanMime.contains("webm")) "audio/webm" else "audio/mp4")
+                            if (!wantVideo) handler.postDelayed({ finishHarvester() }, 350L)
+                        } else if (isVideo && capturedVideoUrl.get() == null) {
+                            capturedVideoUrl.set(url)
+                            if (wantVideo && capturedAudioUrl.get() != null) {
+                                handler.postDelayed({ finishHarvester() }, 350L)
+                            }
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun onLoginWallDetected() {
+                        // Give 1.5s grace in case a stream still fires, otherwise exit early instead of hanging 13.5s
+                        handler.postDelayed({
+                            if (capturedAudioUrl.get() == null && capturedVideoUrl.get() == null && capturedHlsUrl.get() == null) {
+                                finishHarvester()
+                            }
+                        }, 1500L)
+                    }
                 }, "TbStreamHarv")
+
+                val harvestJs = """
+                    (function(){
+                      try {
+                        var vd = (window.ytcfg && window.ytcfg.get) ? (window.ytcfg.get('VISITOR_DATA') || '') : '';
+                        var pr = window.ytInitialPlayerResponse;
+                        var t = (pr && pr.videoDetails && pr.videoDetails.title) || document.title || '';
+                        if (window.TbStreamHarv) window.TbStreamHarv.onMeta(t, vd);
+                        if (pr && pr.playabilityStatus && pr.playabilityStatus.status === 'LOGIN_REQUIRED') {
+                          if (window.TbStreamHarv) window.TbStreamHarv.onLoginWallDetected();
+                        }
+                        if (pr && pr.streamingData && window.TbStreamHarv) {
+                          if (pr.streamingData.hlsManifestUrl) {
+                            window.TbStreamHarv.onDirectStream(pr.streamingData.hlsManifestUrl, 'application/vnd.apple.mpegurl', false);
+                          }
+                          var allF = (pr.streamingData.adaptiveFormats || []).concat(pr.streamingData.formats || []);
+                          for (var i = 0; i < allF.length; i++) {
+                            var f = allF[i];
+                            if (f && f.url && f.url.indexOf('https://') === 0) {
+                              var m = (f.mimeType || '').toLowerCase();
+                              if (m.indexOf('audio/') === 0) window.TbStreamHarv.onDirectStream(f.url, m, false);
+                              else if (m.indexOf('video/') === 0) window.TbStreamHarv.onDirectStream(f.url, m, true);
+                            }
+                          }
+                        }
+                        var consentBtns = document.querySelectorAll('button, [role="button"]');
+                        for (var c = 0; c < consentBtns.length; c++) {
+                          var txt = (consentBtns[c].innerText || '').trim().toLowerCase();
+                          if (txt === 'accept all' || txt === 'reject all' || txt === 'i agree') {
+                            consentBtns[c].click();
+                            break;
+                          }
+                        }
+                        var v = document.querySelector('video');
+                        if (v) { v.muted = true; if (v.paused) v.play().catch(function(){}); }
+                        var playBtn = document.querySelector('.ytp-large-play-button, button[aria-label*="Play"], .player-control-play-pause-icon');
+                        if (playBtn) playBtn.click();
+                      } catch(_) {}
+                    })();
+                """.trimIndent()
 
                 wv.webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
@@ -459,14 +678,14 @@ object PoTokenManager {
                                 capturedAudioUrl.set(url)
                                 capturedAudioMime.set(if (lower.contains("webm")) "audio/webm" else "audio/mp4")
                                 if (!wantVideo) {
-                                    handler.postDelayed({ finishHarvester() }, 450L)
+                                    handler.postDelayed({ finishHarvester() }, 400L)
                                 } else if (capturedVideoUrl.get() != null) {
-                                    handler.postDelayed({ finishHarvester() }, 450L)
+                                    handler.postDelayed({ finishHarvester() }, 400L)
                                 }
                             } else if (isVideo && capturedVideoUrl.get() == null) {
                                 capturedVideoUrl.set(url)
                                 if (wantVideo && (capturedAudioUrl.get() != null || lower.contains("itag=18") || lower.contains("itag=22"))) {
-                                    handler.postDelayed({ finishHarvester() }, 450L)
+                                    handler.postDelayed({ finishHarvester() }, 400L)
                                 }
                             }
                         }
@@ -475,22 +694,7 @@ object PoTokenManager {
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
-                        view?.evaluateJavascript(
-                            """
-                            (function(){
-                              try {
-                                var vd = (window.ytcfg && window.ytcfg.get) ? (window.ytcfg.get('VISITOR_DATA') || '') : '';
-                                var t = (window.ytInitialPlayerResponse && window.ytInitialPlayerResponse.videoDetails && window.ytInitialPlayerResponse.videoDetails.title) || document.title || '';
-                                if (window.TbStreamHarv) window.TbStreamHarv.onMeta(t, vd);
-                                var v = document.querySelector('video');
-                                if (v) { v.muted = true; v.play().catch(function(){}); }
-                                var btn = document.querySelector('.ytp-large-play-button, button[aria-label*="Play"]');
-                                if (btn) btn.click();
-                              } catch(_) {}
-                            })();
-                            """.trimIndent(),
-                            null
-                        )
+                        view?.evaluateJavascript(harvestJs, null)
                     }
 
                     override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
@@ -499,27 +703,24 @@ object PoTokenManager {
                     }
                 }
 
-                // Prefer mobile watch page when cookies exist (handles age/bot checks cleanly), else embed first
-                val startUrl = if (hasAuthenticatedYouTubeCookies()) {
-                    "https://m.youtube.com/watch?v=$cleanId"
-                } else {
-                    "https://www.youtube.com/embed/$cleanId?autoplay=1&mute=1&playsinline=1&enablejsapi=1"
-                }
-                wv.loadUrl(startUrl, mapOf("Referer" to "https://www.youtube.com/"))
+                // Always load m.youtube.com/watch directly — official music videos (VEVO/Sony/T-Series) block /embed/!
+                wv.loadUrl(
+                    "https://m.youtube.com/watch?v=$cleanId",
+                    mapOf("Referer" to "https://m.youtube.com/")
+                )
 
-                // If embed yielded no googlevideo stream after 4.5s, switch to m.youtube.com/watch inside the same WebView
-                handler.postDelayed({
-                    if (!finished.get() && capturedAudioUrl.get() == null && capturedVideoUrl.get() == null) {
-                        try {
-                            webView?.loadUrl(
-                                "https://m.youtube.com/watch?v=$cleanId",
-                                mapOf("Referer" to "https://m.youtube.com/")
-                            )
-                        } catch (_: Throwable) {}
+                // Poll DOM & player response every 850ms so late-hydrated m.youtube.com players start cleanly
+                val pollTask = object : Runnable {
+                    var ticks = 0
+                    override fun run() {
+                        if (finished.get() || ticks >= 10) return
+                        ticks++
+                        try { webView?.evaluateJavascript(harvestJs, null) } catch (_: Throwable) {}
+                        handler.postDelayed(this, 850L)
                     }
-                }, 4500L)
-
-                handler.postDelayed({ finishHarvester() }, (timeoutMs - 300L).coerceAtLeast(3500L))
+                }
+                handler.postDelayed(pollTask, 1200L)
+                handler.postDelayed({ finishHarvester() }, (timeoutMs - 300L).coerceAtLeast(5000L))
             } catch (_: Throwable) {
                 finishHarvester()
             }
@@ -653,6 +854,11 @@ object PoTokenManager {
                 val wv = WebView(appCtx)
                 webView = wv
                 WebViewRenderGuard.configureSafeLayer(wv)
+                wv.measure(
+                    android.view.View.MeasureSpec.makeMeasureSpec(480, android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(320, android.view.View.MeasureSpec.EXACTLY)
+                )
+                wv.layout(0, 0, 480, 320)
                 wv.settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true

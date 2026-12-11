@@ -71,4 +71,47 @@ class SystemDolbyEngineTest {
         assertTrue(adbCmd.startsWith("adb shell pm grant "))
         assertTrue(adbCmd.endsWith(" android.permission.DUMP"))
     }
+
+    @Test
+    fun dialogueClarityCustomTenBandEqAndSoundTestWorkProperly() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        SystemDolbyEngine.initialize(context)
+        SystemDolbyEngine.setPreset(context, DolbyPreset.CINEMA_3D)
+        SystemDolbyEngine.resetCustomEq(context)
+        SystemDolbyEngine.setDialogueClarityStrength(450, context)
+        val baseCurve = SystemDolbyEngine.state.value.config.computeEffectiveEqDb(AudioOutputDevice.WIRED_HEADPHONES)
+
+        SystemDolbyEngine.setDialogueClarityStrength(950, context)
+        SystemDolbyEngine.setCustomEqBand(0, 3.5f, context)
+        SystemDolbyEngine.setCustomEqBand(9, 2.5f, context)
+
+        // Reload to confirm persistence of Dialogue Clarity & custom 10-band EQ offsets
+        SystemDolbyEngine.initialize(context)
+        val loaded = SystemDolbyEngine.state.value.config
+        assertEquals(950, loaded.dialogueClarityStrength)
+        assertTrue(loaded.hasCustomEqTrim)
+        assertEquals(3.5f, loaded.customEqOffsetsDb[0], 0.05f)
+        assertEquals(2.5f, loaded.customEqOffsetsDb[9], 0.05f)
+
+        val boostedCurve = loaded.computeEffectiveEqDb(AudioOutputDevice.WIRED_HEADPHONES)
+        assertTrue("Dialogue clarity must lift 2 kHz vocal presence", boostedCurve[6] > baseCurve[6] + 1.5f)
+        assertTrue("Custom 31 Hz band must lift sub-bass", boostedCurve[0] > baseCurve[0] + 2.5f)
+
+        SystemDolbyEngine.resetCustomEq(context)
+        assertFalse(SystemDolbyEngine.state.value.config.hasCustomEqTrim)
+
+        // Verify built-in 3D Sound Test produces non-silent stereo audio with true L/R difference
+        val pcm = DolbySoundTestPlayer.buildStereoSpatialDemoPcm(48_000, 48_000)
+        assertEquals(96_000, pcm.size)
+        var maxSample = 0
+        var stereoDiffCount = 0
+        for (i in 0 until 48_000) {
+            val l = pcm[i * 2].toInt()
+            val r = pcm[i * 2 + 1].toInt()
+            maxSample = maxOf(maxSample, kotlin.math.abs(l), kotlin.math.abs(r))
+            if (kotlin.math.abs(l - r) > 50) stereoDiffCount++
+        }
+        assertTrue("3D Sound Test must produce strong audible signal ($maxSample)", maxSample > 5_000)
+        assertTrue("3D Sound Test must have true stereo L/R spatial movement ($stereoDiffCount)", stereoDiffCount > 5_000)
+    }
 }

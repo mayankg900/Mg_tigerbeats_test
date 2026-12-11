@@ -38,6 +38,8 @@ object SystemDolbyEngine {
     private const val KEY_VOLUME_LEVELER = "dolby_volume_leveler_strength"
     private const val KEY_COMPAT_SESSION0 = "dolby_compat_session0"
     private const val KEY_AUTO_DEVICE_TUNING = "dolby_auto_device_tuning"
+    private const val KEY_DIALOGUE_CLARITY = "dolby_dialogue_clarity_strength"
+    private const val KEY_CUSTOM_EQ_CSV = "dolby_custom_eq_offsets_csv"
 
     @Volatile
     private var appContext: Context? = null
@@ -96,7 +98,9 @@ object SystemDolbyEngine {
                 bassBoostStrength = prefs.getInt(KEY_BASS_BOOST, preset.defaultBassBoostStrength).coerceIn(0, 1000),
                 volumeLevelerStrength = prefs.getInt(KEY_VOLUME_LEVELER, preset.defaultVolumeLevelerStrength).coerceIn(0, 1000),
                 compatibilityModeSession0 = prefs.getBoolean(KEY_COMPAT_SESSION0, true),
-                autoDeviceTuning = prefs.getBoolean(KEY_AUTO_DEVICE_TUNING, true)
+                autoDeviceTuning = prefs.getBoolean(KEY_AUTO_DEVICE_TUNING, true),
+                dialogueClarityStrength = prefs.getInt(KEY_DIALOGUE_CLARITY, 450).coerceIn(0, 1000),
+                customEqOffsetsDb = parseCustomEqCsv(prefs.getString(KEY_CUSTOM_EQ_CSV, null))
             )
         }
 
@@ -258,6 +262,40 @@ object SystemDolbyEngine {
     }
 
     /**
+     * Adjusts Dialogue & Vocal Clarity intensity (`0..1000`), sculpting 1 kHz–4 kHz presence.
+     */
+    fun setDialogueClarityStrength(strength: Int, context: Context? = null) {
+        val clamped = strength.coerceIn(0, 1000)
+        applyConfigUpdate(context ?: appContext) { current ->
+            current.copy(dialogueClarityStrength = clamped)
+        }
+    }
+
+    /**
+     * Adjusts a single band (0..9, 31 Hz..16 kHz) of the user's custom 10-band EQ trim (`-6..+6 dB`).
+     */
+    fun setCustomEqBand(bandIndex: Int, gainDb: Float, context: Context? = null) {
+        val bandCount = DolbyFrequencyBands.FREQUENCIES_HZ.size
+        if (bandIndex !in 0 until bandCount) return
+        val clamped = gainDb.coerceIn(-6f, 6f)
+        applyConfigUpdate(context ?: appContext) { current ->
+            val next = MutableList(bandCount) { i -> current.customEqOffsetsDb.getOrElse(i) { 0f } }
+            next[bandIndex] = clamped
+            current.copy(customEqOffsetsDb = next)
+        }
+    }
+
+    /**
+     * Resets all 10 custom graphic EQ trim bands back to 0 dB flat.
+     */
+    fun resetCustomEq(context: Context? = null) {
+        val bandCount = DolbyFrequencyBands.FREQUENCIES_HZ.size
+        applyConfigUpdate(context ?: appContext) { current ->
+            current.copy(customEqOffsetsDb = List(bandCount) { 0f })
+        }
+    }
+
+    /**
      * Enables or disables Global Output Mix (Session 0) mode for whole-device enhancement
      * across YouTube, Spotify, Netflix, Reels, Chrome, and games.
      */
@@ -393,9 +431,23 @@ object SystemDolbyEngine {
                 .putInt(KEY_VOLUME_LEVELER, config.volumeLevelerStrength)
                 .putBoolean(KEY_COMPAT_SESSION0, config.compatibilityModeSession0)
                 .putBoolean(KEY_AUTO_DEVICE_TUNING, config.autoDeviceTuning)
+                .putInt(KEY_DIALOGUE_CLARITY, config.dialogueClarityStrength)
+                .putString(
+                    KEY_CUSTOM_EQ_CSV,
+                    config.customEqOffsetsDb.joinToString(",") { String.format(java.util.Locale.US, "%.2f", it) }
+                )
                 .apply()
         } catch (t: Throwable) {
             Log.w(TAG, "Failed persisting SystemDolbyConfig: ${t.message}")
+        }
+    }
+
+    private fun parseCustomEqCsv(raw: String?): List<Float> {
+        val count = DolbyFrequencyBands.FREQUENCIES_HZ.size
+        if (raw.isNullOrBlank()) return List(count) { 0f }
+        val parts = raw.split(",")
+        return List(count) { i ->
+            parts.getOrNull(i)?.trim()?.toFloatOrNull()?.coerceIn(-6f, 6f) ?: 0f
         }
     }
 
