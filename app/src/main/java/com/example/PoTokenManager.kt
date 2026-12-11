@@ -337,6 +337,8 @@ object PoTokenManager {
             if (gvs != null) {
                 potList.add("mweb.gvs+$gvs")
                 potList.add("web.gvs+$gvs")
+                potList.add("web_safari.gvs+$gvs")
+                potList.add("web_embedded.gvs+$gvs")
             }
             if (player != null) {
                 potList.add("mweb.player+$player")
@@ -884,14 +886,112 @@ object PoTokenManager {
                             if (sessionGvsPot.get() != null && sessionVis.get() != null) {
                                 finishMint()
                             } else {
-                                // Give googlevideo.com GVS stream ~700ms to fire too
-                                handler.postDelayed({ finishMint() }, 700L)
+                                // Give googlevideo.com GVS stream ~1200ms to fire too
+                                handler.postDelayed({ finishMint() }, 1200L)
                             }
                         } else {
                             checkReadyToFinish()
                         }
                     }
+
+                    @JavascriptInterface
+                    fun onGvsPotHarvested(gvsPot: String?, visitorData: String?) {
+                        val cleanGvs = gvsPot?.trim()?.takeIf { it.length >= 20 }
+                        val cleanVis = visitorData?.trim()?.takeIf { it.length >= 8 }
+                        if (cleanVis != null) sessionVis.set(cleanVis)
+                        if (cleanGvs != null) {
+                            sessionGvsPot.set(cleanGvs)
+                            if (sessionVis.get() != null) {
+                                finishMint()
+                            } else {
+                                handler.postDelayed({ finishMint() }, 700L)
+                            }
+                        }
+                    }
                 }, "TbPotMint")
+
+                val mintJs = """
+                    (function(){
+                      try {
+                        function report(p, v) {
+                          if ((p || v) && window.TbPotMint) window.TbPotMint.onTokenHarvested(p || '', v || '');
+                        }
+                        var vd = (window.ytcfg && window.ytcfg.get) ? (window.ytcfg.get('VISITOR_DATA') || '') : '';
+                        if (vd) report('', vd);
+                        function extractPotFromStr(u) {
+                          if (typeof u !== 'string' || u.indexOf('pot=') === -1) return '';
+                          var m = u.match(/[?&]pot=([^&]+)/i);
+                          return m && m[1] ? decodeURIComponent(m[1]) : '';
+                        }
+                        try {
+                          var res = performance && performance.getEntriesByType ? performance.getEntriesByType('resource') : [];
+                          for (var i = 0; i < res.length; i++) {
+                            var nm = res[i] && res[i].name ? res[i].name : '';
+                            if (nm.indexOf('googlevideo.com/videoplayback') !== -1) {
+                              var gp = extractPotFromStr(nm);
+                              if (gp && window.TbPotMint) window.TbPotMint.onGvsPotHarvested(gp, vd);
+                            }
+                          }
+                        } catch(_) {}
+                        function inspectBody(bodyStr) {
+                          try {
+                            if (typeof bodyStr !== 'string' || bodyStr.indexOf('{') === -1) return;
+                            var b = JSON.parse(bodyStr);
+                            var p = b && b.serviceIntegrityDimensions && b.serviceIntegrityDimensions.poToken;
+                            var v = (b && b.context && b.context.client && b.context.client.visitorData) || vd;
+                            if (p || v) report(p || '', v || '');
+                          } catch(_) {}
+                        }
+                        var origFetch = window.fetch;
+                        if (origFetch && !window.__tbPotHook) {
+                          window.__tbPotHook = true;
+                          window.fetch = function(input, init) {
+                            try {
+                              var u = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+                              if (u.indexOf('googlevideo.com/videoplayback') !== -1) {
+                                var gp = extractPotFromStr(u);
+                                if (gp && window.TbPotMint) window.TbPotMint.onGvsPotHarvested(gp, vd);
+                              }
+                              if (u.indexOf('youtubei/v1/player') !== -1 && init && typeof init.body === 'string') {
+                                inspectBody(init.body);
+                              }
+                            } catch(_) {}
+                            return origFetch.apply(this, arguments);
+                          };
+                          var origOpen = XMLHttpRequest.prototype.open;
+                          var origSend = XMLHttpRequest.prototype.send;
+                          XMLHttpRequest.prototype.open = function(m, u) {
+                            this.__tbUrl = typeof u === 'string' ? u : '';
+                            if (this.__tbUrl.indexOf('googlevideo.com/videoplayback') !== -1) {
+                              var gp = extractPotFromStr(this.__tbUrl);
+                              if (gp && window.TbPotMint) window.TbPotMint.onGvsPotHarvested(gp, vd);
+                            }
+                            return origOpen.apply(this, arguments);
+                          };
+                          XMLHttpRequest.prototype.send = function(body) {
+                            try {
+                              if (this.__tbUrl && this.__tbUrl.indexOf('youtubei/v1/player') !== -1) {
+                                inspectBody(body);
+                              }
+                            } catch(_) {}
+                            return origSend.apply(this, arguments);
+                          };
+                        }
+                        var cbs = document.querySelectorAll('button, [role="button"]');
+                        for (var c = 0; c < cbs.length; c++) {
+                          var txt = (cbs[c].innerText || '').trim().toLowerCase();
+                          if (txt === 'accept all' || txt === 'reject all' || txt === 'i agree') {
+                            cbs[c].click();
+                            break;
+                          }
+                        }
+                        var v = document.querySelector('video');
+                        if (v) { v.muted = true; if (v.paused) v.play().catch(function(){}); }
+                        var btn = document.querySelector('.ytp-large-play-button, button[aria-label*="Play"], .player-control-play-pause-icon');
+                        if (btn) btn.click();
+                      } catch(_) {}
+                    })();
+                """.trimIndent()
 
                 wv.webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
@@ -914,60 +1014,14 @@ object PoTokenManager {
                         return super.shouldInterceptRequest(view, request)
                     }
 
+                    override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                        super.onPageStarted(view, url, favicon)
+                        view?.evaluateJavascript(mintJs, null)
+                    }
+
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
-                        view?.evaluateJavascript(
-                            """
-                            (function(){
-                              try {
-                                function report(p, v) {
-                                  if ((p || v) && window.TbPotMint) window.TbPotMint.onTokenHarvested(p || '', v || '');
-                                }
-                                var vd = (window.ytcfg && window.ytcfg.get) ? (window.ytcfg.get('VISITOR_DATA') || '') : '';
-                                if (vd) report('', vd);
-                                function inspectBody(bodyStr) {
-                                  try {
-                                    if (typeof bodyStr !== 'string' || bodyStr.indexOf('{') === -1) return;
-                                    var b = JSON.parse(bodyStr);
-                                    var p = b && b.serviceIntegrityDimensions && b.serviceIntegrityDimensions.poToken;
-                                    var v = (b && b.context && b.context.client && b.context.client.visitorData) || vd;
-                                    if (p || v) report(p || '', v || '');
-                                  } catch(_) {}
-                                }
-                                var origFetch = window.fetch;
-                                if (origFetch && !window.__tbPotHook) {
-                                  window.__tbPotHook = true;
-                                  window.fetch = function(input, init) {
-                                    try {
-                                      var u = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-                                      if (u.indexOf('youtubei/v1/player') !== -1 && init && typeof init.body === 'string') {
-                                        inspectBody(init.body);
-                                      }
-                                    } catch(_) {}
-                                    return origFetch.apply(this, arguments);
-                                  };
-                                  var origOpen = XMLHttpRequest.prototype.open;
-                                  var origSend = XMLHttpRequest.prototype.send;
-                                  XMLHttpRequest.prototype.open = function(m, u) {
-                                    this.__tbUrl = typeof u === 'string' ? u : '';
-                                    return origOpen.apply(this, arguments);
-                                  };
-                                  XMLHttpRequest.prototype.send = function(body) {
-                                    try {
-                                      if (this.__tbUrl && this.__tbUrl.indexOf('youtubei/v1/player') !== -1) {
-                                        inspectBody(body);
-                                      }
-                                    } catch(_) {}
-                                    return origSend.apply(this, arguments);
-                                  };
-                                }
-                                var btn = document.querySelector('.ytp-large-play-button, button[aria-label*="Play"]');
-                                if (btn) btn.click();
-                              } catch(_) {}
-                            })();
-                            """.trimIndent(),
-                            null
-                        )
+                        view?.evaluateJavascript(mintJs, null)
                     }
 
                     override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
@@ -976,11 +1030,22 @@ object PoTokenManager {
                     }
                 }
 
+                // Load public non-embed-blocked mobile YouTube watch page so real BotGuard mints mweb.gvs + mweb.player + VISITOR_DATA
                 wv.loadUrl(
-                    "https://www.youtube.com/embed/K4DyBUG242c?autoplay=1&mute=1&playsinline=1&enablejsapi=1",
-                    mapOf("Referer" to "https://www.youtube.com/")
+                    "https://m.youtube.com/watch?v=jNQXAC9IVRw",
+                    mapOf("Referer" to "https://m.youtube.com/")
                 )
-                handler.postDelayed({ finishMint() }, 5500L)
+                val pollMint = object : Runnable {
+                    var ticks = 0
+                    override fun run() {
+                        if (finished.get() || ticks >= 8) return
+                        ticks++
+                        try { webView?.evaluateJavascript(mintJs, null) } catch (_: Throwable) {}
+                        handler.postDelayed(this, 900L)
+                    }
+                }
+                handler.postDelayed(pollMint, 1100L)
+                handler.postDelayed({ finishMint() }, 9500L)
             } catch (_: Exception) {
                 finishMint()
             }

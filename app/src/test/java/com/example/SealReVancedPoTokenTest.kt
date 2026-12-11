@@ -391,4 +391,55 @@ class SealReVancedPoTokenTest {
         assertTrue(detailed.contains("libc++_shared.so"))
         assertFalse(detailed.contains("/data/app"))
     }
+
+    @Test
+    fun `Zero-login Cobalt tunnel discovery, response parsing, live stream cache, and web_safari PO token bindings work cleanly`() {
+        val instancesJson = """
+            [
+              { "api": "auth-only.cobalt.test", "protocol": "https", "online": true, "score": 100, "info": { "auth": true }, "services": { "youtube": true } },
+              { "api": "offline.cobalt.test", "protocol": "https", "online": false, "score": 99, "info": { "auth": false }, "services": { "youtube": true } },
+              { "api": "low.cobalt.test", "protocol": "https", "online": true, "score": 70, "info": { "auth": false }, "services": { "youtube": true } },
+              { "api": "best.cobalt.test", "protocol": "https", "online": true, "score": 95, "info": { "auth": false }, "services": { "youtube": true } },
+              { "api": "noyt.cobalt.test", "protocol": "https", "online": true, "score": 98, "info": { "auth": false }, "services": { "youtube": false } }
+            ]
+        """.trimIndent()
+        val parsed = YouTubeGatewayClient.parseCobaltInstancesJson(instancesJson)
+        assertEquals(listOf("https://best.cobalt.test", "https://low.cobalt.test"), parsed)
+
+        val tunnelJson = """{"status":"tunnel","url":"https://best.cobalt.test/tunnel?id=abc123","filename":"Arima Arima.mp3"}"""
+        val tunnelStream = YouTubeGatewayClient.parseCobaltStreamResponse(tunnelJson, "https://best.cobalt.test", wantVideo = false)
+        assertNotNull(tunnelStream)
+        assertEquals("https://best.cobalt.test/tunnel?id=abc123", tunnelStream!!.streamUrl)
+        assertEquals("Arima Arima", tunnelStream.title)
+
+        val errJson = """{"status":"error","error":{"code":"error.api.youtube.login"}}"""
+        assertNull(YouTubeGatewayClient.parseCobaltStreamResponse(errJson, "https://best.cobalt.test", wantVideo = false))
+
+        // Live sniffed stream cache stores audio & video separately without login
+        val audioUrl = "https://rr3.googlevideo.com/videoplayback?itag=251&mime=audio%2Fwebm&clen=4500000"
+        val videoUrl = "https://rr3.googlevideo.com/videoplayback?itag=18&mime=video%2Fmp4&clen=12000000"
+        PoTokenManager.rememberSniffedStream("EC5x3aMPj-c", audioUrl, "audio/webm", "Arima Arima")
+        PoTokenManager.rememberSniffedStream("EC5x3aMPj-c", videoUrl, "video/mp4", "Arima Arima")
+
+        val cachedAudio = PoTokenManager.getCachedLiveStream("EC5x3aMPj-c", wantVideo = false)
+        assertNotNull(cachedAudio)
+        assertEquals(audioUrl, cachedAudio!!.streamUrl)
+        assertEquals("Arima Arima", cachedAudio.title)
+
+        val cachedVideo = PoTokenManager.getCachedLiveStream("EC5x3aMPj-c", wantVideo = true)
+        assertNotNull(cachedVideo)
+        assertEquals(videoUrl, cachedVideo!!.streamUrl)
+
+        // PO Token extractor args include web_safari.gvs and web_embedded.gvs for 2026 yt-dlp
+        val bundle = PoTokenManager.TokenBundle(
+            poToken = "MnQ_SAFARI_TEST_TOKEN_9876543210",
+            visitorData = "CgtSAFARI123",
+            source = "webview_botguard_live",
+            updatedAtMs = System.currentTimeMillis(),
+            isManual = false
+        )
+        val args = PoTokenManager.buildYtDlpExtractorArgs(bundle)
+        assertTrue(args.contains("web_safari.gvs+MnQ_SAFARI_TEST_TOKEN_9876543210"))
+        assertTrue(args.contains("web_embedded.gvs+MnQ_SAFARI_TEST_TOKEN_9876543210"))
+    }
 }

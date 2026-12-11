@@ -747,8 +747,8 @@ class ConversionService : Service() {
         proxyUrl: String?,
         dir: File
     ): DownloadedMedia {
-        update("Resolving verified media streams…", 4, "running", null, null)
-        val client = YouTubeGatewayClient.buildClient(proxyUrl)
+        update("Resolving zero-login media streams…", 4, "running", null, null)
+        val client = YouTubeGatewayClient.buildDownloadClient(proxyUrl)
         val candidates = ArrayList<ResolvedStream>()
         PoTokenManager.getCachedLiveStream(videoId, wantVideo)?.let { candidates.add(it) }
         candidates.addAll(YouTubeGatewayClient.resolveStreamCandidates(videoId, wantVideo, quality, proxyUrl))
@@ -1040,21 +1040,33 @@ class ConversionService : Service() {
         val progressLock = Any()
         val downloadStartMs = android.os.SystemClock.elapsedRealtime()
         var lastPct = 8
+        var lastUnknownEmitBytes = 0L
         fun maybeEmitProgress(doneBytes: Long) {
-            if (!reportProgress || totalExpected <= 0L) return
+            if (!reportProgress) return
+            val elapsedMs = (android.os.SystemClock.elapsedRealtime() - downloadStartMs).coerceAtLeast(250L)
+            val bytesPerSec = (doneBytes * 1000L) / elapsedMs
+            val speedSuffix = if (bytesPerSec >= 1024L) {
+                " · ${CorsRangeWebViewInterceptor.formatBytes(bytesPerSec)}/s"
+            } else {
+                ""
+            }
+            if (totalExpected <= 0L) {
+                synchronized(progressLock) {
+                    if (doneBytes - lastUnknownEmitBytes >= 262_144L) {
+                        lastUnknownEmitBytes = doneBytes
+                        val estPct = (14 + (doneBytes / 131_072L).toInt()).coerceIn(14, 88)
+                        val doneStr = CorsRangeWebViewInterceptor.formatBytes(doneBytes)
+                        update("$label ($doneStr$speedSuffix)…", estPct, "running", null, null)
+                    }
+                }
+                return
+            }
             val pct = (10 + (doneBytes * 82 / totalExpected)).toInt().coerceIn(10, 92)
             synchronized(progressLock) {
                 if (pct >= lastPct + 3 || (pct >= 92 && lastPct < 92)) {
                     lastPct = pct
                     val doneStr = CorsRangeWebViewInterceptor.formatBytes(doneBytes)
                     val totStr = CorsRangeWebViewInterceptor.formatBytes(totalExpected)
-                    val elapsedMs = (android.os.SystemClock.elapsedRealtime() - downloadStartMs).coerceAtLeast(250L)
-                    val bytesPerSec = (doneBytes * 1000L) / elapsedMs
-                    val speedSuffix = if (bytesPerSec >= 1024L) {
-                        " · ${CorsRangeWebViewInterceptor.formatBytes(bytesPerSec)}/s"
-                    } else {
-                        ""
-                    }
                     update("$label ($doneStr / $totStr$speedSuffix)…", pct, "running", null, null)
                 }
             }

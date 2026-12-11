@@ -80,9 +80,20 @@ object YouTubeGatewayClient {
         "https://invidious.perennialte.ch"
     )
 
+    private val cobaltGateways = listOf(
+        "https://cobalt-api.meowing.de",
+        "https://cobalt-backend.canine.tools",
+        "https://cbl.blossomcloud.net",
+        "https://cobalt.canine.tools"
+    )
+
     private val mirrorRegistryLock = Any()
     @Volatile private var dynamicInvidiousGateways: List<String> = emptyList()
+    @Volatile private var dynamicPipedGateways: List<String> = emptyList()
+    @Volatile private var dynamicCobaltGateways: List<String> = emptyList()
     @Volatile private var lastMirrorRegistryFetchMs: Long = 0L
+    @Volatile private var lastPipedRegistryFetchMs: Long = 0L
+    @Volatile private var lastCobaltRegistryFetchMs: Long = 0L
     private const val MIRROR_REGISTRY_TTL_MS = 30L * 60L * 1000L
 
     private fun getActiveInvidiousGateways(client: OkHttpClient): List<String> {
@@ -102,6 +113,152 @@ object YouTubeGatewayClient {
         merged.addAll(dynamicInvidiousGateways)
         merged.addAll(invidiousGateways)
         return merged.toList()
+    }
+
+    private fun getActivePipedGateways(client: OkHttpClient): List<String> {
+        val now = System.currentTimeMillis()
+        if (dynamicPipedGateways.isEmpty() || now - lastPipedRegistryFetchMs > MIRROR_REGISTRY_TTL_MS) {
+            synchronized(mirrorRegistryLock) {
+                if (dynamicPipedGateways.isEmpty() || now - lastPipedRegistryFetchMs > MIRROR_REGISTRY_TTL_MS) {
+                    lastPipedRegistryFetchMs = now
+                    val discovered = fetchHealthyPipedInstances(client)
+                    if (discovered.isNotEmpty()) {
+                        dynamicPipedGateways = discovered
+                    }
+                }
+            }
+        }
+        val merged = LinkedHashSet<String>()
+        merged.addAll(dynamicPipedGateways)
+        merged.addAll(pipedGateways)
+        return merged.toList()
+    }
+
+    private fun getActiveCobaltGateways(client: OkHttpClient): List<String> {
+        val now = System.currentTimeMillis()
+        if (dynamicCobaltGateways.isEmpty() || now - lastCobaltRegistryFetchMs > MIRROR_REGISTRY_TTL_MS) {
+            synchronized(mirrorRegistryLock) {
+                if (dynamicCobaltGateways.isEmpty() || now - lastCobaltRegistryFetchMs > MIRROR_REGISTRY_TTL_MS) {
+                    lastCobaltRegistryFetchMs = now
+                    val discovered = fetchHealthyCobaltInstances(client)
+                    if (discovered.isNotEmpty()) {
+                        dynamicCobaltGateways = discovered
+                    }
+                }
+            }
+        }
+        val merged = LinkedHashSet<String>()
+        merged.addAll(dynamicCobaltGateways)
+        merged.addAll(cobaltGateways)
+        return merged.toList()
+    }
+
+    private fun fetchHealthyPipedInstances(client: OkHttpClient): List<String> {
+        return try {
+            val req = Request.Builder()
+                .url("https://piped-instances.kavin.rocks/")
+                .header("User-Agent", UA_CHROME_MOBILE)
+                .build()
+            val fastClient = client.newBuilder()
+                .connectTimeout(3500, TimeUnit.MILLISECONDS)
+                .readTimeout(4000, TimeUnit.MILLISECONDS)
+                .build()
+            fastClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val arr = JSONArray(resp.body?.string() ?: return emptyList())
+                val out = ArrayList<String>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val apiUrl = obj.optString("api_url").trim().removeSuffix("/")
+                    if (apiUrl.startsWith("https://") && !apiUrl.contains(".onion")) {
+                        out.add(apiUrl)
+                        if (out.size >= 8) break
+                    }
+                }
+                out
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun fetchHealthyCobaltInstances(client: OkHttpClient): List<String> {
+        val trackerUrls = listOf(
+            "https://instances.cobalt.best/api/instances.json",
+            "https://instances.cobalt.best/instances.json"
+        )
+        val fastClient = client.newBuilder()
+            .connectTimeout(3500, TimeUnit.MILLISECONDS)
+            .readTimeout(4500, TimeUnit.MILLISECONDS)
+            .build()
+        for (trackerUrl in trackerUrls) {
+            try {
+                val req = Request.Builder()
+                    .url(trackerUrl)
+                    .header("User-Agent", UA_CHROME_MOBILE)
+                    .header("Accept", "application/json")
+                    .build()
+                fastClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val body = resp.body?.string() ?: return@use
+                    val parsed = parseCobaltInstancesJson(body)
+                    if (parsed.isNotEmpty()) return parsed
+                }
+            } catch (_: Exception) {}
+        }
+        return emptyList()
+    }
+
+    /** Pure parser for community Cobalt instances.json tracker (selects online, no-auth, YouTube-capable HTTPS APIs sorted by score). */
+    fun parseCobaltInstancesJson(jsonText: String): List<String> {
+        return try {
+            val trimmed = jsonText.trim()
+            val arr = when {
+                trimmed.startsWith("[") -> JSONArray(trimmed)
+                trimmed.startsWith("{") -> JSONObject(trimmed).optJSONArray("instances") ?: return emptyList()
+                else -> return emptyList()
+            }
+            val scored = ArrayList<Pair<Double, String>>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val online = obj.optBoolean("online", true)
+                if (!online) continue
+                val info = obj.optJSONObject("info")
+                val requiresAuth = obj.optBoolean("auth", false) ||
+                    (info?.optBoolean("auth", false) == true) ||
+                    obj.optBoolean("turnstile", false)
+                if (requiresAuth) continue
+
+                val servicesObj = obj.optJSONObject("services")
+                val servicesArr = obj.optJSONArray("services")
+                val ytOk = when {
+                    servicesObj != null -> servicesObj.optBoolean("youtube", false) ||
+                        servicesObj.optString("youtube").equals("true", ignoreCase = true) ||
+                        servicesObj.optString("youtube").equals("ok", ignoreCase = true)
+                    servicesArr != null -> (0 until servicesArr.length()).any {
+                        servicesArr.optString(it).equals("youtube", ignoreCase = true)
+                    }
+                    obj.has("youtube") -> obj.optBoolean("youtube", false)
+                    else -> true
+                }
+                if (!ytOk) continue
+
+                val rawApi = obj.optString("api").ifBlank { obj.optString("url") }.trim().removeSuffix("/")
+                if (rawApi.isBlank()) continue
+                val protocol = obj.optString("protocol").ifBlank { "https" }.lowercase()
+                if (protocol != "https" && !rawApi.startsWith("https://")) continue
+                val fullUrl = if (rawApi.startsWith("https://")) rawApi else "https://$rawApi"
+                if (fullUrl.contains(".onion") || fullUrl.contains("localhost") || fullUrl.contains("127.0.0.1")) continue
+                val score = obj.optDouble("score", 0.0)
+                scored.add(score to fullUrl)
+            }
+            scored.sortedByDescending { it.first }
+                .map { it.second }
+                .distinct()
+                .take(10)
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     private fun fetchHealthyInvidiousInstances(client: OkHttpClient): List<String> {
@@ -180,6 +337,14 @@ object YouTubeGatewayClient {
             .proxy(proxy)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
+
+    /** Download client with generous 30s read timeout so proxied Cobalt/Invidious media tunnels never time out mid-stream. */
+    fun buildDownloadClient(proxyUrl: String? = null): OkHttpClient {
+        return buildClient(proxyUrl).newBuilder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
             .build()
     }
 
@@ -506,16 +671,20 @@ object YouTubeGatewayClient {
             listOf(
                 InnerTubeClientProfile.ANDROID_VR,
                 InnerTubeClientProfile.WEB_EMBEDDED,
-                InnerTubeClientProfile.TV_SIMPLY,
                 InnerTubeClientProfile.IOS,
+                InnerTubeClientProfile.MWEB,
+                InnerTubeClientProfile.WEB_CREATOR,
+                InnerTubeClientProfile.TV_SIMPLY,
                 InnerTubeClientProfile.TV_EMBEDDED
             )
         } else {
             listOf(
                 InnerTubeClientProfile.ANDROID_VR,
                 InnerTubeClientProfile.WEB_EMBEDDED,
-                InnerTubeClientProfile.TV_SIMPLY,
                 InnerTubeClientProfile.IOS,
+                InnerTubeClientProfile.MWEB,
+                InnerTubeClientProfile.WEB_CREATOR,
+                InnerTubeClientProfile.TV_SIMPLY,
                 InnerTubeClientProfile.ANDROID_MUSIC,
                 InnerTubeClientProfile.TV_EMBEDDED
             )
@@ -562,7 +731,7 @@ object YouTubeGatewayClient {
             }
         }
 
-        // Wave 1: Query top 3 prioritized InnerTube clients in parallel (~2-5s instead of 20s sequential)
+        // Wave 1: Query top 3 prioritized InnerTube clients in parallel (~1-3s on residential/mobile IPs)
         val wave1 = profiles.take(3)
         val wave1Futures = wave1.map { profile ->
             racePool.submit(Callable {
@@ -571,39 +740,51 @@ object YouTubeGatewayClient {
         }
         for (future in wave1Futures) {
             val found = try {
-                future.get(6, TimeUnit.SECONDS)
+                future.get(5, TimeUnit.SECONDS)
             } catch (_: Exception) {
                 null
             }
             appendFoundStream(found)
         }
 
-        // Wave 2: If fewer than 2 candidates succeeded, race remaining InnerTube profiles + ALL healthy Invidious/Piped mirrors concurrently
+        // Wave 2 (Zero-Login Cloud/IP-Block Bypass): If fewer than 2 candidates succeeded, race THREE independent
+        // zero-login networks simultaneously: Cobalt Tunnels + Invidious/Piped Proxies + Remaining InnerTube profiles
         if (out.size < 2) {
+            val cobaltFuture = racePool.submit(Callable {
+                resolveAllFromCobalt(client, videoId, wantVideo, maxHeight)
+            })
+            val mirrorFuture = racePool.submit(Callable {
+                resolveAllFromMirrors(client, videoId, wantVideo, maxHeight)
+            })
             val wave2Profiles = profiles.drop(3)
             val wave2Futures = wave2Profiles.map { profile ->
                 racePool.submit(Callable {
                     resolveViaInnerTubeClient(client, videoId, profile, wantVideo, maxHeight)
                 })
             }
-            val mirrorFuture = racePool.submit(Callable {
-                resolveAllFromMirrors(client, videoId, wantVideo, maxHeight)
-            })
-            for (future in wave2Futures) {
-                val found = try {
-                    future.get(6, TimeUnit.SECONDS)
-                } catch (_: Exception) {
-                    null
-                }
-                appendFoundStream(found)
+            val cobaltStreams = try {
+                cobaltFuture.get(9, TimeUnit.SECONDS)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            for (cs in cobaltStreams) {
+                addUnique(cs)
             }
             val mirrorStreams = try {
-                mirrorFuture.get(9, TimeUnit.SECONDS)
+                mirrorFuture.get(8, TimeUnit.SECONDS)
             } catch (_: Exception) {
                 emptyList()
             }
             for (ms in mirrorStreams) {
                 addUnique(ms)
+            }
+            for (future in wave2Futures) {
+                val found = try {
+                    future.get(4, TimeUnit.SECONDS)
+                } catch (_: Exception) {
+                    null
+                }
+                appendFoundStream(found)
             }
         }
 
@@ -689,6 +870,17 @@ object YouTubeGatewayClient {
         }
 
         if (results.isEmpty()) {
+            val cobaltStreams = resolveAllFromCobalt(client, videoId, wantVideo = false, maxHeight = 0)
+            for (cs in cobaltStreams) {
+                if (probeStreamReachable(cs, client)) {
+                    results.add(cs)
+                    break
+                } else if (unverifiedFallback == null) {
+                    unverifiedFallback = cs
+                }
+            }
+        }
+        if (results.isEmpty()) {
             raceResolveFromMirrors(client, videoId, wantVideo = false, maxHeight = 0)?.let { mirror ->
                 if (probeStreamReachable(mirror, client)) {
                     results.add(mirror)
@@ -727,6 +919,126 @@ object YouTubeGatewayClient {
     ): ResolvedStream? = resolveAllFromMirrors(client, videoId, wantVideo, maxHeight).firstOrNull()
 
     /**
+     * Queries live zero-auth community Cobalt API v10 instances in parallel.
+     * Cobalt tunnels media through clean remote nodes, bypassing YouTube IP bot-checks without any user login.
+     */
+    private fun resolveAllFromCobalt(
+        client: OkHttpClient,
+        videoId: String,
+        wantVideo: Boolean,
+        maxHeight: Int
+    ): List<ResolvedStream> {
+        val nodes = getActiveCobaltGateways(client)
+        val futures = nodes.take(6).map { gw ->
+            racePool.submit(Callable {
+                resolveViaCobalt(client, gw, videoId, wantVideo, maxHeight)
+            })
+        }
+        val out = ArrayList<ResolvedStream>()
+        val deadline = System.currentTimeMillis() + 8_500L
+        for (f in futures) {
+            val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(250L)
+            val stream = try {
+                f.get(remaining, TimeUnit.MILLISECONDS)
+            } catch (_: Exception) {
+                null
+            }
+            if (stream != null) {
+                out.add(stream)
+                if (out.size >= 3) break
+            }
+        }
+        return out
+    }
+
+    /** Pure JSON parser for Cobalt v10 API stream responses (`status == "tunnel" | "redirect"`). */
+    fun parseCobaltStreamResponse(
+        body: String,
+        fallbackTitle: String,
+        wantVideo: Boolean
+    ): ResolvedStream? {
+        return try {
+            val json = JSONObject(body)
+            val status = json.optString("status").lowercase()
+            if (status != "tunnel" && status != "redirect") return null
+            val url = json.optString("url").trim()
+            if (!url.startsWith("https://")) return null
+            val rawFilename = json.optString("filename").trim()
+            val cleanTitle = rawFilename
+                .substringBeforeLast('.')
+                .replace('_', ' ')
+                .trim()
+                .ifBlank { fallbackTitle }
+            val ext = rawFilename.substringAfterLast('.', "").lowercase()
+            val mime = when {
+                wantVideo -> "video/mp4"
+                ext == "mp3" -> "audio/mpeg"
+                ext == "opus" || ext == "ogg" -> "audio/ogg"
+                ext == "webm" -> "audio/webm"
+                ext == "wav" -> "audio/wav"
+                else -> "audio/mp4"
+            }
+            ResolvedStream(
+                streamUrl = url,
+                title = cleanTitle,
+                author = "YouTube",
+                mimeType = mime,
+                gatewayName = "Cobalt Zero-Login Tunnel",
+                userAgent = UA_CHROME_MOBILE,
+                contentLength = -1L
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun resolveViaCobalt(
+        client: OkHttpClient,
+        gateway: String,
+        videoId: String,
+        wantVideo: Boolean,
+        maxHeight: Int
+    ): ResolvedStream? {
+        return try {
+            val payload = JSONObject()
+                .put("url", "https://www.youtube.com/watch?v=$videoId")
+                .put("downloadMode", if (wantVideo) "auto" else "audio")
+            if (!wantVideo) {
+                payload.put("audioFormat", "best")
+                payload.put("audioBitrate", "320")
+            } else {
+                val q = when {
+                    maxHeight in 1..360 -> "360"
+                    maxHeight in 361..480 -> "480"
+                    maxHeight in 481..720 -> "720"
+                    maxHeight >= 1080 -> "1080"
+                    else -> "720"
+                }
+                payload.put("videoQuality", q)
+                payload.put("youtubeVideoCodec", "h264")
+            }
+            val req = Request.Builder()
+                .url("${gateway.removeSuffix("/")}/")
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/json")
+                .header("User-Agent", UA_CHROME_MOBILE)
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            val probeClient = client.newBuilder()
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(7, TimeUnit.SECONDS)
+                .build()
+            probeClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val bodyStr = resp.body?.string() ?: return null
+                parseCobaltStreamResponse(bodyStr, fallbackTitle = "YouTube Track", wantVideo = wantVideo)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
      * Queries live healthy Invidious (`?local=true` server-proxied) and Piped API instances in parallel
      * so cloud/datacenter IP bot blocks on direct YouTube endpoints are bypassed cleanly.
      */
@@ -737,6 +1049,7 @@ object YouTubeGatewayClient {
         maxHeight: Int
     ): List<ResolvedStream> {
         val activeInvidious = getActiveInvidiousGateways(client)
+        val activePiped = getActivePipedGateways(client)
         val futures = ArrayList<java.util.concurrent.Future<ResolvedStream?>>()
         // Prioritize Invidious (?local=true proxies media through the Invidious node's clean IP)
         for (gw in activeInvidious.take(6)) {
@@ -744,7 +1057,7 @@ object YouTubeGatewayClient {
                 resolveViaInvidious(client, gw, videoId, wantVideo, maxHeight)
             }))
         }
-        for (gw in pipedGateways.take(5)) {
+        for (gw in activePiped.take(5)) {
             futures.add(racePool.submit(Callable {
                 resolveViaPiped(client, gw, videoId, wantVideo, maxHeight)
             }))
@@ -894,6 +1207,22 @@ object YouTubeGatewayClient {
             clientVersion = "2.0",
             userAgent = UA_TV_EMBED,
             acceptsWebPoToken = true
+        ),
+        MWEB(
+            label = "InnerTube Mobile Web",
+            clientName = "MWEB",
+            clientIdHeader = "2",
+            clientVersion = "2.20260401.01.00",
+            userAgent = UA_CHROME_MOBILE,
+            acceptsWebPoToken = true
+        ),
+        WEB_CREATOR(
+            label = "InnerTube Creator",
+            clientName = "WEB_CREATOR",
+            clientIdHeader = "62",
+            clientVersion = "1.20260401.00.00",
+            userAgent = UA_BROWSER,
+            acceptsWebPoToken = true
         )
     }
 
@@ -945,7 +1274,9 @@ object YouTubeGatewayClient {
                 InnerTubeClientProfile.TV_EMBEDDED -> {
                     clientObj.put("clientScreen", "EMBED")
                 }
-                InnerTubeClientProfile.TV_SIMPLY -> {
+                InnerTubeClientProfile.TV_SIMPLY,
+                InnerTubeClientProfile.MWEB,
+                InnerTubeClientProfile.WEB_CREATOR -> {
                     clientObj.put("clientScreen", "WATCH")
                 }
             }

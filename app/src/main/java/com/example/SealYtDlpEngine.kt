@@ -708,10 +708,10 @@ object SealYtDlpEngine {
                     AttemptPlan("auth_auto_relaxed", "Seal Session Relaxed", relaxedFormat = true, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = true, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
                 )
                 hasFreshPoToken -> listOf(
-                    AttemptPlan("pot_default", "Seal yt-dlp$potTag", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
+                    AttemptPlan("pot_default", "Seal yt-dlp$potTag", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
                     AttemptPlan("native_default_ejs", "Seal Native EJS", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
                     AttemptPlan("android_vr_ios", "Seal Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, forceIpv4 = true),
-                    AttemptPlan("web_safari_mweb", "Seal Safari / MWeb", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=web_safari,mweb,tv_simply", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
+                    AttemptPlan("web_safari_mweb", "Seal Safari / MWeb", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=web_safari,mweb,web_embedded", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
                 )
                 else -> listOf(
                     AttemptPlan("native_default_ejs", "Seal Native EJS", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
@@ -882,9 +882,31 @@ object SealYtDlpEngine {
                     errDetail.message.orEmpty().contains("sign in", ignoreCase = true)
                 if (isYouTube && isBotCheck && !mintedMidCascade && activeTokenBundle?.isFresh() != true) {
                     mintedMidCascade = true
-                    onProgress(11, "Refreshing BotGuard session token…")
-                    activeTokenBundle = PoTokenManager.ensureTokenBundleBlocking(context, YouTubeGatewayClient.defaultClient, 5000L)
+                    onProgress(11, "Minting fresh BotGuard PO Token…")
+                    activeTokenBundle = PoTokenManager.ensureTokenBundleBlocking(context, YouTubeGatewayClient.defaultClient, 8500L)
                     cookiesFile = PoTokenManager.exportYouTubeCookiesFile(workDir, context.filesDir)
+                    // Immediately execute a cookieless PO Token attempt using the freshly minted BotGuard token!
+                    if (activeTokenBundle.isFresh()) {
+                        val freshPotPlan = AttemptPlan(
+                            id = "pot_mid_cascade",
+                            label = "Seal yt-dlp + PO Token",
+                            relaxedFormat = false,
+                            overrideExtractorArgs = null,
+                            omitExtractorArgs = false,
+                            omitFormatSelector = false,
+                            useCookies = hasAuthCookies,
+                            useFfmpeg = hasFfmpeg,
+                            enableRemoteEjs = true,
+                            forceIpv4 = true
+                        )
+                        try {
+                            return runSingleAttempt("pot_fresh", freshPotPlan)
+                        } catch (potErr: Exception) {
+                            if (isCancelled()) throw potErr
+                            lastError = potErr
+                            Log.w(TAG, "Mid-cascade PO Token attempt failed: ${potErr.message}")
+                        }
+                    }
                 }
                 if (!isRetryableFormatOrClientError(errDetail)) {
                     throw errDetail

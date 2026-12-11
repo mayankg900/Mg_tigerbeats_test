@@ -309,9 +309,21 @@ class MainActivity : AppCompatActivity() {
                         null
                     )
                 }
-                if (!PoTokenManager.getCached(applicationContext).hasVisitorData) {
+                val curPot = PoTokenManager.getCached(applicationContext)
+                if (!curPot.hasVisitorData) {
                     PoTokenManager.fetchFreshVisitorData(YouTubeGatewayClient.defaultClient)?.let { vis ->
                         PoTokenManager.save(applicationContext, null, vis, "startup_visitor")
+                    }
+                }
+                if (!curPot.isFresh()) {
+                    PoTokenManager.mintPoTokenAsync(applicationContext) {
+                        val potStatus = PoTokenManager.statusJson(applicationContext)
+                        webView?.post {
+                            webView?.evaluateJavascript(
+                                "if(window.onPoTokenUpdated){window.onPoTokenUpdated($potStatus);}",
+                                null
+                            )
+                        }
                     }
                 }
             } catch (_: Throwable) {}

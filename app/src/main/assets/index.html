@@ -1490,11 +1490,15 @@ html.low-ram-guard *::after {
     <!-- ON-DEVICE YT-DLP × FFMPEG CONVERTER -->
     <div id="v9NativeConverter" class="v13-conv-card rounded-2xl p-3.5 flex flex-col gap-3">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 pb-2.5">
-        <div class="flex items-center gap-2 flex-wrap">
+        <div class="flex items-center gap-1.5 flex-wrap">
           <span class="text-xs font-extrabold tracking-wider text-emerald-300">⚡ ON-DEVICE CONVERTER</span>
           <span id="v9EngineBadge" class="text-[9.5px] mono px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 font-bold">Engine Ready</span>
+          <span id="v9PoTokenBadge" class="text-[9.5px] mono px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-200 font-bold">PO Token: Ready</span>
         </div>
-        <button type="button" id="btnV9UpdateEngine" class="text-[9.5px] mono px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 font-bold hover:bg-cyan-500/25">↻ Update</button>
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="btnV9MintPoToken" class="text-[9.5px] mono px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-200 font-bold hover:bg-amber-500/25">⚡ Mint PO</button>
+          <button type="button" id="btnV9UpdateEngine" class="text-[9.5px] mono px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 font-bold hover:bg-cyan-500/25">↻ Update</button>
+        </div>
       </div>
       <p id="v9EngineDetail" class="text-[9.5px] mono text-slate-400 empty:hidden"></p>
 
@@ -1630,6 +1634,26 @@ html.low-ram-guard *::after {
               <input id="v9TrimEnd" type="number" min="0" step="0.5" placeholder="Full" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs mono text-white outline-none focus:border-emerald-400">
             </label>
           </div>
+        </div>
+      </details>
+      <details id="v9PoTokenBox" class="bg-slate-900/90 border border-amber-500/30 rounded-xl p-2.5">
+        <summary class="cursor-pointer text-[10.5px] mono font-bold text-amber-200 flex items-center justify-between">
+          <span>🔑 PO TOKEN · BOTGUARD · ZERO-LOGIN ENGINE</span>
+          <span id="v9PoSummaryState" class="text-[9.5px] text-slate-400">Auto</span>
+        </summary>
+        <div class="mt-2.5 flex flex-col gap-2">
+          <p id="v9PoDetailText" class="text-[9.5px] mono text-slate-300">Auto-minted on-device via BotGuard + Zero-Login Cobalt/Invidious failover. No login required.</p>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" id="btnV9PoAutoMint" class="daw-btn daw-btn-gold flex-1 py-1.5 px-2.5 text-[10px] font-bold">⚡ AUTO-MINT PO TOKEN</button>
+            <button type="button" id="btnV9PoClear" class="daw-btn py-1.5 px-2.5 text-[10px] font-bold">CLEAR</button>
+          </div>
+          <label class="flex flex-col gap-1 text-[9.5px] text-slate-400">Manual GVS PO Token <span class="text-slate-500">(optional override)</span>
+            <input id="v9ManualGvsPot" type="text" autocomplete="off" placeholder="Optional mweb.gvs / web.gvs PO Token" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] mono text-white outline-none focus:border-amber-400">
+          </label>
+          <label class="flex flex-col gap-1 text-[9.5px] text-slate-400">Manual VisitorData <span class="text-slate-500">(optional override)</span>
+            <input id="v9ManualVisitorData" type="text" autocomplete="off" placeholder="Optional VISITOR_DATA paired with PO Token" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] mono text-white outline-none focus:border-amber-400">
+          </label>
+          <button type="button" id="btnV9PoSaveManual" class="daw-btn daw-btn-emerald w-full py-1.5 px-3 text-[10px] font-bold">SAVE MANUAL PO TOKEN</button>
         </div>
       </details>
       <div class="flex flex-wrap gap-2">
@@ -13686,9 +13710,88 @@ function wireNativeConverter() {
       window.AndroidBridge.updateAndTestSealEngineAsync();
     });
   }
+  window.onPoTokenUpdated = function(st) {
+    const badge = $('v9PoTokenBadge');
+    const summary = $('v9PoSummaryState');
+    const detail = $('v9PoDetailText');
+    const mintBtn = $('btnV9MintPoToken');
+    const autoMintBtn = $('btnV9PoAutoMint');
+    if (mintBtn) { mintBtn.disabled = false; mintBtn.textContent = '⚡ Mint PO'; }
+    if (autoMintBtn) { autoMintBtn.disabled = false; autoMintBtn.textContent = '⚡ AUTO-MINT PO TOKEN'; }
+    if (!st) return;
+    const isFresh = !!st.fresh;
+    const hasPot = !!st.hasPoToken;
+    const hasVis = !!st.hasVisitorData;
+    const age = typeof st.ageMinutes === 'number' && st.ageMinutes >= 0 ? (' · ' + st.ageMinutes + 'm') : '';
+    if (badge) {
+      if (isFresh) {
+        badge.textContent = 'PO Token ✓' + (st.isManual ? ' (Manual)' : ' (Auto)');
+        badge.className = 'text-[9.5px] mono px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 font-bold';
+      } else if (hasVis) {
+        badge.textContent = 'PO: Visitor Ready';
+        badge.className = 'text-[9.5px] mono px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 font-bold';
+      } else {
+        badge.textContent = 'PO: Auto-Mint';
+        badge.className = 'text-[9.5px] mono px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-200 font-bold';
+      }
+    }
+    if (summary) summary.textContent = isFresh ? ('Fresh' + age) : (hasPot ? 'Expired' : 'Auto');
+    if (detail) {
+      const parts = [];
+      parts.push(isFresh ? ('PO Token: Active (' + (st.poTokenPreview || 'verified') + age + ')') : 'PO Token: Auto-mints on demand (zero-login)');
+      parts.push(hasVis ? 'VisitorData ✓' : 'VisitorData: pending');
+      if (st.source && st.source !== 'none') parts.push('Source: ' + st.source);
+      detail.textContent = parts.join(' · ');
+    }
+  };
+  function v9TriggerPoTokenMint() {
+    if (!window.AndroidBridge || typeof window.AndroidBridge.mintPoTokenAsync !== 'function') {
+      toast('BotGuard PO Token minting runs in the installed Android app.', 'err');
+      return;
+    }
+    const mintBtn = $('btnV9MintPoToken');
+    const autoMintBtn = $('btnV9PoAutoMint');
+    const badge = $('v9PoTokenBadge');
+    if (mintBtn) { mintBtn.disabled = true; mintBtn.textContent = 'Minting…'; }
+    if (autoMintBtn) { autoMintBtn.disabled = true; autoMintBtn.textContent = 'MINTING BOTGUARD…'; }
+    if (badge) badge.textContent = 'Minting PO…';
+    window.AndroidBridge.mintPoTokenAsync();
+  }
+  if ($('btnV9MintPoToken')) $('btnV9MintPoToken').addEventListener('click', v9TriggerPoTokenMint);
+  if ($('btnV9PoAutoMint')) $('btnV9PoAutoMint').addEventListener('click', v9TriggerPoTokenMint);
+  if ($('btnV9PoClear')) {
+    $('btnV9PoClear').addEventListener('click', () => {
+      if (window.AndroidBridge && typeof window.AndroidBridge.clearPoToken === 'function') {
+        window.AndroidBridge.clearPoToken();
+        if ($('v9ManualGvsPot')) $('v9ManualGvsPot').value = '';
+        if ($('v9ManualVisitorData')) $('v9ManualVisitorData').value = '';
+        if (typeof window.AndroidBridge.getPoTokenStatus === 'function') {
+          window.onPoTokenUpdated(JSON.parse(window.AndroidBridge.getPoTokenStatus() || '{}'));
+        }
+        toast('Cleared cached PO Token.');
+      }
+    });
+  }
+  if ($('btnV9PoSaveManual')) {
+    $('btnV9PoSaveManual').addEventListener('click', () => {
+      const gvs = ($('v9ManualGvsPot') && $('v9ManualGvsPot').value || '').trim();
+      const vis = ($('v9ManualVisitorData') && $('v9ManualVisitorData').value || '').trim();
+      if (!gvs && !vis) { toast('Paste a PO Token or VisitorData first.', 'err'); return; }
+      if (window.AndroidBridge && typeof window.AndroidBridge.setManualPoTokens === 'function') {
+        window.AndroidBridge.setManualPoTokens(gvs, gvs, vis);
+        if (typeof window.AndroidBridge.getPoTokenStatus === 'function') {
+          window.onPoTokenUpdated(JSON.parse(window.AndroidBridge.getPoTokenStatus() || '{}'));
+        }
+        toast('Saved manual PO Token for yt-dlp & InnerTube.');
+      }
+    });
+  }
   try {
     if (window.AndroidBridge && typeof window.AndroidBridge.getSealEngineStatus === 'function') {
       window.onSealEngineStatusUpdated(JSON.parse(window.AndroidBridge.getSealEngineStatus() || '{}'));
+    }
+    if (window.AndroidBridge && typeof window.AndroidBridge.getPoTokenStatus === 'function') {
+      window.onPoTokenUpdated(JSON.parse(window.AndroidBridge.getPoTokenStatus() || '{}'));
     }
   } catch (_) {}
   v9SyncModeFields();
