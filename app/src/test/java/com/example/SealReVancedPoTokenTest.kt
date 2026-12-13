@@ -490,4 +490,91 @@ class SealReVancedPoTokenTest {
         assertTrue(dualArgs.contains("web.player+MnQ_VID_PLAYER_TOKEN_0987654321098"))
         assertTrue(dualArgs.contains("web_embedded.player+MnQ_VID_PLAYER_TOKEN_0987654321098"))
     }
+
+    @Test
+    fun `SealYtDlpEngine builds super-fast multi-threaded stream-copy and -c_v copy FFmpeg passes`() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val art = java.io.File(ctx.cacheDir, "test_cover.jpg")
+        val inM4a = java.io.File(ctx.cacheDir, "in_audio.m4a")
+        val inWebm = java.io.File(ctx.cacheDir, "in_audio.webm")
+        val inMp4 = java.io.File(ctx.cacheDir, "in_video.mp4")
+        val outMp3 = java.io.File(ctx.cacheDir, "out.mp3")
+        val outM4a = java.io.File(ctx.cacheDir, "out.m4a")
+        val outOpus = java.io.File(ctx.cacheDir, "out.opus")
+        val outFlac = java.io.File(ctx.cacheDir, "out.flac")
+        val outMp4 = java.io.File(ctx.cacheDir, "out.mp4")
+        try {
+            art.writeBytes(ByteArray(2048) { 0x42 })
+            inM4a.writeBytes(ByteArray(128) { 0x11 })
+            inWebm.writeBytes(ByteArray(128) { 0x22 })
+            inMp4.writeBytes(ByteArray(128) { 0x33 })
+
+            // 1. MP3 + Art uses -threads 0, -c:v copy (never slow mjpeg), and fast LAME -compression_level 7
+            val (_, mp3Passes) = SealYtDlpEngine.buildTranscodePasses(
+                ffmpegPath = "/bin/ffmpeg",
+                inputFile = inM4a,
+                outputFile = outMp3,
+                targetFormat = "mp3",
+                bitrateKbps = 320,
+                artworkFile = art
+            )
+            assertEquals("mp3_cover_art", mp3Passes.first().id)
+            val mp3Args = mp3Passes.first().args
+            assertTrue(mp3Args.contains("-threads") && mp3Args[mp3Args.indexOf("-threads") + 1] == "0")
+            assertTrue(mp3Args.contains("-c:v") && mp3Args[mp3Args.indexOf("-c:v") + 1] == "copy")
+            assertFalse(mp3Args.contains("mjpeg"))
+            assertTrue(mp3Args.contains("-compression_level") && mp3Args[mp3Args.indexOf("-compression_level") + 1] == "7")
+
+            // 2. M4A + Art with M4A input uses zero-reencode m4a_copy_art (-c:a copy + -c:v copy)
+            val (_, m4aPasses) = SealYtDlpEngine.buildTranscodePasses(
+                ffmpegPath = "/bin/ffmpeg",
+                inputFile = inM4a,
+                outputFile = outM4a,
+                targetFormat = "m4a",
+                bitrateKbps = 320,
+                artworkFile = art
+            )
+            assertEquals("m4a_copy_art", m4aPasses.first().id)
+            val m4aArgs = m4aPasses.first().args
+            assertTrue(m4aArgs.contains("-c:a") && m4aArgs[m4aArgs.indexOf("-c:a") + 1] == "copy")
+            assertTrue(m4aArgs.contains("-c:v") && m4aArgs[m4aArgs.indexOf("-c:v") + 1] == "copy")
+
+            // 3. OPUS with WebM input uses instant opus_copy (-c:a copy)
+            val (_, opusPasses) = SealYtDlpEngine.buildTranscodePasses(
+                ffmpegPath = "/bin/ffmpeg",
+                inputFile = inWebm,
+                outputFile = outOpus,
+                targetFormat = "opus",
+                bitrateKbps = 192
+            )
+            assertEquals("opus_copy", opusPasses.first().id)
+            assertTrue(opusPasses.first().args.contains("copy"))
+
+            // 4. FLAC uses fast -compression_level 2
+            val (_, flacPasses) = SealYtDlpEngine.buildTranscodePasses(
+                ffmpegPath = "/bin/ffmpeg",
+                inputFile = inM4a,
+                outputFile = outFlac,
+                targetFormat = "flac"
+            )
+            val flacArgs = flacPasses.first().args
+            assertTrue(flacArgs.contains("-compression_level") && flacArgs[flacArgs.indexOf("-compression_level") + 1] == "2")
+
+            // 5. MP4 at 720p when input is already 720p uses instant mp4_copy_all (-c copy) instead of libx264
+            val (_, mp4NoScalePasses) = SealYtDlpEngine.buildTranscodePasses(
+                ffmpegPath = "/bin/ffmpeg",
+                inputFile = inMp4,
+                outputFile = outMp4,
+                targetFormat = "mp4",
+                maxHeight = 720,
+                inputVideoHeight = 720
+            )
+            assertEquals("mp4_copy_all", mp4NoScalePasses.first().id)
+            assertTrue(mp4NoScalePasses.first().args.contains("-c"))
+            assertTrue(mp4NoScalePasses.any { it.id == "mp4_libx264" && it.args.contains("ultrafast") })
+        } finally {
+            art.delete(); inM4a.delete(); inWebm.delete(); inMp4.delete()
+            outMp3.delete(); outM4a.delete(); outOpus.delete(); outFlac.delete(); outMp4.delete()
+        }
+    }
 }

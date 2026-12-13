@@ -303,7 +303,7 @@
       osc2.stop(time + stepDur * 2.2);
     }
 
-    // Deep boAt-grade 808 Sub Bass
+    // Deep TIGERBEATS-grade 808 Sub Bass
     const bassNote = Number(bass[stepIdx % 16]) || 0;
     if (bassNote >= 24) {
       const osc = ctx.createOscillator();
@@ -859,11 +859,127 @@
 
     function cleanTrackQuery(rawTitle) {
       return String(rawTitle || '')
-        .replace(/\(official.*?\)|\[official.*?\]|\(lyrics.*?\)|\[lyrics.*?\]|\(audio.*?\)|\(music video.*?\)|\|.*$/gi, '')
+        .replace(/\.(mp3|m4a|wav|flac|ogg|opus|aac|webm|mp4)$/i, '')
+        .replace(/\(official.*?\)|\[official.*?\]|\(lyrics.*?\)|\[lyrics.*?\]|\(audio.*?\)|\(music video.*?\)|\(slowed.*?\)|\[4k.*?\]|\|.*$/gi, '')
         .replace(/Armaco MG Audio\s*[—-]\s*No Track Loaded/i, '')
+        .replace(/_/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
     }
+
+    function collectActiveTrackLyricsContext() {
+      const titleEl = document.getElementById('v7PlayerTitle');
+      const artistEl = document.getElementById('v7PlayerArtist');
+      const durEl = document.getElementById('v7TimeDur');
+      const rawTitle = (titleEl ? titleEl.textContent : '').trim();
+      let rawArtist = (artistEl ? artistEl.textContent : '').trim();
+      if (/^(TigerBeats Studio|Local Audio|Unknown|ARMaco|ARMAC-O|No Track)/i.test(rawArtist)) {
+        rawArtist = '';
+      }
+      const durationSec = Math.round(parseTimeToSec(durEl ? durEl.textContent : '0:00')) || 0;
+      let videoId = '';
+      let trackUri = '';
+      try {
+        const s = window.S;
+        if (s) {
+          if (s.currentYtId) videoId = String(s.currentYtId);
+          if (s.currentTrackUri) trackUri = String(s.currentTrackUri);
+          if (typeof window.getV7LibraryItems === 'function' && s.currentCrateId) {
+            const curItem = window.getV7LibraryItems().find((it) => it && it.id === s.currentCrateId);
+            if (curItem) {
+              if (!rawArtist && curItem.artist) rawArtist = String(curItem.artist);
+              if (!videoId && curItem.ytId) videoId = String(curItem.ytId);
+              if (!trackUri && curItem.uri) trackUri = String(curItem.uri);
+            }
+          }
+        }
+      } catch (_) {}
+      const cleaned = cleanTrackQuery(rawTitle);
+      return { rawTitle, rawArtist, cleaned, durationSec, videoId, trackUri };
+    }
+
+    function openLyricsBrowserForCurrentTrack(hintOverride) {
+      const ctx = collectActiveTrackLyricsContext();
+      const query = String(hintOverride || ctx.cleaned || ctx.rawTitle || '').trim();
+      if (window.AndroidBridge && typeof window.AndroidBridge.openInbuiltLyricsBrowser === 'function') {
+        try {
+          window.AndroidBridge.openInbuiltLyricsBrowser(query, ctx.rawTitle || query, ctx.rawArtist || '');
+          return;
+        } catch (_) {}
+      }
+      if (typeof window.toast === 'function') {
+        window.toast('Tap ✎ to paste lyrics or ↻ to retry.');
+      }
+    }
+
+    function renderLyricsNotFoundFallback(cleaned, searchHint) {
+      if (!lyricsBody) return;
+      lyricsBody.innerHTML = '';
+      const wrap = document.createElement('div');
+      wrap.className = 'flex flex-col items-center justify-center gap-2.5 py-4 px-3 text-center';
+
+      const msg = document.createElement('p');
+      msg.className = 'tb-lyric-empty';
+      msg.textContent = 'Automatic providers could not match this track yet. Open the Inbuilt Browser to grab lyrics in 1 tap!';
+      wrap.appendChild(msg);
+
+      const btnRow = document.createElement('div');
+      btnRow.className = 'flex flex-wrap items-center justify-center gap-2';
+
+      const btnBrowse = document.createElement('button');
+      btnBrowse.type = 'button';
+      btnBrowse.className = 'daw-btn v11-util-pill py-2 px-3.5 text-xs font-extrabold rounded-full';
+      btnBrowse.textContent = '🌐 Open Inbuilt Lyrics Browser';
+      btnBrowse.addEventListener('click', () => openLyricsBrowserForCurrentTrack(searchHint || cleaned));
+
+      const btnRetry = document.createElement('button');
+      btnRetry.type = 'button';
+      btnRetry.className = 'daw-btn v11-util-pill py-2 px-3 text-xs font-semibold rounded-full';
+      btnRetry.textContent = '↻ Retry Harsh Scan';
+      btnRetry.addEventListener('click', () => fetchLiveLyrics(true));
+
+      btnRow.append(btnBrowse, btnRetry);
+      wrap.appendChild(btnRow);
+      lyricsBody.appendChild(wrap);
+    }
+
+    const pendingLyricsCallbacks = new Map();
+    let activeLyricsRequestSeq = 0;
+
+    function decodeBase64JsonSafe(b64) {
+      const bin = atob(String(b64 || ''));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return JSON.parse(new TextDecoder('utf-8').decode(bytes));
+    }
+
+    window.__onArmacoLyricsResult = (cbId, b64) => {
+      const resolve = pendingLyricsCallbacks.get(cbId);
+      if (!resolve) return;
+      pendingLyricsCallbacks.delete(cbId);
+      try {
+        resolve(decodeBase64JsonSafe(b64));
+      } catch (_) {
+        resolve({ ok: false });
+      }
+    };
+
+    window.__onArmacoBrowserLyricsCaptured = (b64) => {
+      try {
+        const res = decodeBase64JsonSafe(b64);
+        const text = (res && (res.syncedLyrics || res.plainLyrics)) || '';
+        if (!text.trim()) return;
+        const ctx = collectActiveTrackLyricsContext();
+        const key = ctx.cleaned || res.title || loadedLyricsTrack;
+        if (key) {
+          writeCustomLrc(key, text);
+          loadedLyricsTrack = key;
+        }
+        const label = `${res.title || key || 'Lyrics'}${res.source ? ' · ' + res.source : ''}`;
+        renderLyricsText(text, label);
+        if (typeof window.toast === 'function') window.toast('🎙 Lyrics loaded from Inbuilt Browser!');
+      } catch (_) {}
+    };
 
     function renderLyricsText(rawText, subtitleLabel) {
       if (!lyricsBody || !lyricsMeta) return;
@@ -902,15 +1018,14 @@
           lyricsBody.appendChild(p);
         });
       } else {
-        lyricsBody.innerHTML = '<p class="tb-lyric-empty">No lyrics yet. Tap ✎ or 📂 to add.</p>';
+        renderLyricsNotFoundFallback(loadedLyricsTrack, loadedLyricsTrack);
       }
     }
 
     async function fetchLiveLyrics(forceReload) {
       if (!lyricsBody || !lyricsMeta) return;
-      const titleEl = document.getElementById('v7PlayerTitle');
-      const rawTitle = (titleEl ? titleEl.textContent : '').trim();
-      const cleaned = cleanTrackQuery(rawTitle);
+      const ctx = collectActiveTrackLyricsContext();
+      const cleaned = ctx.cleaned;
       if (!cleaned) {
         lyricsMeta.textContent = 'Lyrics';
         lyricsBody.innerHTML = '<p class="tb-lyric-empty">Select a song to view lyrics.</p>';
@@ -920,17 +1035,70 @@
       loadedLyricsTrack = cleaned;
       syncedLines = [];
       activeLineIndex = -1;
+      const mySeq = ++activeLyricsRequestSeq;
 
-      // Prefer user-saved custom LRC / lyrics first unless force-reloading from LRCLIB
+      // 1) User-saved custom LRC / browser-captured lyrics first unless force-reloading
       const customMap = readCustomLrcMap();
       if (!forceReload && customMap[cleaned]) {
-        renderLyricsText(customMap[cleaned], cleaned);
+        renderLyricsText(customMap[cleaned], `${cleaned} · Saved`);
         return;
       }
 
-      lyricsMeta.textContent = cleaned;
-      lyricsBody.innerHTML = '<p class="tb-lyric-empty mono">Loading…</p>';
+      // 2) Instant offline Studio Session synced LRC lyrics (e.g., Guzaarish Nights Studio Session)
+      const builtinLyrics = window.__TB_BUILTIN_LYRICS;
+      if (builtinLyrics && typeof builtinLyrics === 'object') {
+        const lowerTitle = cleaned.toLowerCase();
+        const curCrate = String((window.S && window.S.currentCrateId) || '').toLowerCase();
+        const matchedEntry = builtinLyrics[curCrate] || Object.values(builtinLyrics).find(
+          (entry) => entry && entry.match && entry.match.test(lowerTitle)
+        );
+        if (matchedEntry && matchedEntry.lrc) {
+          renderLyricsText(matchedEntry.lrc, matchedEntry.meta || (cleaned + ' · Studio Session Lyrics'));
+          return;
+        }
+      }
 
+      lyricsMeta.textContent = `${cleaned} · Scanning sources…`;
+      lyricsBody.innerHTML = '<p class="tb-lyric-empty mono">Scanning local tags, LRCLIB, Captions, Genius &amp; Lyrist…</p>';
+
+      // 3) Native Harsh-Condition Multi-Tier Engine (Offline Cache + Embedded ID3/MP4 + 5 Parallel Providers)
+      if (window.AndroidBridge && typeof window.AndroidBridge.fetchHarshLyricsAsync === 'function') {
+        try {
+          const nativeRes = await new Promise((resolve) => {
+            const cbId = 'lyr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+            const timer = setTimeout(() => {
+              pendingLyricsCallbacks.delete(cbId);
+              resolve({ ok: false });
+            }, 11500);
+            pendingLyricsCallbacks.set(cbId, (payload) => {
+              clearTimeout(timer);
+              resolve(payload || { ok: false });
+            });
+            window.AndroidBridge.fetchHarshLyricsAsync(
+              ctx.rawTitle || cleaned,
+              ctx.rawArtist || '',
+              ctx.durationSec || 0,
+              ctx.videoId || '',
+              ctx.trackUri || '',
+              !!forceReload,
+              cbId
+            );
+          });
+
+          if (mySeq !== activeLyricsRequestSeq) return;
+          if (nativeRes && nativeRes.ok && (nativeRes.syncedLyrics || nativeRes.plainLyrics)) {
+            const metaTitle = nativeRes.title || cleaned;
+            const metaArtist = nativeRes.artist ? ` · ${nativeRes.artist}` : '';
+            const metaSrc = nativeRes.source ? ` (${nativeRes.source}${nativeRes.fromCache ? ' · Offline' : ''})` : '';
+            renderLyricsText(nativeRes.syncedLyrics || nativeRes.plainLyrics, `${metaTitle}${metaArtist}${metaSrc}`);
+            return;
+          }
+          renderLyricsNotFoundFallback(cleaned, (nativeRes && nativeRes.searchHint) || cleaned);
+          return;
+        } catch (_) {}
+      }
+
+      // 4) Web/Desktop Fallback (LRCLIB direct search)
       const apiUrl = 'https://lrclib.net/api/search?q=' + encodeURIComponent(cleaned);
       const isAndroid = !!(window.AndroidBridge && typeof window.AndroidBridge.isAndroidApp === 'function');
       const fetchUrl = isAndroid ? ('/__cors_proxy__?url=' + encodeURIComponent(apiUrl)) : apiUrl;
@@ -939,17 +1107,19 @@
         const res = await fetch(fetchUrl, { signal: AbortSignal.timeout(7000) });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const list = await res.json();
+        if (mySeq !== activeLyricsRequestSeq) return;
         if (!Array.isArray(list) || list.length === 0) {
-          lyricsBody.innerHTML = '<p class="tb-lyric-empty">No synced lyrics found. Tap ✎ or 📂 to add.</p>';
+          renderLyricsNotFoundFallback(cleaned, cleaned);
           return;
         }
         const best = list.find((x) => x && x.syncedLyrics) || list.find((x) => x && x.plainLyrics) || list[0];
         const metaTxt = `${best.trackName || cleaned}${best.artistName ? ' · ' + best.artistName : ''}`;
         if (best.syncedLyrics) renderLyricsText(best.syncedLyrics, metaTxt);
         else if (best.plainLyrics) renderLyricsText(best.plainLyrics, metaTxt);
-        else lyricsBody.innerHTML = '<p class="tb-lyric-empty">Instrumental</p>';
+        else renderLyricsNotFoundFallback(cleaned, cleaned);
       } catch (_) {
-        lyricsBody.innerHTML = '<p class="tb-lyric-empty">Tap ↻ to retry or ✎ to paste LRC.</p>';
+        if (mySeq !== activeLyricsRequestSeq) return;
+        renderLyricsNotFoundFallback(cleaned, cleaned);
       }
     }
 
@@ -1069,6 +1239,7 @@
     });
     btnLyrics.addEventListener('click', () => setPlayerStage(activeStage === 'lyrics' ? 'deck' : 'lyrics'));
 
+    document.getElementById('btnTbLyricsBrowser')?.addEventListener('click', () => openLyricsBrowserForCurrentTrack());
     document.getElementById('btnTbLyricsRefresh')?.addEventListener('click', () => fetchLiveLyrics(true));
     document.getElementById('btnTbLyricsEdit')?.addEventListener('click', () => {
       if (!editorPane || !editorArea) return;
@@ -1092,9 +1263,13 @@
       fetchLiveLyrics(true);
     });
     document.getElementById('btnTbLyricsSave')?.addEventListener('click', () => {
-      const cleaned = cleanTrackQuery(document.getElementById('v7PlayerTitle')?.textContent || '');
+      const ctx = collectActiveTrackLyricsContext();
+      const cleaned = ctx.cleaned;
       const text = (editorArea ? editorArea.value : '').trim();
       writeCustomLrc(cleaned, text);
+      if (text && window.AndroidBridge && typeof window.AndroidBridge.saveCustomLyricsToNativeCache === 'function') {
+        try { window.AndroidBridge.saveCustomLyricsToNativeCache(ctx.rawTitle || cleaned, ctx.rawArtist || '', text, 'Custom'); } catch (_) {}
+      }
       if (editorPane) editorPane.classList.add('hidden');
       renderLyricsText(text, cleaned || 'Lyrics');
     });
@@ -1108,8 +1283,12 @@
         if (!file) return;
         try {
           const content = await file.text();
-          const cleaned = cleanTrackQuery(document.getElementById('v7PlayerTitle')?.textContent || '');
+          const ctx = collectActiveTrackLyricsContext();
+          const cleaned = ctx.cleaned;
           writeCustomLrc(cleaned, content);
+          if (content && window.AndroidBridge && typeof window.AndroidBridge.saveCustomLyricsToNativeCache === 'function') {
+            try { window.AndroidBridge.saveCustomLyricsToNativeCache(ctx.rawTitle || cleaned, ctx.rawArtist || '', content, 'Imported .lrc'); } catch (_) {}
+          }
           renderLyricsText(content, cleaned || file.name);
         } catch (_) {}
         lrcFileInput.value = '';
@@ -1183,7 +1362,7 @@
       const rv = readRv();
       if (btnSponsor) {
         const on = rv.sponsorBlockEnabled !== false;
-        btnSponsor.textContent = on ? '⏭ SponsorBlock: ON' : '⏭ SponsorBlock: OFF';
+        btnSponsor.textContent = on ? '⏭ Smart Skip: ON' : '⏭ Smart Skip: OFF';
         btnSponsor.classList.toggle('is-active', on);
       }
       if (btnSilence) {
@@ -1545,6 +1724,413 @@
     syncLoop();
   }
 
+  // 10. Aurora Sakura Realistic Beat-Reactive Firefly ("Jugnu") Group Engine
+  //     5 organic firefly clusters hovering across the moonlit waterfall, foliage & rose-petal lake.
+  //     Live song beats, bass/mid/treble frequency energy & playback speed dynamically control
+  //     their flight velocity, swarm swirl, bioluminescent flash frequency, and subtle water glints.
+  function initAuroraSakuraJugnuGroups() {
+    if (document.getElementById('tbAuroraJugnuCanvas')) return;
+    const canvas = document.createElement('canvas');
+    canvas.id = 'tbAuroraJugnuCanvas';
+    canvas.setAttribute('aria-hidden', 'true');
+    document.body.prepend(canvas);
+
+    const ctx = canvas.getContext('2d', { alpha: true });
+    if (!ctx) return;
+
+    let W = 360;
+    let H = 640;
+    let rafId = null;
+    let lastFrameMs = 0;
+
+    // Reusable FFT scratch buffer (zero per-frame allocations)
+    let fftBins = new Uint8Array(64);
+    let smoothBass = 0;
+    let smoothMid = 0;
+    let smoothHigh = 0;
+    let bassAverage = 0.08;
+    let beatPulse = 0;
+    let beatEnergyHold = 0;
+    let syntheticBeatClock = 0;
+
+    // 5 natural landscape anchor zones aligned with the Aurora Sakura waterfall & rose-petal lake scene
+    const GROUP_ANCHORS = [
+      { rx: 0.36, ry: 0.38, spreadX: 0.13, spreadY: 0.10, count: 8, hueBias: 0 }, // Waterfall mist & glow
+      { rx: 0.14, ry: 0.44, spreadX: 0.11, spreadY: 0.14, count: 7, hueBias: 0 }, // Left moonlit shoreline trees
+      { rx: 0.84, ry: 0.42, spreadX: 0.11, spreadY: 0.13, count: 7, hueBias: 1 }, // Right foliage & coupe ledge
+      { rx: 0.50, ry: 0.78, spreadX: 0.28, spreadY: 0.12, count: 9, hueBias: 0 }, // Floating crimson rose-petal lake
+      { rx: 0.64, ry: 0.22, spreadX: 0.18, spreadY: 0.09, count: 6, hueBias: 2 }  // High aurora canopy drift
+    ];
+
+    const groups = [];
+    const fireflies = [];
+
+    // Pre-rendered soft bioluminescent glow sprites for razor-smooth 60fps performance
+    function createGlowSprite(coreHex, innerRgba, midRgba, outerRgba) {
+      const sp = document.createElement('canvas');
+      sp.width = 48;
+      sp.height = 48;
+      const gctx = sp.getContext('2d');
+      const g = gctx.createRadialGradient(24, 24, 0.5, 24, 24, 24);
+      g.addColorStop(0.0, coreHex);
+      g.addColorStop(0.16, innerRgba);
+      g.addColorStop(0.45, midRgba);
+      g.addColorStop(1.0, outerRgba);
+      gctx.fillStyle = g;
+      gctx.fillRect(0, 0, 48, 48);
+      return sp;
+    }
+
+    const SPRITE_JUGNU_GOLD = createGlowSprite(
+      'rgba(255, 255, 232, 1.0)',
+      'rgba(232, 255, 118, 0.92)',
+      'rgba(217, 249, 75, 0.30)',
+      'rgba(190, 242, 100, 0.0)'
+    );
+    const SPRITE_JUGNU_AMBER = createGlowSprite(
+      'rgba(255, 251, 224, 1.0)',
+      'rgba(253, 224, 71, 0.90)',
+      'rgba(245, 158, 11, 0.28)',
+      'rgba(245, 158, 11, 0.0)'
+    );
+    const SPRITE_JUGNU_SAKURA = createGlowSprite(
+      'rgba(255, 248, 252, 1.0)',
+      'rgba(255, 196, 228, 0.88)',
+      'rgba(244, 114, 182, 0.24)',
+      'rgba(192, 132, 252, 0.0)'
+    );
+
+    function resize() {
+      W = Math.max(240, Math.min(720, Math.round(window.innerWidth || 360)));
+      H = Math.max(420, Math.min(1280, Math.round(window.innerHeight || 640)));
+      canvas.width = W;
+      canvas.height = H;
+    }
+
+    function seedFireflyGroups() {
+      groups.length = 0;
+      fireflies.length = 0;
+      for (let gIdx = 0; gIdx < GROUP_ANCHORS.length; gIdx++) {
+        const cfg = GROUP_ANCHORS[gIdx];
+        const grp = {
+          baseX: cfg.rx * W,
+          baseY: cfg.ry * H,
+          x: cfg.rx * W,
+          y: cfg.ry * H,
+          spreadX: cfg.spreadX * W,
+          spreadY: cfg.spreadY * H,
+          driftPhaseX: Math.random() * Math.PI * 2,
+          driftPhaseY: Math.random() * Math.PI * 2,
+          driftSpeed: 0.28 + Math.random() * 0.24,
+          swirlDir: gIdx % 2 === 0 ? 1 : -1
+        };
+        groups.push(grp);
+
+        for (let i = 0; i < cfg.count; i++) {
+          const depth = 0.48 + Math.random() * 0.72; // 0.48 (far) .. 1.20 (near)
+          const angle = Math.random() * Math.PI * 2;
+          const dist = Math.sqrt(Math.random());
+          const startX = grp.baseX + Math.cos(angle) * grp.spreadX * dist;
+          const startY = grp.baseY + Math.sin(angle) * grp.spreadY * dist;
+
+          // Realistic natural firefly spectrum: mostly chartreuse-gold & warm amber, tiny sakura aurora sparkle on high cluster
+          let sprite = SPRITE_JUGNU_GOLD;
+          const rTone = Math.random();
+          if (cfg.hueBias === 2 && rTone < 0.34) sprite = SPRITE_JUGNU_SAKURA;
+          else if (rTone < 0.38) sprite = SPRITE_JUGNU_AMBER;
+
+          fireflies.push({
+            groupIdx: gIdx,
+            x: startX,
+            y: startY,
+            prevX: startX,
+            prevY: startY,
+            vx: (Math.random() - 0.5) * 0.45,
+            vy: (Math.random() - 0.5) * 0.45,
+            depth,
+            baseSize: (5.5 + Math.random() * 6.5) * depth,
+            wingPhase: Math.random() * Math.PI * 2,
+            wanderPhase: Math.random() * Math.PI * 2,
+            wanderFreq: 0.7 + Math.random() * 0.9,
+            // Photinus pyralis realistic asymmetric flash cycle (sharp warm-up, smooth exponential tail)
+            blinkPhase: Math.random() * Math.PI * 2,
+            blinkRate: 0.75 + Math.random() * 0.85,
+            beatSensitivity: 0.65 + Math.random() * 0.55,
+            flashBoost: 0,
+            sprite
+          });
+        }
+      }
+    }
+
+    function isJugnuAllowed() {
+      const root = document.documentElement;
+      return root.classList.contains('armaco-violet-theme') &&
+        !root.classList.contains('low-ram-guard') &&
+        !document.hidden;
+    }
+
+    function sampleSongBeatAndFrequency(dtSec) {
+      let bass = 0;
+      let mid = 0;
+      let high = 0;
+      let playing = false;
+      let rateMul = 1.0;
+
+      try {
+        const S = window.S;
+        playing = !!(
+          (S && (S.playing || S.isPlaying)) ||
+          window.__armacoGeminiSynthPlaying ||
+          document.querySelector('#v7Deck.is-playing-deck')
+        );
+        const rawRate = Number((S && (S.rate || S.playbackRate)) || 1.0);
+        if (Number.isFinite(rawRate) && rawRate >= 0.5 && rawRate <= 2.2) {
+          rateMul = rawRate;
+        }
+
+        const analyser = S && (S.analyserOut || S.analyser);
+        let gotLiveFft = false;
+        if (playing && analyser && typeof analyser.getByteFrequencyData === 'function') {
+          const binCount = analyser.frequencyBinCount || 64;
+          if (fftBins.length !== binCount) fftBins = new Uint8Array(binCount);
+          analyser.getByteFrequencyData(fftBins);
+
+          // Split spectrum: Sub/Kick Bass (bins 1..10), Vocal/Mid (bins 11..44), Shimmer/High (bins 45..110)
+          const bEnd = Math.min(binCount, 12);
+          const mEnd = Math.min(binCount, 48);
+          const hEnd = Math.min(binCount, 120);
+          let bSum = 0, mSum = 0, hSum = 0;
+          for (let i = 1; i < bEnd; i++) bSum += fftBins[i];
+          for (let i = bEnd; i < mEnd; i++) mSum += fftBins[i];
+          for (let i = mEnd; i < hEnd; i++) hSum += fftBins[i];
+
+          bass = bEnd > 1 ? bSum / ((bEnd - 1) * 255) : 0;
+          mid = mEnd > bEnd ? mSum / ((mEnd - bEnd) * 255) : 0;
+          high = hEnd > mEnd ? hSum / ((hEnd - mEnd) * 255) : 0;
+          if (bass + mid + high > 0.03) gotLiveFft = true;
+        }
+
+        // Native ExoPlayer / hardware playback fallback (syncs smoothly to S.curBass + musical tempo pulse)
+        if (playing && !gotLiveFft) {
+          syntheticBeatClock += dtSec * rateMul;
+          const nativeBass = Number(S && S.curBass);
+          const beatCycle = (syntheticBeatClock * 2.02) % 1.0; // ~121 BPM organic groove pulse
+          const kickEnv = Math.exp(-beatCycle * 6.5);
+          const snareEnv = Math.exp(-(((syntheticBeatClock * 2.02 + 0.5) % 1.0)) * 8.0);
+          const grooveSwirl = 0.5 + 0.5 * Math.sin(syntheticBeatClock * 1.35);
+
+          if (Number.isFinite(nativeBass) && nativeBass > 0.02) {
+            bass = Math.min(1.0, nativeBass * 0.85 + kickEnv * 0.25);
+          } else {
+            bass = 0.16 + kickEnv * 0.56;
+          }
+          mid = 0.18 + snareEnv * 0.36 + grooveSwirl * 0.18;
+          high = 0.12 + 0.28 * Math.abs(Math.sin(syntheticBeatClock * 4.3)) + kickEnv * 0.22;
+        }
+      } catch (_) {}
+
+      // Smooth envelopes + Beat Onset Detector (flux over rolling bass floor)
+      smoothBass += (bass - smoothBass) * Math.min(1, dtSec * 14);
+      smoothMid += (mid - smoothMid) * Math.min(1, dtSec * 11);
+      smoothHigh += (high - smoothHigh) * Math.min(1, dtSec * 13);
+
+      bassAverage += (smoothBass - bassAverage) * Math.min(1, dtSec * 2.4);
+      const flux = smoothBass - bassAverage * 1.16;
+      if (playing && flux > 0.055 && smoothBass > 0.18) {
+        const hitStrength = Math.min(1.0, flux * 3.8);
+        beatPulse = Math.max(beatPulse, hitStrength);
+        beatEnergyHold = Math.min(1.0, beatEnergyHold + hitStrength * 0.45);
+      } else {
+        beatPulse = Math.max(0, beatPulse - dtSec * 3.4);
+        beatEnergyHold = Math.max(0, beatEnergyHold - dtSec * 0.85);
+      }
+
+      return {
+        playing,
+        rateMul,
+        bass: smoothBass,
+        mid: smoothMid,
+        high: smoothHigh,
+        beat: beatPulse,
+        energy: playing ? Math.min(1.0, smoothBass * 0.50 + smoothMid * 0.32 + smoothHigh * 0.18) : 0
+      };
+    }
+
+    function tick(now) {
+      if (!isJugnuAllowed()) {
+        rafId = null;
+        return;
+      }
+      rafId = requestAnimationFrame(tick);
+      if (lastFrameMs && now - lastFrameMs < 24) return; // Smooth ~40fps battery-friendly silk
+      const dtSec = lastFrameMs ? Math.min(0.06, Math.max(0.012, (now - lastFrameMs) / 1000)) : 0.025;
+      lastFrameMs = now;
+
+      const audio = sampleSongBeatAndFrequency(dtSec);
+
+      // Dynamic speed & flash frequency driven directly by song beat, frequency energy & playback speed
+      const speedMul = audio.playing
+        ? (0.95 + audio.energy * 1.55 + audio.beat * 1.35) * audio.rateMul
+        : 0.62;
+      const blinkFreqMul = audio.playing
+        ? (1.15 + audio.mid * 1.25 + audio.high * 1.10 + audio.beat * 0.95) * audio.rateMul
+        : 0.72;
+
+      // Update each firefly group's organic wandering cluster center
+      for (let gIdx = 0; gIdx < groups.length; gIdx++) {
+        const grp = groups[gIdx];
+        const cfg = GROUP_ANCHORS[gIdx];
+        grp.baseX = cfg.rx * W;
+        grp.baseY = cfg.ry * H;
+        grp.spreadX = cfg.spreadX * W;
+        grp.spreadY = cfg.spreadY * H;
+
+        grp.driftPhaseX += dtSec * grp.driftSpeed * (0.75 + speedMul * 0.42);
+        grp.driftPhaseY += dtSec * (grp.driftSpeed * 1.27) * (0.75 + speedMul * 0.42);
+
+        const roamX = Math.sin(grp.driftPhaseX) * (W * 0.055) + Math.cos(grp.driftPhaseX * 0.53) * (W * 0.025);
+        const roamY = Math.cos(grp.driftPhaseY) * (H * 0.032) - audio.beat * 10 * grp.swirlDir;
+        grp.x = grp.baseX + roamX;
+        grp.y = grp.baseY + roamY;
+      }
+
+      ctx.clearRect(0, 0, W, H);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+
+      for (let i = 0; i < fireflies.length; i++) {
+        const f = fireflies[i];
+        const grp = groups[f.groupIdx];
+        f.prevX = f.x;
+        f.prevY = f.y;
+
+        // Organic wing-curl wandering + gentle cluster spring cohesion + subtle orbital swirl on beats
+        f.wanderPhase += dtSec * f.wanderFreq * speedMul;
+        const dxToGroup = grp.x - f.x;
+        const dyToGroup = grp.y - f.y;
+        const normDist = Math.hypot(dxToGroup / Math.max(1, grp.spreadX), dyToGroup / Math.max(1, grp.spreadY));
+
+        // Pull back gently if drifting outside group envelope
+        const pull = normDist > 0.75 ? (0.45 + normDist * 0.75) : 0.18;
+        const swirlAngle = Math.atan2(dyToGroup, dxToGroup) + Math.PI * 0.5 * grp.swirlDir;
+        const swirlForce = (14 + audio.energy * 26 + audio.beat * 34) * f.depth;
+
+        const curlX = Math.cos(f.wanderPhase * 1.7 + f.wingPhase) * 24 + Math.cos(swirlAngle) * swirlForce * 0.35;
+        const curlY = Math.sin(f.wanderPhase * 1.35 + f.wingPhase) * 20 + Math.sin(swirlAngle) * swirlForce * 0.25 - audio.beat * 14;
+
+        f.vx += (dxToGroup * pull * 0.55 + curlX) * dtSec * 0.55;
+        f.vy += (dyToGroup * pull * 0.55 + curlY) * dtSec * 0.55;
+
+        // Beat transient wing-flutter impulse
+        if (audio.beat > 0.32 && Math.random() < 0.22 * f.beatSensitivity) {
+          const kickAng = Math.random() * Math.PI * 2;
+          const kickMag = (18 + audio.beat * 44) * f.depth;
+          f.vx += Math.cos(kickAng) * kickMag * dtSec * 4.2;
+          f.vy += (Math.sin(kickAng) * kickMag - 12) * dtSec * 4.2;
+          f.flashBoost = Math.min(1.0, f.flashBoost + audio.beat * 0.75);
+        }
+
+        // Air damping + velocity clamp scaled by live song speed
+        const damp = Math.pow(0.92, dtSec * 60);
+        f.vx *= damp;
+        f.vy *= damp;
+        const maxV = (26 + speedMul * 32) * f.depth;
+        const vMag = Math.hypot(f.vx, f.vy);
+        if (vMag > maxV) {
+          const s = maxV / vMag;
+          f.vx *= s;
+          f.vy *= s;
+        }
+
+        f.x += f.vx * dtSec * (0.95 + speedMul * 0.45);
+        f.y += f.vy * dtSec * (0.95 + speedMul * 0.45);
+
+        // Soft screen boundary cushion
+        if (f.x < 8) { f.x = 8; f.vx = Math.abs(f.vx) * 0.6; }
+        else if (f.x > W - 8) { f.x = W - 8; f.vx = -Math.abs(f.vx) * 0.6; }
+        if (f.y < 14) { f.y = 14; f.vy = Math.abs(f.vy) * 0.6; }
+        else if (f.y > H - 14) { f.y = H - 14; f.vy = -Math.abs(f.vy) * 0.6; }
+
+        // Authentic firefly flash envelope: quick warm peak + dark rest pause, accelerated by song frequency
+        f.blinkPhase = (f.blinkPhase + dtSec * f.blinkRate * blinkFreqMul * 1.45) % (Math.PI * 2);
+        f.flashBoost = Math.max(0, f.flashBoost - dtSec * 2.1);
+
+        const rawWave = Math.sin(f.blinkPhase);
+        // Asymmetric biological pulse: bright lantern glow during positive crest, dim ember during trough
+        const bioPulse = rawWave > 0 ? Math.pow(rawWave, 1.45) : 0.08 + 0.08 * (1 + rawWave);
+        const glowIntensity = Math.min(
+          1.0,
+          0.14 + bioPulse * 0.68 + f.flashBoost * 0.48 + audio.beat * 0.24 * f.beatSensitivity + audio.high * 0.16
+        );
+
+        const radius = f.baseSize * (0.72 + glowIntensity * 0.56 + audio.bass * 0.22);
+
+        // Subtle luminous flight micro-trail during fast beat swoops
+        if (vMag > 24 && glowIntensity > 0.42) {
+          ctx.strokeStyle = `rgba(232, 255, 130, ${(glowIntensity * 0.22).toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.8, 1.4 * f.depth);
+          ctx.beginPath();
+          ctx.moveTo(f.prevX, f.prevY);
+          ctx.lineTo(f.x, f.y);
+          ctx.stroke();
+        }
+
+        // Draw realistic layered bioluminescent aura + crisp pinpoint insect lantern core
+        ctx.globalAlpha = Math.min(0.96, glowIntensity * (0.65 + f.depth * 0.35));
+        ctx.drawImage(f.sprite, f.x - radius, f.y - radius, radius * 2, radius * 2);
+
+        if (glowIntensity > 0.35) {
+          ctx.globalAlpha = Math.min(1.0, glowIntensity);
+          ctx.fillStyle = '#FFFFF0';
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, Math.max(0.85, 1.45 * f.depth * (0.8 + glowIntensity * 0.35)), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Whisper-soft mirrored reflection glint on the lower rose-petal lake surface
+        if (f.y > H * 0.62 && glowIntensity > 0.38) {
+          const reflY = f.y + (10 + (1.2 - f.depth) * 10);
+          if (reflY < H - 4) {
+            ctx.globalAlpha = glowIntensity * 0.16;
+            ctx.drawImage(f.sprite, f.x - radius * 1.15, reflY - radius * 0.28, radius * 2.3, radius * 0.56);
+          }
+        }
+      }
+
+      ctx.restore();
+    }
+
+    function syncLoop() {
+      if (isJugnuAllowed()) {
+        if (!rafId) {
+          resize();
+          if (!fireflies.length) seedFireflyGroups();
+          lastFrameMs = 0;
+          rafId = requestAnimationFrame(tick);
+        }
+      } else if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+        ctx.clearRect(0, 0, W, H);
+      }
+    }
+
+    resize();
+    seedFireflyGroups();
+    window.addEventListener('resize', () => {
+      resize();
+      if (!fireflies.length) seedFireflyGroups();
+    }, { passive: true });
+    document.addEventListener('visibilitychange', syncLoop);
+    try {
+      const mo = new MutationObserver(syncLoop);
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    } catch (_) {}
+    window.__tbSyncAuroraJugnu = syncLoop;
+    syncLoop();
+  }
+
   function initMgArmacoSystemAudioButton() {
     const btn = document.getElementById('btnV7MgArmacoSystem');
     const stateEl = document.getElementById('v7MgArmacoState');
@@ -1555,8 +2141,20 @@
         if (window.AndroidBridge && typeof window.AndroidBridge.getSystemDolbyStatusJson === 'function') {
           const parsed = JSON.parse(window.AndroidBridge.getSystemDolbyStatusJson() || '{}');
           const active = !!parsed.enabled;
-          if (stateEl) stateEl.textContent = parsed.pausedForCall ? 'CALL' : (active ? 'ON' : 'OFF');
+          const isSongLover = !!parsed.songLover;
+          if (stateEl) {
+            stateEl.textContent = parsed.pausedForCall
+              ? 'CALL'
+              : (active ? (isSongLover ? 'HI-FI' : 'ON') : 'OFF');
+          }
           btn.classList.toggle('dolby-pill-active', active);
+          const presetLabel = parsed.preset || 'Song Lover';
+          const boostLabel = typeof parsed.cleanBoostDb === 'number' && parsed.cleanBoostDb > 0
+            ? ` · Clean +${parsed.cleanBoostDb.toFixed(1)} dB`
+            : '';
+          btn.title = active
+            ? `Armac-o System Audio: ${presetLabel}${boostLabel}`
+            : 'Open Armac-o System Audio (Surround Visualizer, Volume Leveler, Dialogue Enhancer & Song Lover Mode)';
         }
       } catch (_) {}
     }
@@ -1580,6 +2178,7 @@
     initUpperBarCollapseArrow();
     initMgArmacoSystemAudioButton();
     initLamboAuroraAtmosphere();
+    initAuroraSakuraJugnuGroups();
     initSakuroStatsHud();
     wireMiniPlayerProgressRail();
     wireShortcuts();

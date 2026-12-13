@@ -91,10 +91,12 @@ import java.io.BufferedReader
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Main Studio Activity hosting the authentic Liquid 3D DAW frontend via hardened WebViewAssetLoader
@@ -258,18 +260,31 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 val activeWeb = webView
                 if (activeWeb != null && playbackPageReady) {
-                    activeWeb.evaluateJavascript(
-                        "(function(){return typeof window.__handleAndroidBack==='function'?!!window.__handleAndroidBack():false;})()"
-                    ) { result ->
-                        if (result != "true") {
-                            isEnabled = false
-                            onBackPressedDispatcher.onBackPressed()
-                            isEnabled = true
+                    val handled = AtomicBoolean(false)
+                    // Watchdog: if WebView JS thread is busy/frozen (e.g. decoding audio), never trap the user inside the app
+                    val watchdog = Runnable {
+                        if (handled.compareAndSet(false, true)) {
+                            exitAppCleanlyOnBack(fromWatchdog = true)
+                        }
+                    }
+                    activeWeb.postDelayed(watchdog, 350L)
+                    try {
+                        activeWeb.evaluateJavascript(
+                            "(function(){try{return typeof window.__handleAndroidBack==='function'?!!window.__handleAndroidBack():false;}catch(_){return false;}})()"
+                        ) { result ->
+                            activeWeb.removeCallbacks(watchdog)
+                            if (handled.compareAndSet(false, true) && result != "true") {
+                                exitAppCleanlyOnBack(fromWatchdog = false)
+                            }
+                        }
+                    } catch (_: Throwable) {
+                        activeWeb.removeCallbacks(watchdog)
+                        if (handled.compareAndSet(false, true)) {
+                            exitAppCleanlyOnBack(fromWatchdog = true)
                         }
                     }
                 } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
+                    exitAppCleanlyOnBack(fromWatchdog = false)
                 }
             }
         })
@@ -1484,14 +1499,27 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun activateSongLoverSystemMode() {
+            com.tigerbeats.systemdolby.SystemDolbyEngine.activateSongLoverMode(applicationContext)
+        }
+
+        @JavascriptInterface
         fun getSystemDolbyStatusJson(): String {
             com.tigerbeats.systemdolby.SystemDolbyEngine.initialize(applicationContext)
             val st = com.tigerbeats.systemdolby.SystemDolbyEngine.state.value
+            val cfg = st.config
             return JSONObject()
                 .put("enabled", st.isEnabled && st.isServiceRunning)
                 .put("running", st.isServiceRunning)
                 .put("pausedForCall", st.isPausedForCall)
-                .put("preset", st.config.preset.displayName)
+                .put("preset", cfg.preset.displayName)
+                .put("songLover", cfg.preset == com.tigerbeats.systemdolby.DolbyPreset.SONG_LOVER)
+                .put("cleanBoostDb", cfg.cleanQualityBoostDb.toDouble())
+                .put("totalLiftDb", cfg.computeTotalCleanLiftDb(st.activeOutputDevice).toDouble())
+                .put("surroundEnabled", cfg.surroundVirtualizerEnabled)
+                .put("levelerEnabled", cfg.volumeLevelerEnabled)
+                .put("dialogueEnabled", cfg.dialogueEnhancerEnabled)
+                .put("hiResClarity", cfg.hiResClarityEnhancerEnabled)
                 .put("device", st.activeOutputDeviceName)
                 .put("sessions", st.activeSessionCount)
                 .toString()
@@ -1818,16 +1846,16 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun readDeviceSongBase64(uriStr: String?): String {
-            if (!contentUri(uriStr)) return ""
+            if (!isSafeLocalAudioUri(uriStr)) return ""
             return try {
-                contentResolver.openInputStream(Uri.parse(uriStr))?.use { input ->
+                openLocalAudioStream(Uri.parse(uriStr))?.use { input ->
                     val out = ByteArrayOutputStream()
                     val buf = ByteArray(65536)
                     while (true) {
                         val n = input.read(buf)
                         if (n <= 0) break
                         out.write(buf, 0, n)
-                        if (out.size() > 32 * 1024 * 1024) return ""
+                        if (out.size() > MAX_BASE64_FALLBACK_BYTES) return ""
                     }
                     Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
                 } ?: ""
@@ -1858,7 +1886,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun playDeviceSong(uriStr: String?, title: String?, artist: String?, queueJson: String?, speed: Float): Int {
             val validatedSpeed = normalizePlaybackSpeed(speed) ?: return 0
-            if (!contentUri(uriStr) ||
+            if (!isSafeLocalAudioUri(uriStr) ||
                 (title != null && title.length > 1024) ||
                 (artist != null && artist.length > 1024) ||
                 (queueJson != null && queueJson.length > 512000)
@@ -2055,14 +2083,21 @@ class MainActivity : AppCompatActivity() {
                 if (cleanId == null) {
                     result.put("ok", false).put("error", "Invalid YouTube video ID.")
                 } else {
-                    val pair = YouTubeGatewayClient.resolveAudioStreamPair(cleanId)
+                    val pair = YouTubeGatewayClient.resolveAudioStreamPair(
+                        videoId = cleanId,
+                        fallbackTitle = title,
+                        fallbackAuthor = author
+                    )
                     val resolved = pair.firstOrNull()
                     val backup = pair.getOrNull(1)
                     if (resolved == null) {
-                        result.put("ok", false).put(
-                            "error",
-                            "Ad-free audio stream blocked on this network IP. Opening Preview or tap MP3 Convert."
-                        )
+                        result.put("ok", false)
+                            .put("canOpenShieldBrowser", true)
+                            .put("videoId", cleanId)
+                            .put(
+                                "error",
+                                "YouTube blocked direct stream on this IP — launching Inbuilt ARMAC-O Ad Shield player."
+                            )
                     } else {
                         val finalTitle = title?.takeIf { it.isNotBlank() && !it.startsWith("YouTube Video (") } ?: resolved.title
                         val finalAuthor = author?.takeIf { it.isNotBlank() && it != "Direct YouTube Link" } ?: resolved.author
@@ -2906,13 +2941,142 @@ class MainActivity : AppCompatActivity() {
                 webView?.post { webView?.evaluateJavascript(js, null) }
             }
         }
+
+        /**
+         * Harsh-condition multi-tier native lyrics extraction (offline cache, local ID3/MP4/.lrc tags,
+         * parallel LRCLIB + YouTube TimedText + Lyrist + Lyrics.ovh + Genius HTML extractor).
+         */
+        @JavascriptInterface
+        fun fetchHarshLyricsAsync(
+            title: String?,
+            artist: String?,
+            durationSec: Int,
+            videoId: String?,
+            trackUri: String?,
+            forceRefresh: Boolean,
+            callbackId: String?
+        ) {
+            val cb = callbackId.orEmpty()
+            lifecycleScope.launch(Dispatchers.IO) {
+                val result = LyricsHarshEngine.extractLyrics(
+                    context = this@MainActivity,
+                    rawTitle = title,
+                    rawArtist = artist,
+                    durationSec = durationSec,
+                    videoId = videoId,
+                    trackUri = trackUri,
+                    forceRefresh = forceRefresh
+                )
+                val b64 = Base64.encodeToString(
+                    result.toJson().toString().toByteArray(StandardCharsets.UTF_8),
+                    Base64.NO_WRAP
+                )
+                val js = "if(window.__onArmacoLyricsResult){window.__onArmacoLyricsResult(" +
+                    "${JSONObject.quote(cb)},${JSONObject.quote(b64)});}"
+                webView?.post { webView?.evaluateJavascript(js, null) }
+            }
+        }
+
+        /** Saves user-edited or imported lyrics into the persistent native offline cache. */
+        @JavascriptInterface
+        fun saveCustomLyricsToNativeCache(
+            title: String?,
+            artist: String?,
+            lyricsText: String?,
+            source: String?
+        ): Boolean {
+            val text = lyricsText?.trim().orEmpty()
+            if (text.isBlank()) return false
+            val res = LyricsHarshEngine.saveManualOrBrowserLyrics(
+                context = this@MainActivity,
+                rawTitle = title,
+                rawArtist = artist,
+                lyricsText = text,
+                sourceLabel = source?.takeIf { it.isNotBlank() } ?: "Custom"
+            )
+            return res.hasLyrics()
+        }
+
+        /** Opens the Inbuilt Lyrics Browser modal with ARMAC-O Ad Shield and 1-tap lyrics capture into the player. */
+        @JavascriptInterface
+        fun openInbuiltLyricsBrowser(query: String?, rawTitle: String?, rawArtist: String?) {
+            runOnUiThread {
+                InbuiltLyricsBrowserSheet.show(
+                    activity = this@MainActivity,
+                    queryHint = query.orEmpty(),
+                    rawTitle = rawTitle.orEmpty(),
+                    rawArtist = rawArtist.orEmpty()
+                ) { captured ->
+                    val b64 = Base64.encodeToString(
+                        captured.toJson().toString().toByteArray(StandardCharsets.UTF_8),
+                        Base64.NO_WRAP
+                    )
+                    val js = "if(window.__onArmacoBrowserLyricsCaptured){window.__onArmacoBrowserLyricsCaptured(" +
+                        "${JSONObject.quote(b64)});}"
+                    webView?.post { webView?.evaluateJavascript(js, null) }
+                }
+            }
+        }
+    }
+
+    private fun exitAppCleanlyOnBack(fromWatchdog: Boolean) {
+        if (isFinishing || isDestroyed) return
+        val audioActive = !fromWatchdog && (webAudioActive || ArmacoPlaybackService.isAnyPlaybackActive())
+        if (audioActive) {
+            if (!moveTaskToBack(true)) {
+                finish()
+            }
+        } else {
+            finish()
+        }
+    }
+
+    private fun isSafeLocalAudioUri(value: String?): Boolean {
+        if (value.isNullOrBlank() || value.length > 4096) return false
+        val uri = try { Uri.parse(value) } catch (_: Exception) { return false }
+        if (uri.scheme == "content") return true
+        if (uri.scheme == "file") {
+            val rawPath = uri.path ?: return false
+            return try {
+                val target = File(rawPath).canonicalPath
+                val allowedRoots = listOfNotNull(
+                    filesDir,
+                    cacheDir,
+                    getExternalFilesDir(null)
+                ).mapNotNull { runCatching { it.canonicalPath }.getOrNull() }
+                allowedRoots.any { root -> target == root || target.startsWith("$root/") }
+            } catch (_: Exception) {
+                false
+            }
+        }
+        return false
+    }
+
+    private fun openLocalAudioStream(uri: Uri): java.io.InputStream? {
+        return when (uri.scheme) {
+            "content" -> contentResolver.openInputStream(uri)
+            "file" -> uri.path?.let { File(it) }?.takeIf { it.isFile && it.canRead() }?.let { FileInputStream(it) }
+            else -> null
+        }
+    }
+
+    private fun queryLocalAudioLength(uri: Uri): Long {
+        return try {
+            when (uri.scheme) {
+                "file" -> uri.path?.let { File(it).length() } ?: -1L
+                "content" -> contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+                else -> -1L
+            }
+        } catch (_: Exception) {
+            -1L
+        }
     }
 
     private fun handleFastDeviceAudioRequest(request: WebResourceRequest): WebResourceResponse? {
         val reqUri = request.url ?: return null
         if (reqUri.host != "appassets.androidplatform.net" || reqUri.path != "/__device_audio__") return null
         val rawTarget = reqUri.getQueryParameter("uri")?.trim().orEmpty()
-        if (rawTarget.isEmpty() || !contentUri(rawTarget)) {
+        if (!isSafeLocalAudioUri(rawTarget)) {
             return WebResourceResponse("text/plain", "UTF-8", 400, "Bad Request", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
         val targetUri = Uri.parse(rawTarget)
@@ -2920,13 +3084,18 @@ class MainActivity : AppCompatActivity() {
             return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
         return try {
-            val stream = contentResolver.openInputStream(targetUri)
+            val byteLen = queryLocalAudioLength(targetUri)
+            if (byteLen > MAX_STUDIO_DECODE_BYTES) {
+                return WebResourceResponse("text/plain", "UTF-8", 413, "Payload Too Large", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            }
+            val stream = openLocalAudioStream(targetUri)
                 ?: return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-            val mime = contentResolver.getType(targetUri)?.takeIf { it.isNotBlank() } ?: "audio/mpeg"
-            val headers = mapOf(
-                "Access-Control-Allow-Origin" to "https://appassets.androidplatform.net",
-                "Cache-Control" to "no-store"
-            )
+            val mime = (if (targetUri.scheme == "content") contentResolver.getType(targetUri) else null)
+                ?.takeIf { it.isNotBlank() } ?: "audio/mpeg"
+            val headers = LinkedHashMap<String, String>(4)
+            headers["Access-Control-Allow-Origin"] = "https://appassets.androidplatform.net"
+            headers["Cache-Control"] = "no-store"
+            if (byteLen > 0L) headers["Content-Length"] = byteLen.toString()
             WebResourceResponse(mime, null, 200, "OK", headers, stream)
         } catch (_: Exception) {
             WebResourceResponse("text/plain", "UTF-8", 500, "Read Error", emptyMap(), ByteArrayInputStream(ByteArray(0)))
@@ -3156,6 +3325,8 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_ASKED_WRITE_PERM = "asked_storage_write_perm"
         private const val THEME_PREFS = "tigerbeats_theme_prefs"
         private const val STUDIO_PAGE = "https://appassets.androidplatform.net/assets/index.html"
+        internal const val MAX_STUDIO_DECODE_BYTES = 48L * 1024L * 1024L
+        internal const val MAX_BASE64_FALLBACK_BYTES = 12 * 1024 * 1024
 
         private fun trustedPage(value: String?): Boolean =
             value != null && STUDIO_PAGE == value.split(Regex("[?#]"), limit = 2)[0]

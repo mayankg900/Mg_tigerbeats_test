@@ -192,6 +192,16 @@ class SystemDolbyService : Service() {
                 runAdbDumpSessionDiscoveryAsync()
             }
         }
+
+        override fun wakeAudioHalNow() {
+            mainHandler.post {
+                if (isDestroyed.get()) return@post
+                detectOutputDevice()
+                adoptRememberedSessions()
+                syncCompatibilitySession0()
+                halWakeRunnable.run()
+            }
+        }
     }
 
     override fun onCreate() {
@@ -792,10 +802,10 @@ class SystemDolbyService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Tiger Beats MGarmac-o Audio",
+            "TigerBeats ARMAC-O SOP Audio",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Whole-device MGarmac-o 3D surround, Dolby Volume Rise, 10-band EQ, and loudness protection."
+            description = "Whole-device ARMAC-O SOP 3D surround, dynamic volume rise, 10-band EQ, and loudness protection."
             setShowBadge(false)
             setSound(null, null)
             enableVibration(false)
@@ -840,11 +850,16 @@ class SystemDolbyService : Service() {
             else -> "Tiger Beats MGarmac-o · ${currentConfig.preset.displayName}"
         }
 
+        val boostSuffix = if (currentConfig.cleanQualityBoostDb >= 0.1f) {
+            String.format(java.util.Locale.US, " · Clean +%.1f dB", currentConfig.cleanQualityBoostDb)
+        } else {
+            ""
+        }
         val sessionDetail = when {
             isPausedForCall -> "Voice call active — audio untouched"
             !isProcessingEnabled -> "Tap Turn On to resume whole-device MGarmac-o 3D audio"
-            session0Processor?.isAudiblyActive == true -> "$currentOutputDeviceName · Global Mix 3D Active"
-            activeSessions.isNotEmpty() -> "$currentOutputDeviceName · ${activeSessions.size} active audio session(s)"
+            session0Processor?.isAudiblyActive == true -> "$currentOutputDeviceName · Global 3D Active$boostSuffix"
+            activeSessions.isNotEmpty() -> "$currentOutputDeviceName · ${activeSessions.size} active session(s)$boostSuffix"
             else -> "$currentOutputDeviceName · Ready for YouTube, Spotify & games"
         }
 
@@ -864,7 +879,7 @@ class SystemDolbyService : Service() {
             .setSmallIcon(com.example.R.drawable.ic_stat_tigerbeats)
             .setContentTitle(statusTitle)
             .setContentText(sessionDetail)
-            .setSubText("MGarmac-o Whole-Device DSP")
+            .setSubText("ARMAC-O SOP Whole-Device DSP")
             .setColor(themeSpec.accentColor)
             .setColorized(true)
             .apply { if (badgeArt != null) setLargeIcon(badgeArt) }

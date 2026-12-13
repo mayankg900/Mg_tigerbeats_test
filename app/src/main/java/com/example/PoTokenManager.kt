@@ -583,6 +583,8 @@ object PoTokenManager {
                     CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
                 } catch (_: Throwable) {}
 
+                val triedEmbedPivot = AtomicBoolean(false)
+
                 wv.addJavascriptInterface(object {
                     @JavascriptInterface
                     fun onMeta(title: String?, visitorData: String?) {
@@ -597,6 +599,7 @@ object PoTokenManager {
                     @JavascriptInterface
                     fun onDirectStream(url: String?, mime: String?, isVideo: Boolean) {
                         if (url.isNullOrBlank() || !url.startsWith("https://")) return
+                        if (UBlockLiteEngine.evaluateRequest(url).blocked) return
                         val cleanMime = mime?.substringBefore(';')?.trim()?.lowercase().orEmpty()
                         if (cleanMime.contains("mpegurl") || url.contains(".m3u8", ignoreCase = true)) {
                             if (capturedHlsUrl.get() == null) capturedHlsUrl.set(url)
@@ -606,29 +609,76 @@ object PoTokenManager {
                         if (!isVideo && capturedAudioUrl.get() == null) {
                             capturedAudioUrl.set(url)
                             capturedAudioMime.set(if (cleanMime.contains("webm")) "audio/webm" else "audio/mp4")
-                            if (!wantVideo) handler.postDelayed({ finishHarvester() }, 350L)
+                            if (!wantVideo) handler.postDelayed({ finishHarvester() }, 300L)
                         } else if (isVideo && capturedVideoUrl.get() == null) {
                             capturedVideoUrl.set(url)
                             if (wantVideo && capturedAudioUrl.get() != null) {
-                                handler.postDelayed({ finishHarvester() }, 350L)
+                                handler.postDelayed({ finishHarvester() }, 300L)
                             }
                         }
                     }
 
                     @JavascriptInterface
                     fun onLoginWallDetected() {
-                        // Give 1.5s grace in case a stream still fires, otherwise exit early instead of hanging 13.5s
-                        handler.postDelayed({
-                            if (capturedAudioUrl.get() == null && capturedVideoUrl.get() == null && capturedHlsUrl.get() == null) {
-                                finishHarvester()
+                        // Pivot once to youtube-nocookie embed (often bypasses watch-page bot walls)
+                        if (triedEmbedPivot.compareAndSet(false, true)) {
+                            handler.post {
+                                if (!finished.get() && capturedAudioUrl.get() == null && capturedVideoUrl.get() == null) {
+                                    try {
+                                        webView?.loadUrl(
+                                            "https://www.youtube-nocookie.com/embed/$cleanId?autoplay=1&playsinline=1&rel=0",
+                                            mapOf("Referer" to "https://www.youtube-nocookie.com/")
+                                        )
+                                    } catch (_: Throwable) {}
+                                }
                             }
-                        }, 1500L)
+                        } else {
+                            handler.postDelayed({
+                                if (capturedAudioUrl.get() == null && capturedVideoUrl.get() == null && capturedHlsUrl.get() == null) {
+                                    finishHarvester()
+                                }
+                            }, 1600L)
+                        }
                     }
                 }, "TbStreamHarv")
 
                 val harvestJs = """
                     (function(){
                       try {
+                        if (!window.__tbHarvFetchHooked && window.fetch) {
+                          window.__tbHarvFetchHooked = true;
+                          var origFetch = window.fetch;
+                          window.fetch = function(input, init) {
+                            var reqUrl = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
+                            var p = origFetch.apply(this, arguments);
+                            if (reqUrl && reqUrl.indexOf('/youtubei/v1/player') !== -1) {
+                              p.then(function(r) {
+                                try {
+                                  r.clone().json().then(function(j) {
+                                    if (j && j.streamingData && window.TbStreamHarv) {
+                                      if (j.videoDetails && j.videoDetails.title) {
+                                        window.TbStreamHarv.onMeta(j.videoDetails.title, '');
+                                      }
+                                      if (j.streamingData.hlsManifestUrl) {
+                                        window.TbStreamHarv.onDirectStream(j.streamingData.hlsManifestUrl, 'application/vnd.apple.mpegurl', false);
+                                      }
+                                      var list = (j.streamingData.adaptiveFormats || []).concat(j.streamingData.formats || []);
+                                      for (var k = 0; k < list.length; k++) {
+                                        var f = list[k];
+                                        if (f && f.url && f.url.indexOf('https://') === 0) {
+                                          var mm = (f.mimeType || '').toLowerCase();
+                                          if (mm.indexOf('audio/') === 0) window.TbStreamHarv.onDirectStream(f.url, mm, false);
+                                          else if (mm.indexOf('video/') === 0) window.TbStreamHarv.onDirectStream(f.url, mm, true);
+                                        }
+                                      }
+                                    }
+                                  }).catch(function(){});
+                                } catch(_) {}
+                              }).catch(function(){});
+                            }
+                            return p;
+                          };
+                        }
                         var vd = (window.ytcfg && window.ytcfg.get) ? (window.ytcfg.get('VISITOR_DATA') || '') : '';
                         var pr = window.ytInitialPlayerResponse;
                         var t = (pr && pr.videoDetails && pr.videoDetails.title) || document.title || '';
@@ -669,27 +719,33 @@ object PoTokenManager {
                 wv.webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                         val url = request?.url?.toString()
-                        if (!url.isNullOrBlank() && url.contains("googlevideo.com/videoplayback", ignoreCase = true)) {
-                            harvestFromStreamUrl(appCtx, url)
-                            val lower = url.lowercase()
-                            val isAudio = lower.contains("mime=audio") ||
-                                lower.contains("itag=140") || lower.contains("itag=251") ||
-                                lower.contains("itag=139") || lower.contains("itag=250") || lower.contains("itag=249")
-                            val isVideo = lower.contains("mime=video") ||
-                                lower.contains("itag=18") || lower.contains("itag=22") ||
-                                lower.contains("itag=137") || lower.contains("itag=136") || lower.contains("itag=135")
-                            if (isAudio && capturedAudioUrl.get() == null) {
-                                capturedAudioUrl.set(url)
-                                capturedAudioMime.set(if (lower.contains("webm")) "audio/webm" else "audio/mp4")
-                                if (!wantVideo) {
-                                    handler.postDelayed({ finishHarvester() }, 400L)
-                                } else if (capturedVideoUrl.get() != null) {
-                                    handler.postDelayed({ finishHarvester() }, 400L)
-                                }
-                            } else if (isVideo && capturedVideoUrl.get() == null) {
-                                capturedVideoUrl.set(url)
-                                if (wantVideo && (capturedAudioUrl.get() != null || lower.contains("itag=18") || lower.contains("itag=22"))) {
-                                    handler.postDelayed({ finishHarvester() }, 400L)
+                        if (!url.isNullOrBlank()) {
+                            // Never harvest or load YouTube ad streams inside the headless stream harvester
+                            if (UBlockLiteEngine.evaluateRequest(url).blocked) {
+                                return WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
+                            }
+                            if (url.contains("googlevideo.com/videoplayback", ignoreCase = true)) {
+                                harvestFromStreamUrl(appCtx, url)
+                                val lower = url.lowercase()
+                                val isAudio = lower.contains("mime=audio") ||
+                                    lower.contains("itag=140") || lower.contains("itag=251") ||
+                                    lower.contains("itag=139") || lower.contains("itag=250") || lower.contains("itag=249")
+                                val isVideo = lower.contains("mime=video") ||
+                                    lower.contains("itag=18") || lower.contains("itag=22") ||
+                                    lower.contains("itag=137") || lower.contains("itag=136") || lower.contains("itag=135")
+                                if (isAudio && capturedAudioUrl.get() == null) {
+                                    capturedAudioUrl.set(url)
+                                    capturedAudioMime.set(if (lower.contains("webm")) "audio/webm" else "audio/mp4")
+                                    if (!wantVideo) {
+                                        handler.postDelayed({ finishHarvester() }, 350L)
+                                    } else if (capturedVideoUrl.get() != null) {
+                                        handler.postDelayed({ finishHarvester() }, 350L)
+                                    }
+                                } else if (isVideo && capturedVideoUrl.get() == null) {
+                                    capturedVideoUrl.set(url)
+                                    if (wantVideo && (capturedAudioUrl.get() != null || lower.contains("itag=18") || lower.contains("itag=22"))) {
+                                        handler.postDelayed({ finishHarvester() }, 350L)
+                                    }
                                 }
                             }
                         }
@@ -707,7 +763,7 @@ object PoTokenManager {
                     }
                 }
 
-                // Always load m.youtube.com/watch directly — official music videos (VEVO/Sony/T-Series) block /embed/!
+                // Load m.youtube.com/watch directly; automatically pivots to youtube-nocookie embed if login-walled
                 wv.loadUrl(
                     "https://m.youtube.com/watch?v=$cleanId",
                     mapOf("Referer" to "https://m.youtube.com/")

@@ -74,6 +74,29 @@ class ConversionService : Service() {
         }
     }
 
+    private fun ensureForegroundSafe(statusText: String = "Preparing download…") {
+        val fgsType = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM ->
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            else -> 0
+        }
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(statusText, 0), fgsType)
+        } catch (fgsErr: Exception) {
+            Log.w("TigerBeats", "Primary FGS start fallback: ${fgsErr.message}")
+            try {
+                val fallbackType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                } else {
+                    0
+                }
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(statusText, 0), fallbackType)
+            } catch (_: Exception) {}
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
             cancelCurrent()
@@ -96,7 +119,12 @@ class ConversionService : Service() {
             )
             return START_NOT_STICKY
         }
-        if (intent == null || intent.action != ACTION_START) return START_NOT_STICKY
+        if (intent == null || intent.action != ACTION_START) {
+            if (!running) stopSelf()
+            return START_NOT_STICKY
+        }
+        // Always satisfy startForegroundService() contract immediately, even if another job is already running
+        ensureForegroundSafe(if (running) "Conversion in progress…" else "Preparing download…")
         if (running) return START_NOT_STICKY
         running = true
         active = true
@@ -107,36 +135,6 @@ class ConversionService : Service() {
             if (power != null) {
                 wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TigerBeats:Conversion")
                 wakeLock?.acquire(TimeUnit.HOURS.toMillis(2))
-            }
-            val fgsType = when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM ->
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                else -> 0
-            }
-            try {
-                ServiceCompat.startForeground(
-                    this,
-                    NOTIFICATION_ID,
-                    notification("Preparing download…", 0),
-                    fgsType
-                )
-            } catch (fgsErr: Exception) {
-                Log.w("TigerBeats", "Primary FGS start fallback: ${fgsErr.message}")
-                try {
-                    val fallbackType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                    } else {
-                        0
-                    }
-                    ServiceCompat.startForeground(
-                        this,
-                        NOTIFICATION_ID,
-                        notification("Preparing download…", 0),
-                        fallbackType
-                    )
-                } catch (_: Exception) {}
             }
 
             update("Starting on-device conversion…", 5, "running", null, null)
@@ -362,25 +360,44 @@ class ConversionService : Service() {
                 // Automatically try whichever engine succeeded last time on this device FIRST.
                 val engineOrder = ConversionPriorityMemory.prioritize(this, engineBucket, defaultEngineOrder) { it }
 
-                val coverArtworkFile: File? = if (videoId != null && !wantVideo && (format == "mp3" || format == "m4a")) {
-                    fetchYoutubeCoverArtwork(videoId, proxyUrl, dir)
+                // Fetch YouTube cover artwork asynchronously IN PARALLEL with the media download so it adds 0ms startup delay.
+                val wantArtwork = videoId != null && !wantVideo && (format == "mp3" || format == "m4a")
+                val artworkExecutor = if (wantArtwork) Executors.newSingleThreadExecutor() else null
+                val coverArtworkFuture = if (wantArtwork && artworkExecutor != null && videoId != null) {
+                    artworkExecutor.submit(Callable {
+                        try {
+                            fetchYoutubeCoverArtwork(videoId, proxyUrl, dir)
+                        } catch (_: Exception) {
+                            null
+                        }
+                    })
                 } else {
                     null
                 }
+                fun resolveCoverArtworkFast(): File? {
+                    if (coverArtworkFuture == null) return null
+                    return try {
+                        coverArtworkFuture.get(1_200L, TimeUnit.MILLISECONDS)
+                    } catch (_: Exception) {
+                        coverArtworkFuture.cancel(true)
+                        null
+                    } finally {
+                        artworkExecutor?.shutdownNow()
+                    }
+                }
                 val hasStudioDsp = SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null ||
                     normalizeLoudness || sampleRateHz > 0 || !artistTag.isNullOrBlank() || trimStartSec > 0.05 || trimEndSec > 0.25
-                val needsAudioTranscode: (DownloadedMedia) -> Boolean = { media ->
-                    !wantVideo && (!media.extension.equals(format, ignoreCase = true) || hasStudioDsp || coverArtworkFile != null)
-                }
                 val needsVideoTranscode: (DownloadedMedia) -> Boolean = { media ->
                     wantVideo && (!media.extension.equals("mp4", ignoreCase = true) || hasStudioDsp)
                 }
                 val finalizeMedia: (DownloadedMedia) -> DownloadedMedia = { media ->
+                    val coverArt = if (!wantVideo) resolveCoverArtworkFast() else null
+                    val needsAudioTranscode = !wantVideo && (!media.extension.equals(format, ignoreCase = true) || hasStudioDsp || coverArt != null)
                     when {
-                        needsAudioTranscode(media) -> maybeTranscodeAudioFormat(
+                        needsAudioTranscode -> maybeTranscodeAudioFormat(
                             media, format, quality, dir, eqLow, eqMid, eqHigh,
                             normalizeLoudness, sampleRateHz, artistTag, trimStartSec, trimEndSec,
-                            artworkFile = coverArtworkFile
+                            artworkFile = coverArt
                         )
                         needsVideoTranscode(media) -> maybeTranscodeVideoToMp4(
                             media, quality, dir, normalizeLoudness, artistTag, trimStartSec, trimEndSec
@@ -394,7 +411,7 @@ class ConversionService : Service() {
                     return if (engineId == ConversionPriorityMemory.ENGINE_SEAL_YTDLP) {
                         val sealRes = runSealBackupDownload(
                             safeTargetUrl, wantVideo, quality, proxyUrl, dir,
-                            reason = if (isPrimary) "Seal Permanent Engine" else "Backup yt-dlp",
+                            reason = if (isPrimary) "ARMAC-O Fast Engine" else "Backup Fast Engine",
                             reqGvsPoToken = reqGvsPoToken,
                             reqPlayerPoToken = reqPlayerPoToken,
                             reqVisitorData = reqVisitorData
@@ -431,16 +448,67 @@ class ConversionService : Service() {
                     } catch (secondErr: Exception) {
                         if (cancelled.get()) throw CancelledException()
                         ConversionPriorityMemory.recordFailure(this, engineBucket, secondEngine)
-                        val firstReason = firstErr.message?.trim().orEmpty().take(160)
-                        val secondReason = secondErr.message?.trim().orEmpty().take(120)
-                        val combined = if (firstEngine == ConversionPriorityMemory.ENGINE_SEAL_YTDLP) {
-                            if (firstReason.isNotEmpty()) "yt-dlp: $firstReason | Gateway: $secondReason"
-                            else secondReason.ifEmpty { "Conversion failed" }
+                        // Tier-6 Smart Conversion Fallback (Audio MP3/M4A/WAV/FLAC/OPUS):
+                        // When YouTube blocks this network IP on both direct gateway & yt-dlp, resolve exact song via
+                        // unblocked oEmbed + high-confidence 320kbps Smart Mirror, then apply full FFmpeg encode + art + EQ!
+                        val mirrorRecovered = if (videoId != null && !wantVideo) {
+                            try {
+                                update("YouTube IP blocked — resolving via ARMAC-O Smart Mirror…", 18, "running", null, null)
+                                val mirrorClient = YouTubeGatewayClient.buildDownloadClient(proxyUrl)
+                                val mirror = SmartAdFreeMirrorResolver.resolveExactAudioMirror(
+                                    videoId = videoId,
+                                    rawTitle = outputName,
+                                    rawArtist = artistTag,
+                                    client = mirrorClient
+                                )
+                                if (mirror != null) {
+                                    val tmpMirror = File(dir, "smart_mirror_audio.tmp")
+                                    val written = downloadChunkedOrDirect(
+                                        client = mirrorClient,
+                                        rawUrl = mirror.streamUrl,
+                                        userAgent = mirror.userAgent,
+                                        knownLength = mirror.contentLength,
+                                        dest = tmpMirror,
+                                        label = "Downloading via ${mirror.gatewayName}"
+                                    )
+                                    if (written >= MIN_VALID_MEDIA_BYTES) {
+                                        val mExt = if (mirror.mimeType.contains("mpeg")) "mp3" else "m4a"
+                                        val mFile = File(dir, "smart_mirror.$mExt")
+                                        if (!tmpMirror.renameTo(mFile)) {
+                                            tmpMirror.copyTo(mFile, overwrite = true)
+                                            tmpMirror.delete()
+                                        }
+                                        finalizeMedia(DownloadedMedia(mFile, mirror.title, mirror.mimeType, mExt))
+                                    } else {
+                                        tmpMirror.delete()
+                                        null
+                                    }
+                                } else {
+                                    null
+                                }
+                            } catch (mErr: CancelledException) {
+                                throw mErr
+                            } catch (mErr: Exception) {
+                                Log.w("TigerBeats", "Smart Mirror conversion fallback skipped: ${mErr.message}")
+                                null
+                            }
                         } else {
-                            if (secondReason.isNotEmpty()) "yt-dlp: $secondReason | Gateway: $firstReason"
-                            else firstReason.ifEmpty { "Conversion failed" }
+                            null
                         }
-                        throw IllegalStateException(combined, firstErr)
+                        if (mirrorRecovered != null) {
+                            mirrorRecovered
+                        } else {
+                            val firstReason = firstErr.message?.trim().orEmpty().take(160)
+                            val secondReason = secondErr.message?.trim().orEmpty().take(120)
+                            val combined = if (firstEngine == ConversionPriorityMemory.ENGINE_SEAL_YTDLP) {
+                                if (firstReason.isNotEmpty()) "Fast Engine: $firstReason | Gateway: $secondReason"
+                                else secondReason.ifEmpty { "Conversion failed" }
+                            } else {
+                                if (secondReason.isNotEmpty()) "Fast Engine: $secondReason | Gateway: $firstReason"
+                                else firstReason.ifEmpty { "Conversion failed" }
+                            }
+                            throw IllegalStateException(combined, firstErr)
+                        }
                     }
                 }
                 title = downloaded.title
@@ -547,7 +615,7 @@ class ConversionService : Service() {
             },
             isCancelled = { cancelled.get() }
         )
-        if (!ok && !cancelled.get() && SealYtDlpEngine.repairFfmpegIfNeeded(this)) {
+        if (!ok && !cancelled.get() && !SealYtDlpEngine.isFfmpegVerified && SealYtDlpEngine.repairFfmpegIfNeeded(this)) {
             dest.delete()
             ok = SealYtDlpEngine.transcodeFormatWithBundledFfmpeg(
                 context = this,
@@ -940,8 +1008,25 @@ class ConversionService : Service() {
             if (index >= candidates.size && !triedWebViewHarvester) {
                 triedWebViewHarvester = true
                 checkCancelled()
-                update("Verifying stream via built-in browser…", 11, "running", null, null)
-                PoTokenManager.resolveStreamViaWebViewBlocking(this, videoId, wantVideo)?.let { candidates.add(it) }
+                // First mint a per-video BotGuard PO Token if not fresh, then harvest via real Chromium WebView
+                val curPot = PoTokenManager.getCached(this)
+                if (!curPot.isFresh()) {
+                    update("Minting per-video BotGuard PO Token…", 10, "running", null, null)
+                    val minted = try {
+                        PoTokenManager.mintForVideoBlocking(this, client, videoId, timeoutMs = 7_500L)
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (minted != null && minted.isFresh()) {
+                        YouTubeGatewayClient.resolveStreamCandidates(videoId, wantVideo, quality, proxyUrl)
+                            .filter { fresh -> candidates.none { it.streamUrl == fresh.streamUrl } }
+                            .forEach { candidates.add(it) }
+                    }
+                }
+                if (index >= candidates.size) {
+                    update("Verifying stream via built-in browser…", 11, "running", null, null)
+                    PoTokenManager.resolveStreamViaWebViewBlocking(this, videoId, wantVideo)?.let { candidates.add(it) }
+                }
             }
         }
 
@@ -1090,9 +1175,14 @@ class ConversionService : Service() {
                 .url(reqUrl)
                 .header("User-Agent", userAgent)
                 .header("Accept", "*/*")
-            if (isGoogleVideo) {
+            // Only send Web Origin/Referer/Cookie headers for Web-family User-Agents;
+            // attaching Web Origin/Referer to native ANDROID_VR/IOS UAs triggers 403 fingerprint rejection!
+            if (isGoogleVideo && userAgent.contains("Mozilla/5.0", ignoreCase = true)) {
                 reqBuilder.header("Origin", "https://www.youtube.com")
                 reqBuilder.header("Referer", "https://www.youtube.com/")
+                PoTokenManager.getYouTubeCookieHeader()?.let { cookie ->
+                    reqBuilder.header("Cookie", cookie)
+                }
             }
             if (!isGoogleVideo && useChunked) {
                 reqBuilder.header("Range", "bytes=$rangeStart-$rangeEnd")
@@ -1946,8 +2036,8 @@ class ConversionService : Service() {
         private const val NOTIFICATION_ID = 9403
         private const val TIMEOUT_NOTIFICATION_ID = 9406
         private const val CHUNK_SIZE_BYTES = 2_097_152L // 2 MB high-throughput bounded chunks
-        private const val PARALLEL_RANGE_WORKERS = 3
-        private const val HLS_PARALLEL_WORKERS = 4
+        private const val PARALLEL_RANGE_WORKERS = 4
+        private const val HLS_PARALLEL_WORKERS = 6
         internal const val MIN_VALID_MEDIA_BYTES = 16_384L // Reject tiny/corrupt byte-sized downloads
         @Volatile
         private var active = false

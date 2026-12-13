@@ -47,12 +47,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
@@ -99,6 +101,7 @@ class ArmacoPlaybackService : Service() {
     private var buffering = false
     private var completed = false
     private var foreground = false
+    private var lastPostedNotification: Notification? = null
     private var pendingSeekMs: Long? = null
     private var speed = 1f
     private var currentUserAgent: String? = null
@@ -232,18 +235,85 @@ class ArmacoPlaybackService : Service() {
         releaseWifiLock()
     }
 
-    private fun promoteForeground(notification: Notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceCompat.startForeground(
-                this,
-                NOTIF_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            )
-        } else {
-            startForeground(NOTIF_ID, notification)
+    private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+                    NotificationChannel(CHANNEL_ID, "TigerBeats Playback", NotificationManager.IMPORTANCE_LOW).apply {
+                        setSound(null, null)
+                        enableVibration(false)
+                        setShowBadge(false)
+                    }
+                )
+            } catch (_: Throwable) {}
         }
-        foreground = true
+    }
+
+    private fun promoteForeground(notification: Notification) {
+        ensureNotificationChannel()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceCompat.startForeground(
+                    this,
+                    NOTIF_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(NOTIF_ID, notification)
+            }
+            foreground = true
+            lastPostedNotification = notification
+        } catch (t: Throwable) {
+            Log.w("TigerBeatsPlayback", "ServiceCompat.startForeground failed, retrying legacy: ${t.message}")
+            try {
+                startForeground(NOTIF_ID, notification)
+                foreground = true
+                lastPostedNotification = notification
+            } catch (fallbackErr: Throwable) {
+                Log.e("TigerBeatsPlayback", "Legacy startForeground failed: ${fallbackErr.message}", fallbackErr)
+            }
+        }
+    }
+
+    private fun requiresForegroundContract(intent: Intent?): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        if (intent == null) return true
+        if (intent.getBooleanExtra(EXTRA_FOREGROUND_START, false)) return true
+        return when (intent.action) {
+            ACTION_PLAY_URI -> true
+            ACTION_WEBAUDIO_KEEPALIVE -> intent.getBooleanExtra("active", false)
+            ACTION_TOGGLE_PLAY, ACTION_PREV, ACTION_NEXT, ACTION_PAUSE -> true
+            else -> false
+        }
+    }
+
+    /**
+     * Synchronously satisfies Android's 5-second startForegroundService() contract on line 1 of
+     * onStartCommand() before any early return, URI validation, queue parsing, or bitmap rendering.
+     */
+    private fun promoteForegroundImmediatelyIfRequired(intent: Intent?) {
+        if (!requiresForegroundContract(intent)) return
+        val quickNotif = if (foreground && lastPostedNotification != null) {
+            lastPostedNotification!!
+        } else {
+            val title = intent?.getStringExtra("title")?.takeIf { it.isNotBlank() }
+                ?: if (webAudioKeepAliveActive) webAudioTitle else currentTitle
+            val subtitle = intent?.getStringExtra("artist")?.takeIf { it.isNotBlank() }
+                ?: if (webAudioKeepAliveActive) webAudioArtist else currentArtist
+            NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_tigerbeats)
+                .setContentTitle(title)
+                .setContentText(subtitle)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setSilent(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .build()
+        }
+        promoteForeground(quickNotif)
     }
 
     private val noisyReceiver = object : BroadcastReceiver() {
@@ -270,15 +340,7 @@ class ArmacoPlaybackService : Service() {
         syncFloatDspConfig()
         registerAudioRouteMonitors()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "TigerBeats Playback", NotificationManager.IMPORTANCE_LOW).apply {
-                    setSound(null, null)
-                    enableVibration(false)
-                    setShowBadge(false)
-                }
-            )
-        }
+        ensureNotificationChannel()
         initMediaSession()
         bgExecutor.submit {
             try {
@@ -481,11 +543,21 @@ class ArmacoPlaybackService : Service() {
             try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
             foreground = false
         }
-        TigerBeatsStudioWidgetProvider.updateAllWidgets(this, "TigerBeats Studio", "Ready", "Stopped", false, null)
+        lastPostedNotification = null
+        val appCtx = applicationContext
+        bgExecutor.execute {
+            try {
+                TigerBeatsStudioWidgetProvider.updateAllWidgets(appCtx, "TigerBeats Studio", "Ready", "Stopped", false, null)
+            } catch (_: Exception) {}
+        }
         stopSelf()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // CRITICAL: Satisfy Android's startForegroundService() 5-second contract synchronously
+        // BEFORE any URI validation, early return, queue parsing, or artwork work.
+        promoteForegroundImmediatelyIfRequired(intent)
+
         when (intent?.action) {
             ACTION_PLAY_URI -> {
                 val uri = intent.data
@@ -635,7 +707,8 @@ class ArmacoPlaybackService : Service() {
                         releasePlayer()
                     }
                     if (player != null) {
-                        // Active native ExoPlayer is currently playing; do not interrupt it.
+                        // Active native ExoPlayer is currently playing; keep its rich notification & do not interrupt it.
+                        updateMediaSessionAndNotification()
                         return START_STICKY
                     }
                     webAudioKeepAliveActive = true
@@ -753,10 +826,11 @@ class ArmacoPlaybackService : Service() {
         if (json.isNullOrBlank()) return
         try {
             val items = JSONArray(json)
+            val seen = HashSet<Uri>(items.length().coerceAtMost(500))
             for (i in 0 until items.length().coerceAtMost(500)) {
                 val item = items.optJSONObject(i) ?: continue
                 val uri = Uri.parse(item.optString("uri", ""))
-                if (!isPlayableAudioUri(uri) || queueUris.contains(uri)) continue
+                if (!isPlayableAudioUri(uri) || !seen.add(uri)) continue
                 queueUris.add(uri)
                 queueTitles.add(item.optString("title", "Audio Track"))
                 queueArtists.add(item.optString("artist", "TigerBeats Studio"))
@@ -850,7 +924,25 @@ class ArmacoPlaybackService : Service() {
 
     private fun buildExoPlayer(userAgent: String?): ExoPlayer {
         val ua = userAgent?.takeIf { it.isNotBlank() } ?: YouTubeGatewayClient.UA_CHROME_MOBILE
-        val httpFactory = OkHttpDataSource.Factory(YouTubeGatewayClient.defaultClient)
+        val isWebUa = ua.contains("Mozilla/5.0", ignoreCase = true)
+        val exoHttpClient = YouTubeGatewayClient.defaultClient.newBuilder()
+            .addInterceptor { chain ->
+                val orig = chain.request()
+                val host = orig.url.host.lowercase()
+                if (isWebUa && host.endsWith("googlevideo.com")) {
+                    val b = orig.newBuilder()
+                        .header("Origin", "https://www.youtube.com")
+                        .header("Referer", "https://www.youtube.com/")
+                    PoTokenManager.getYouTubeCookieHeader()?.let { cookie ->
+                        b.header("Cookie", cookie)
+                    }
+                    chain.proceed(b.build())
+                } else {
+                    chain.proceed(orig)
+                }
+            }
+            .build()
+        val httpFactory = OkHttpDataSource.Factory(exoHttpClient)
             .setUserAgent(ua)
             .setDefaultRequestProperties(mapOf("Accept" to "*/*"))
         val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
@@ -889,8 +981,8 @@ class ArmacoPlaybackService : Service() {
             .setBufferDurationsMs(
                 if (constrainedRam) 22_000 else 30_000, // Deep anti-stutter buffer under harsh CPU/RAM load
                 if (constrainedRam) 48_000 else 90_000, // Capped max buffer on low-RAM devices to prevent OOM
-                1_500,                                   // Snappy instant start without initial glitch
-                4_000                                    // Generous rebuffer hysteresis to prevent repeated cuts
+                850,                                     // Ultra-snappy instant track start & seek without initial glitch
+                2_000                                    // Fast clean rebuffer recovery with anti-stutter hysteresis
             )
             .setTargetBufferBytes(if (constrainedRam) 4 * 1024 * 1024 else 12 * 1024 * 1024)
             .setBackBuffer(if (constrainedRam) 4_000 else 10_000, !constrainedRam)
@@ -905,6 +997,26 @@ class ArmacoPlaybackService : Service() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build().apply {
                 skipSilenceEnabled = this@ArmacoPlaybackService.skipSilenceEnabled
+                // Explicitly disable OEM hardware audio offload so ARMAC-O 32-bit Float DSP & gapless
+                // transitions are never silently bypassed by Qualcomm/MediaTek audio HAL offload paths.
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setAudioOffloadPreferences(
+                        TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                            .setAudioOffloadMode(TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
+                            .build()
+                    )
+                    .build()
+                runCatching {
+                    preloadConfiguration = ExoPlayer.PreloadConfiguration(5_000_000L)
+                }
+                addAnalyticsListener(object : AnalyticsListener {
+                    override fun onAudioSinkError(
+                        eventTime: AnalyticsListener.EventTime,
+                        audioSinkError: Exception
+                    ) {
+                        Log.w("TigerBeatsPlayback", "AudioSink warning: ${audioSinkError.message}")
+                    }
+                })
             }
         playerUserAgent = ua
         attachPlayerListener(exo)
@@ -1027,8 +1139,12 @@ class ArmacoPlaybackService : Service() {
                     buffering = true
                     updateMediaSessionAndNotification()
                     bgExecutor.execute {
-                        val recovered = YouTubeGatewayClient.resolveAudioStream(vid, bypassCache = true)
-                            ?: SealYtDlpEngine.resolveAudioStreamFallback(this@ArmacoPlaybackService, vid)
+                        val recovered = YouTubeGatewayClient.resolveAudioStream(
+                            videoId = vid,
+                            bypassCache = true,
+                            fallbackTitle = currentTitle,
+                            fallbackAuthor = currentArtist
+                        ) ?: SealYtDlpEngine.resolveAudioStreamFallback(this@ArmacoPlaybackService, vid)
                         mainHandler.post {
                             if (currentRequestId != reqId) return@post
                             if (recovered != null) {
@@ -1347,14 +1463,14 @@ class ArmacoPlaybackService : Service() {
         val effectiveArt = currentArtwork ?: LiquidThemePalette.createFallbackArtwork(this, themeSpec)
         val eqTag = when (profile) {
             ListeningEffects.Profile.ORIGINAL -> themeSpec.displayLabel
-            ListeningEffects.Profile.ARMACO_REFERENCE -> "MGarmac-o Reference"
-            ListeningEffects.Profile.CINEMA -> "MGarmac-o 3D"
+            ListeningEffects.Profile.ARMACO_REFERENCE -> "ARMAC-O SOP Reference"
+            ListeningEffects.Profile.CINEMA -> "ARMAC-O SOP 3D"
             ListeningEffects.Profile.SLOWED -> "Slowed + Reverb"
             ListeningEffects.Profile.LOFI -> "Midnight Lo-Fi"
-            ListeningEffects.Profile.BASS -> "boAt Bass Boost"
+            ListeningEffects.Profile.BASS -> "TIGERBEATS Bass Boost"
             ListeningEffects.Profile.VOCAL_STUDIO -> "Vocal Studio"
             ListeningEffects.Profile.NIGHTCORE -> "Nightcore"
-            ListeningEffects.Profile.SPATIAL_8D -> "MGarmac-o 8D Spatial"
+            ListeningEffects.Profile.SPATIAL_8D -> "ARMAC-O SOP 8D Spatial"
         }
 
         mediaSession?.let { session ->
@@ -1409,16 +1525,27 @@ class ArmacoPlaybackService : Service() {
         if (!foreground) {
             promoteForeground(notification)
         } else {
+            lastPostedNotification = notification
             getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, notification)
         }
-        TigerBeatsStudioWidgetProvider.updateAllWidgets(
-            this,
-            currentTitle,
-            currentArtist,
-            if (playing) "Playing" else if (ready) "Paused" else "Buffering",
-            playing,
-            currentArtwork
-        )
+        val appCtx = applicationContext
+        val wTitle = currentTitle
+        val wArtist = currentArtist
+        val wStatus = if (playing) "Playing" else if (ready) "Paused" else "Buffering"
+        val wPlaying = playing
+        val wArt = currentArtwork
+        bgExecutor.execute {
+            try {
+                TigerBeatsStudioWidgetProvider.updateAllWidgets(
+                    appCtx,
+                    wTitle,
+                    wArtist,
+                    wStatus,
+                    wPlaying,
+                    wArt
+                )
+            } catch (_: Exception) {}
+        }
     }
 
     private fun buildStyledMediaNotification(
@@ -1589,16 +1716,24 @@ class ArmacoPlaybackService : Service() {
         if (!foreground) {
             promoteForeground(notification)
         } else {
+            lastPostedNotification = notification
             getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, notification)
         }
-        TigerBeatsStudioWidgetProvider.updateAllWidgets(
-            this,
-            webAudioTitle,
-            webAudioArtist,
-            "Studio Mix",
-            true,
-            null
-        )
+        val appCtx = applicationContext
+        val wTitle = webAudioTitle
+        val wArtist = webAudioArtist
+        bgExecutor.execute {
+            try {
+                TigerBeatsStudioWidgetProvider.updateAllWidgets(
+                    appCtx,
+                    wTitle,
+                    wArtist,
+                    "Studio Mix",
+                    true,
+                    null
+                )
+            } catch (_: Exception) {}
+        }
     }
 
     private fun publishSnapshot(state: String, position: Long, duration: Long, error: String?) {
@@ -1729,7 +1864,13 @@ class ArmacoPlaybackService : Service() {
         mediaSession?.isActive = false
         if (foreground) stopForeground(STOP_FOREGROUND_REMOVE)
         foreground = false
-        TigerBeatsStudioWidgetProvider.updateAllWidgets(this, "TigerBeats Studio", "Ready", "Stopped", false, null)
+        lastPostedNotification = null
+        val appCtx = applicationContext
+        bgExecutor.execute {
+            try {
+                TigerBeatsStudioWidgetProvider.updateAllWidgets(appCtx, "TigerBeats Studio", "Ready", "Stopped", false, null)
+            } catch (_: Exception) {}
+        }
         stopSelf()
     }
 
@@ -1759,6 +1900,7 @@ class ArmacoPlaybackService : Service() {
         const val ACTION_WEBAUDIO_KEEPALIVE = "com.example.ACTION_WEBAUDIO_KEEPALIVE"
         const val ACTION_UI_LISTENING = "com.example.ACTION_UI_LISTENING"
         const val ACTION_STATE = "com.example.PLAYBACK_STATE"
+        const val EXTRA_FOREGROUND_START = "com.example.EXTRA_FOREGROUND_START"
         private const val LISTENING_PREFS = "armaco_listening"
 
         private val nextRequestId = AtomicInteger()
@@ -1798,6 +1940,7 @@ class ArmacoPlaybackService : Service() {
                 .putExtra("artist", artist)
             try {
                 if (active) {
+                    intent.putExtra(EXTRA_FOREGROUND_START, true)
                     ContextCompat.startForegroundService(context, intent)
                 } else {
                     context.startService(intent)
@@ -1832,6 +1975,7 @@ class ArmacoPlaybackService : Service() {
                 .setAction(ACTION_PLAY_URI)
                 .setData(uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .putExtra(EXTRA_FOREGROUND_START, true)
                 .putExtra("title", title)
                 .putExtra("artist", artist)
                 .putExtra("queue", queue)

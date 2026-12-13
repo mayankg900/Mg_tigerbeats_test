@@ -142,6 +142,7 @@ class TigerBeatsMiniWidgetProvider : AppWidgetProvider() {
             val svc = Intent(context, ArmacoPlaybackService::class.java).setAction(action)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                svc.putExtra(ArmacoPlaybackService.EXTRA_FOREGROUND_START, true)
                 PendingIntent.getForegroundService(context, code, svc, flags)
             } else {
                 PendingIntent.getService(context, code, svc, flags)

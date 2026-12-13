@@ -285,7 +285,7 @@ class YouTubeActivity : AppCompatActivity() {
         addrPill.addView(btnClear, LinearLayout.LayoutParams(dp(34), LinearLayout.LayoutParams.MATCH_PARENT))
 
         btnAdBlock = makeThemedPillBtn("🛡", accent, btnFill, strokeSoft).apply {
-            contentDescription = "uBlock Origin Lite settings"
+            contentDescription = "ARMAC-O Ad Shield settings"
             setOnClickListener { showUBlockLiteSheet() }
         }
         refreshAdBlockPill()
@@ -304,7 +304,7 @@ class YouTubeActivity : AppCompatActivity() {
             if (themeSpec.isLightSystemBars) Color.parseColor("#FEF3C7") else Color.parseColor("#2A200E"),
             Color.parseColor("#66F59E0B")
         ).apply {
-            contentDescription = "ReVanced and Seal Engine settings"
+            contentDescription = "ARMAC-O Stream Suite settings"
             setOnClickListener { showReVancedAndSealSheet() }
         }
         val rvLp = LinearLayout.LayoutParams(dp(38), dp(40)).apply {
@@ -945,7 +945,7 @@ class YouTubeActivity : AppCompatActivity() {
         }
 
         sheet.addView(TextView(this).apply {
-            text = "🛡 uBlock Origin Lite (Inbuilt)"
+            text = "🛡 ARMAC-O Ad Shield (Inbuilt)"
             setTextColor(titleColor)
             textSize = 16f
             setPadding(0, 0, 0, dp(3))
@@ -1011,7 +1011,7 @@ class YouTubeActivity : AppCompatActivity() {
                     UBlockLiteEngine.updateConfig(this@YouTubeActivity) { it.copy(mode = mode, enabled = true) }
                     refreshModeButtons()
                     refreshAdBlockPill()
-                    showHudMessage("🛡 uBOL Mode: ${mode.label}")
+                    showHudMessage("🛡 ARMAC-O Ad Shield: ${mode.label}")
                 }
             }
             modeButtons[mode] = btn
@@ -1042,7 +1042,7 @@ class YouTubeActivity : AppCompatActivity() {
             list.addView(cb)
         }
 
-        addToggle("uBlock Origin Lite Shield Enabled", cfg.enabled) { on ->
+        addToggle("ARMAC-O Ad Shield Enabled", cfg.enabled) { on ->
             UBlockLiteEngine.updateConfig(this) { it.copy(enabled = on) }
         }
         addToggle("Pause filtering on $currentHost", UBlockLiteEngine.isSitePaused(this, currentHost)) { paused ->
@@ -1052,16 +1052,16 @@ class YouTubeActivity : AppCompatActivity() {
                 cur.copy(pausedHosts = next)
             }
         }
-        addToggle("uBlock Filters — YouTube Ads & Anti-Adblock Defuser", cfg.ublockYouTube) { on ->
+        addToggle("ARMAC-O Stream Filters — Ads & Anti-Adblock Defuser", cfg.ublockYouTube) { on ->
             UBlockLiteEngine.updateConfig(this) { it.copy(ublockYouTube = on) }
         }
-        addToggle("EasyList — Web Ad Networks & Popups", cfg.easyList) { on ->
+        addToggle("Web Ad Networks & Popup Filter", cfg.easyList) { on ->
             UBlockLiteEngine.updateConfig(this) { it.copy(easyList = on) }
         }
-        addToggle("EasyPrivacy & Peter Lowe — Trackers & Telemetry", cfg.easyPrivacy) { on ->
+        addToggle("Tracker & Telemetry Privacy Filter", cfg.easyPrivacy) { on ->
             UBlockLiteEngine.updateConfig(this) { it.copy(easyPrivacy = on) }
         }
-        addToggle("uBlock Annoyances — Cookie Banners & Upsells", cfg.annoyances) { on ->
+        addToggle("ARMAC-O Annoyances — Cookie Banners & Upsells", cfg.annoyances) { on ->
             UBlockLiteEngine.updateConfig(this) { it.copy(annoyances = on) }
         }
         addToggle("Privacy: Block Third-Party Cookies (Auto-Allows Google Sign-In)", cfg.blockThirdPartyCookies) { on ->
@@ -1117,7 +1117,7 @@ class YouTubeActivity : AppCompatActivity() {
                 dialog.dismiss()
                 refreshAdBlockPill()
                 webView.reload()
-                showHudMessage("🛡 uBlock & Privacy Shield Applied")
+                showHudMessage("🛡 ARMAC-O Ad & Privacy Shield Applied")
             }
         }
         sheet.addView(btnApply, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply {
@@ -1191,7 +1191,7 @@ class YouTubeActivity : AppCompatActivity() {
             webView.reload()
             true
         }
-        menu.menu.add("🛡 uBlock Origin Lite (Inbuilt)").setOnMenuItemClickListener {
+        menu.menu.add("🛡 ARMAC-O Ad Shield (Inbuilt)").setOnMenuItemClickListener {
             showUBlockLiteSheet()
             true
         }
@@ -1207,7 +1207,7 @@ class YouTubeActivity : AppCompatActivity() {
             loadInput("https://archive.org/details/audio")
             true
         }
-        menu.menu.add("⚡ ReVanced, PO Token & Seal Engine").setOnMenuItemClickListener {
+        menu.menu.add("⚡ ARMAC-O Stream Suite & Fast Engine").setOnMenuItemClickListener {
             showReVancedAndSealSheet()
             true
         }
@@ -1377,7 +1377,7 @@ class YouTubeActivity : AppCompatActivity() {
         }
 
         sheet.addView(TextView(this).apply {
-            text = "⚡ ReVanced + Seal yt-dlp & PO Token"
+            text = "⚡ ARMAC-O Stream Suite · Fast Engine & PO Token"
             setTextColor(Color.parseColor("#EFFCF5"))
             textSize = 15.5f
             setPadding(0, 0, 0, dp(4))
@@ -1389,7 +1389,7 @@ class YouTubeActivity : AppCompatActivity() {
                 pot.hasVisitorData -> "VisitorData Ready (Auto-Mint on fallback)"
                 else -> "Standby (Auto-Mints on demand)"
             }
-            text = "Seal yt-dlp: ${if (sealReady) "READY" else "Lazy-Init"} · FFmpeg: ${if (ffmpegReady) "READY" else "Bundled"}\nPO Token: $potState"
+            text = "ARMAC-O Fast Engine: ${if (sealReady) "READY" else "Lazy-Init"} · FFmpeg: ${if (ffmpegReady) "READY" else "Bundled"}\nPO Token: $potState"
             setTextColor(Color.parseColor("#66E5DF"))
             textSize = 11.5f
             background = makeRoundedBg("#101A28", "#3366E5DF", dp(12))
@@ -1414,17 +1414,17 @@ class YouTubeActivity : AppCompatActivity() {
             list.addView(cb)
         }
 
-        addToggle("SponsorBlock Auto-Skip (Video & Audio)", rv.sponsorBlockEnabled) { v ->
+        addToggle("Smart Segment Auto-Skip (Video & Audio)", rv.sponsorBlockEnabled) { v ->
             ReVancedEngine.updateSettings(this) { it.copy(sponsorBlockEnabled = v) }
         }
-        addToggle("Return YouTube Dislike Counts", rv.returnDislikeEnabled) { v ->
+        addToggle("Return Dislike Counts", rv.returnDislikeEnabled) { v ->
             ReVancedEngine.updateSettings(this) { it.copy(returnDislikeEnabled = v) }
         }
-        addToggle("Hide YouTube Shorts Shelves", rv.hideShortsEnabled) { v ->
+        addToggle("Hide Shorts Shelves", rv.hideShortsEnabled) { v ->
             ReVancedEngine.updateSettings(this) { it.copy(hideShortsEnabled = v) }
             navTabViews["shorts"]?.visibility = if (v) View.GONE else View.VISIBLE
         }
-        addToggle("Vanced Brightness & Volume Swipe Gestures", rv.gesturesEnabled) { v ->
+        addToggle("ARMAC-O Brightness & Volume Swipe Gestures", rv.gesturesEnabled) { v ->
             ReVancedEngine.updateSettings(this) { it.copy(gesturesEnabled = v) }
         }
         addToggle("Background Audio Playback (Screen Off)", rv.backgroundPlayEnabled) { v ->
@@ -1434,7 +1434,7 @@ class YouTubeActivity : AppCompatActivity() {
             ReVancedEngine.updateSettings(this) { it.copy(skipSilenceEnabled = v) }
             startService(Intent(this, ArmacoPlaybackService::class.java).setAction(ArmacoPlaybackService.ACTION_SKIP_SILENCE).putExtra("enabled", v))
         }
-        addToggle("Seal yt-dlp + FFmpeg Permanent Engine (Default)", rv.preferYtDlpEngine) { v ->
+        addToggle("On-Device Fast Media Engine Permanent Mode (Default)", rv.preferYtDlpEngine) { v ->
             ReVancedEngine.updateSettings(this) {
                 it.copy(
                     preferYtDlpEngine = v,
@@ -1939,7 +1939,7 @@ class YouTubeActivity : AppCompatActivity() {
     private fun streamVideoInBackground(videoId: String, fallbackTitle: String) {
         Toast.makeText(this, "Starting ad-free background audio…", Toast.LENGTH_SHORT).show()
         bgExecutor.execute {
-            val pair = YouTubeGatewayClient.resolveAudioStreamPair(videoId)
+            val pair = YouTubeGatewayClient.resolveAudioStreamPair(videoId, fallbackTitle = fallbackTitle)
             var primary = pair.firstOrNull()
             val backup = pair.getOrNull(1)
             if (primary == null) {

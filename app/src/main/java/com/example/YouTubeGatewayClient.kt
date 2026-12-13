@@ -13,6 +13,7 @@ import java.net.Proxy
 import java.net.URI
 import java.net.URLEncoder
 import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -63,27 +64,18 @@ object YouTubeGatewayClient {
     private val pipedGateways = listOf(
         "https://api.piped.private.coffee",
         "https://api.piped.yt",
-        "https://pipedapi.kavin.rocks",
-        "https://pipedapi-libre.kavin.rocks",
         "https://pipedapi.adminforge.de",
-        "https://pipedapi.leptons.xyz",
-        "https://pipedapi.drgns.space"
+        "https://pipedapi.leptons.xyz"
     )
 
     private val invidiousGateways = listOf(
         "https://inv.nadeko.net",
         "https://invidious.nerdvpn.de",
-        "https://yt.chocolatemoo53.com",
-        "https://invidious.tiekoetter.com",
-        "https://invidious.protokolla.fi",
-        "https://yewtu.be",
-        "https://invidious.perennialte.ch"
+        "https://yt.chocolatemoo53.com"
     )
 
     private val cobaltGateways = listOf(
-        "https://cobalt-api.meowing.de",
         "https://cobalt-backend.canine.tools",
-        "https://cbl.blossomcloud.net",
         "https://cobalt.canine.tools"
     )
 
@@ -160,8 +152,8 @@ object YouTubeGatewayClient {
                 .header("User-Agent", UA_CHROME_MOBILE)
                 .build()
             val fastClient = client.newBuilder()
-                .connectTimeout(3500, TimeUnit.MILLISECONDS)
-                .readTimeout(4000, TimeUnit.MILLISECONDS)
+                .connectTimeout(2000, TimeUnit.MILLISECONDS)
+                .readTimeout(2500, TimeUnit.MILLISECONDS)
                 .build()
             fastClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return emptyList()
@@ -172,7 +164,7 @@ object YouTubeGatewayClient {
                     val apiUrl = obj.optString("api_url").trim().removeSuffix("/")
                     if (apiUrl.startsWith("https://") && !apiUrl.contains(".onion")) {
                         out.add(apiUrl)
-                        if (out.size >= 8) break
+                        if (out.size >= 6) break
                     }
                 }
                 out
@@ -185,30 +177,48 @@ object YouTubeGatewayClient {
     private fun fetchHealthyCobaltInstances(client: OkHttpClient): List<String> {
         val trackerUrls = listOf(
             "https://cobalt.directory/api/instances.json",
-            "https://api.cobalt.directory/instances.json",
-            "https://instances.cobalt.best/api/instances.json",
-            "https://instances.cobalt.best/instances.json"
+            "https://instances.cobalt.best/api/instances.json"
         )
         val fastClient = client.newBuilder()
-            .connectTimeout(3500, TimeUnit.MILLISECONDS)
-            .readTimeout(4500, TimeUnit.MILLISECONDS)
+            .connectTimeout(2000, TimeUnit.MILLISECONDS)
+            .readTimeout(2500, TimeUnit.MILLISECONDS)
             .build()
-        for (trackerUrl in trackerUrls) {
-            try {
-                val req = Request.Builder()
-                    .url(trackerUrl)
-                    .header("User-Agent", UA_CHROME_MOBILE)
-                    .header("Accept", "application/json")
-                    .build()
-                fastClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use
-                    val body = resp.body?.string() ?: return@use
-                    val parsed = parseCobaltInstancesJson(body)
-                    if (parsed.isNotEmpty()) return parsed
+        val ecs = ExecutorCompletionService<List<String>>(racePool)
+        val futures = trackerUrls.map { trackerUrl ->
+            ecs.submit(Callable {
+                try {
+                    val req = Request.Builder()
+                        .url(trackerUrl)
+                        .header("User-Agent", UA_CHROME_MOBILE)
+                        .header("Accept", "application/json")
+                        .build()
+                    fastClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@Callable emptyList()
+                        val body = resp.body?.string() ?: return@Callable emptyList()
+                        parseCobaltInstancesJson(body)
+                    }
+                } catch (_: Exception) {
+                    emptyList()
                 }
-            } catch (_: Exception) {}
+            })
         }
-        return emptyList()
+        val deadline = System.currentTimeMillis() + 2_800L
+        var best: List<String> = emptyList()
+        for (i in futures.indices) {
+            val rem = (deadline - System.currentTimeMillis()).coerceAtLeast(100L)
+            val completed = try {
+                ecs.poll(rem, TimeUnit.MILLISECONDS)
+            } catch (_: Exception) {
+                null
+            } ?: break
+            val parsed = try { completed.get() } catch (_: Exception) { emptyList() }
+            if (parsed.isNotEmpty()) {
+                best = parsed
+                break
+            }
+        }
+        futures.forEach { it.cancel(true) }
+        return best
     }
 
     /** Pure parser for community Cobalt instances.json tracker (selects online, no-auth, YouTube-capable HTTPS APIs sorted by score). */
@@ -270,8 +280,8 @@ object YouTubeGatewayClient {
                 .header("User-Agent", UA_CHROME_MOBILE)
                 .build()
             val fastClient = client.newBuilder()
-                .connectTimeout(3500, TimeUnit.MILLISECONDS)
-                .readTimeout(4000, TimeUnit.MILLISECONDS)
+                .connectTimeout(2000, TimeUnit.MILLISECONDS)
+                .readTimeout(2500, TimeUnit.MILLISECONDS)
                 .build()
             fastClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return emptyList()
@@ -672,20 +682,18 @@ object YouTubeGatewayClient {
         val defaultProfiles = if (wantVideo) {
             listOf(
                 InnerTubeClientProfile.ANDROID_VR,
-                InnerTubeClientProfile.WEB_EMBEDDED,
                 InnerTubeClientProfile.IOS,
+                InnerTubeClientProfile.WEB_EMBEDDED,
                 InnerTubeClientProfile.MWEB,
-                InnerTubeClientProfile.WEB_CREATOR,
                 InnerTubeClientProfile.TV_SIMPLY,
                 InnerTubeClientProfile.TV_EMBEDDED
             )
         } else {
             listOf(
                 InnerTubeClientProfile.ANDROID_VR,
-                InnerTubeClientProfile.WEB_EMBEDDED,
                 InnerTubeClientProfile.IOS,
+                InnerTubeClientProfile.WEB_EMBEDDED,
                 InnerTubeClientProfile.MWEB,
-                InnerTubeClientProfile.WEB_CREATOR,
                 InnerTubeClientProfile.TV_SIMPLY,
                 InnerTubeClientProfile.ANDROID_MUSIC,
                 InnerTubeClientProfile.TV_EMBEDDED
@@ -698,12 +706,16 @@ object YouTubeGatewayClient {
         }
         val profiles = ConversionPriorityMemory.prioritize(appContext, innerTubeBucket, defaultProfiles) { it.name }
 
-        // Pre-warm VisitorData once so parallel InnerTube waves share it instead of duplicating fetches.
+        // Pre-warm VisitorData once asynchronously only if missing (non-blocking for ANDROID_VR/IOS).
         appContext?.let { ctx ->
             val currentBundle = PoTokenManager.getCached(ctx)
             if (!currentBundle.hasVisitorData) {
-                PoTokenManager.fetchFreshVisitorData(client)?.takeIf { it.isNotBlank() }?.let { freshVis ->
-                    PoTokenManager.save(ctx, poToken = null, visitorData = freshVis, source = "innertube_visitor")
+                racePool.execute {
+                    try {
+                        PoTokenManager.fetchFreshVisitorData(client)?.takeIf { it.isNotBlank() }?.let { freshVis ->
+                            PoTokenManager.save(ctx, poToken = null, visitorData = freshVis, source = "innertube_visitor")
+                        }
+                    } catch (_: Exception) {}
                 }
             }
         }
@@ -733,61 +745,65 @@ object YouTubeGatewayClient {
             }
         }
 
-        // Wave 1: Query top 3 prioritized InnerTube clients in parallel (~1-3s on residential/mobile IPs)
+        // Wave 1: First-responder parallel race across top 3 InnerTube clients (~0.4-1.5s).
+        // Returns immediately as soon as a valid stream resolves instead of stalling on slower nodes.
         val wave1 = profiles.take(3)
+        val wave1Ecs = ExecutorCompletionService<ResolvedStream?>(racePool)
         val wave1Futures = wave1.map { profile ->
-            racePool.submit(Callable {
+            wave1Ecs.submit(Callable {
                 resolveViaInnerTubeClient(client, videoId, profile, wantVideo, maxHeight)
             })
         }
-        for (future in wave1Futures) {
-            val found = try {
-                future.get(5, TimeUnit.SECONDS)
+        val wave1Deadline = System.currentTimeMillis() + 3_500L
+        for (i in wave1Futures.indices) {
+            val waitMs = if (out.isNotEmpty()) {
+                // Once we have a stream, give any already-finished sibling at most 180ms as backup.
+                minOf(180L, (wave1Deadline - System.currentTimeMillis()).coerceAtLeast(1L))
+            } else {
+                (wave1Deadline - System.currentTimeMillis()).coerceAtLeast(150L)
+            }
+            val completed = try {
+                wave1Ecs.poll(waitMs, TimeUnit.MILLISECONDS)
             } catch (_: Exception) {
                 null
-            }
+            } ?: break
+            val found = try { completed.get() } catch (_: Exception) { null }
             appendFoundStream(found)
+            if (out.size >= 2) break
         }
+        wave1Futures.forEach { if (!it.isDone) it.cancel(true) }
 
-        // Wave 2 (Zero-Login Cloud/IP-Block Bypass): If fewer than 2 candidates succeeded, race THREE independent
-        // zero-login networks simultaneously: Cobalt Tunnels + Invidious/Piped Proxies + Remaining InnerTube profiles
-        if (out.size < 2) {
-            val cobaltFuture = racePool.submit(Callable {
+        // Wave 2 (Zero-Login Failover): ONLY runs if Wave 1 returned zero streams.
+        // Tightly capped (~4.5s total) across remaining InnerTube clients + Cobalt + live mirrors.
+        if (out.isEmpty()) {
+            val wave2Ecs = ExecutorCompletionService<List<ResolvedStream>>(racePool)
+            val wave2Tasks = ArrayList<java.util.concurrent.Future<List<ResolvedStream>>>()
+            for (profile in profiles.drop(3)) {
+                wave2Tasks.add(wave2Ecs.submit(Callable {
+                    listOfNotNull(resolveViaInnerTubeClient(client, videoId, profile, wantVideo, maxHeight))
+                }))
+            }
+            wave2Tasks.add(wave2Ecs.submit(Callable {
                 resolveAllFromCobalt(client, videoId, wantVideo, maxHeight)
-            })
-            val mirrorFuture = racePool.submit(Callable {
+            }))
+            wave2Tasks.add(wave2Ecs.submit(Callable {
                 resolveAllFromMirrors(client, videoId, wantVideo, maxHeight)
-            })
-            val wave2Profiles = profiles.drop(3)
-            val wave2Futures = wave2Profiles.map { profile ->
-                racePool.submit(Callable {
-                    resolveViaInnerTubeClient(client, videoId, profile, wantVideo, maxHeight)
-                })
-            }
-            val cobaltStreams = try {
-                cobaltFuture.get(9, TimeUnit.SECONDS)
-            } catch (_: Exception) {
-                emptyList()
-            }
-            for (cs in cobaltStreams) {
-                addUnique(cs)
-            }
-            val mirrorStreams = try {
-                mirrorFuture.get(8, TimeUnit.SECONDS)
-            } catch (_: Exception) {
-                emptyList()
-            }
-            for (ms in mirrorStreams) {
-                addUnique(ms)
-            }
-            for (future in wave2Futures) {
-                val found = try {
-                    future.get(4, TimeUnit.SECONDS)
+            }))
+            val wave2Deadline = System.currentTimeMillis() + 4_500L
+            for (i in wave2Tasks.indices) {
+                val rem = (wave2Deadline - System.currentTimeMillis()).coerceAtLeast(150L)
+                val completed = try {
+                    wave2Ecs.poll(rem, TimeUnit.MILLISECONDS)
                 } catch (_: Exception) {
                     null
+                } ?: break
+                val batch = try { completed.get() } catch (_: Exception) { emptyList() }
+                for (item in batch) {
+                    appendFoundStream(item)
                 }
-                appendFoundStream(found)
+                if (out.size >= 2) break
             }
+            wave2Tasks.forEach { if (!it.isDone) it.cancel(true) }
         }
 
         return out
@@ -795,17 +811,52 @@ object YouTubeGatewayClient {
 
     /**
      * Pipeline B (Ad-Free Live Streaming):
-     * Fast cached & parallel InnerTube resolution that returns a verified playable audio stream immediately (~0.8-1.5s).
+     * Fast cached & parallel 6-tier smart unblock resolution that returns a verified playable audio stream.
      */
-    fun resolveAudioStream(videoId: String, proxyUrl: String? = null, bypassCache: Boolean = false): ResolvedStream? {
-        return resolveAudioStreamPair(videoId, proxyUrl, bypassCache).firstOrNull()
+    fun resolveAudioStream(
+        videoId: String,
+        proxyUrl: String? = null,
+        bypassCache: Boolean = false,
+        fallbackTitle: String? = null,
+        fallbackAuthor: String? = null
+    ): ResolvedStream? {
+        return resolveAudioStreamPair(videoId, proxyUrl, bypassCache, fallbackTitle, fallbackAuthor).firstOrNull()
     }
 
     /**
-     * Resolves up to 2 verified audio streams quickly (racing IOS + ANDROID_VR in parallel first)
-     * so playback starts instantaneously with a live failover URL ready.
+     * Appends `&pot=<gvsPoToken>` to `googlevideo.com/videoplayback` URLs when missing so Web/MWEB/TV
+     * InnerTube streams pass GVS 403 checks cleanly.
      */
-    fun resolveAudioStreamPair(videoId: String, proxyUrl: String? = null, bypassCache: Boolean = false): List<ResolvedStream> {
+    fun appendPoTokenToGoogleVideoUrl(url: String, gvsPoToken: String?): String {
+        val tok = gvsPoToken?.trim()?.takeIf { it.length >= 20 } ?: return url
+        if (!url.contains("googlevideo.com/videoplayback", ignoreCase = true)) return url
+        if (url.contains("&pot=", ignoreCase = true) || url.contains("?pot=", ignoreCase = true)) return url
+        val sep = if (url.contains("?")) "&" else "?"
+        val encoded = try {
+            URLEncoder.encode(tok, "UTF-8")
+        } catch (_: Exception) {
+            tok
+        }
+        return "${url}${sep}pot=$encoded"
+    }
+
+    /**
+     * Resolves up to 2 verified ad-free audio streams using a 6-tier smart unblock strategy:
+     *  - Tier 0: Instant WebView Live Cache
+     *  - Tier 1: Fast Parallel InnerTube Wave 1 (with automatic HLS manifest failover on 403)
+     *  - Tier 2: Parallel Wave 2 (remaining InnerTube + Cobalt Zero-Login + Invidious IP-Proxy + Piped)
+     *  - Tier 3: Live On-Demand BotGuard WAA PO Token minting + `&pot=` signed InnerTube retry
+     *  - Tier 4: Real Chromium WebView Harvester (m.youtube.com/watch + youtube-nocookie embed failover)
+     *  - Tier 5: Upgraded ARMAC-O Fast Engine (yt-dlp + WebView cookies + matched User-Agent)
+     *  - Tier 6: Smart IP-Block Bypass Mirror (unblocked oEmbed + high-confidence Saavn/Audius CDN)
+     */
+    fun resolveAudioStreamPair(
+        videoId: String,
+        proxyUrl: String? = null,
+        bypassCache: Boolean = false,
+        fallbackTitle: String? = null,
+        fallbackAuthor: String? = null
+    ): List<ResolvedStream> {
         val now = System.currentTimeMillis()
         if (!bypassCache && proxyUrl.isNullOrBlank()) {
             synchronized(streamCacheLock) {
@@ -816,7 +867,7 @@ object YouTubeGatewayClient {
             }
         }
 
-        // 0. Instant 0ms return if user already watched/opened this video in YouTubeActivity
+        // Tier 0: Instant 0ms return if user already watched/opened this video in YouTubeActivity
         PoTokenManager.getCachedLiveStream(videoId, wantVideo = false)?.let { live ->
             if (probeStreamReachable(live, fastProbeClient)) {
                 return listOf(live)
@@ -828,44 +879,66 @@ object YouTubeGatewayClient {
         val seen = HashSet<String>()
         var unverifiedFallback: ResolvedStream? = null
 
+        fun probeWithHlsFallback(candidate: ResolvedStream): ResolvedStream? {
+            if (probeStreamReachable(candidate, client)) return candidate
+            val hls = candidate.hlsManifestUrl?.takeIf {
+                it.startsWith("https://") && it != candidate.streamUrl
+            }
+            if (hls != null) {
+                val hlsStream = candidate.copy(
+                    streamUrl = hls,
+                    mimeType = "application/vnd.apple.mpegurl",
+                    gatewayName = "${candidate.gatewayName} HLS",
+                    contentLength = -1L
+                )
+                if (probeStreamReachable(hlsStream, client)) return hlsStream
+            }
+            return null
+        }
+
         val orderedAudioProfiles = ConversionPriorityMemory.prioritize(
             appContext,
             ConversionPriorityMemory.BUCKET_INNERTUBE_AUDIO,
             listOf(
                 InnerTubeClientProfile.ANDROID_VR,
+                InnerTubeClientProfile.IOS,
                 InnerTubeClientProfile.WEB_EMBEDDED,
                 InnerTubeClientProfile.TV_SIMPLY,
-                InnerTubeClientProfile.IOS,
-                InnerTubeClientProfile.ANDROID_MUSIC
+                InnerTubeClientProfile.ANDROID_MUSIC,
+                InnerTubeClientProfile.MWEB,
+                InnerTubeClientProfile.TV_EMBEDDED
             )
         ) { it.name }
 
-        // Single fast parallel race: top 2 InnerTube clients + Cobalt tunnels + Invidious/Piped mirrors (~7.5s cap)
-        val wave1InnerTube = orderedAudioProfiles.take(2).map { profile ->
-            profile to racePool.submit(Callable {
+        // Tier 1: Instant first-responder race across top 3 InnerTube clients (~0.5-1.5s)
+        val wave1Ecs = ExecutorCompletionService<Triple<InnerTubeClientProfile, ResolvedStream, Boolean>?>(racePool)
+        val wave1Futures = orderedAudioProfiles.take(3).map { profile ->
+            wave1Ecs.submit(Callable {
                 val found = resolveViaInnerTubeClient(client, videoId, profile, wantVideo = false, maxHeight = 0)
                     ?: return@Callable null
                 val normalized = found.copy(streamUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(found.streamUrl))
-                val verified = probeStreamReachable(normalized, client)
-                Pair(normalized, verified)
+                val verifiedStream = probeWithHlsFallback(normalized)
+                if (verifiedStream != null) {
+                    Triple(profile, verifiedStream, true)
+                } else {
+                    Triple(profile, normalized, false)
+                }
             })
         }
-        val cobaltFuture = racePool.submit(Callable {
-            resolveAllFromCobalt(client, videoId, wantVideo = false, maxHeight = 0)
-        })
-        val mirrorFuture = racePool.submit(Callable {
-            resolveAllFromMirrors(client, videoId, wantVideo = false, maxHeight = 0)
-        })
-
-        val raceDeadline = System.currentTimeMillis() + 7_500L
-        for ((profile, future) in wave1InnerTube) {
-            val waitMs = (raceDeadline - System.currentTimeMillis()).coerceAtLeast(250L)
-            val pair = try {
-                future.get(waitMs, TimeUnit.MILLISECONDS)
+        val wave1Deadline = System.currentTimeMillis() + 3_800L
+        for (i in wave1Futures.indices) {
+            val waitMs = if (results.isNotEmpty()) {
+                minOf(150L, (wave1Deadline - System.currentTimeMillis()).coerceAtLeast(1L))
+            } else {
+                (wave1Deadline - System.currentTimeMillis()).coerceAtLeast(150L)
+            }
+            val completed = try {
+                wave1Ecs.poll(waitMs, TimeUnit.MILLISECONDS)
             } catch (_: Exception) {
                 null
-            } ?: continue
-            val (stream, verified) = pair
+            } ?: break
+            val triple = try { completed.get() } catch (_: Exception) { null } ?: continue
+            val (profile, stream, verified) = triple
             if (unverifiedFallback == null) unverifiedFallback = stream
             if (verified && seen.add(stream.streamUrl)) {
                 ConversionPriorityMemory.recordSuccess(
@@ -877,87 +950,170 @@ object YouTubeGatewayClient {
                 if (results.size >= 2) break
             }
         }
+        wave1Futures.forEach { if (!it.isDone) it.cancel(true) }
 
-        if (results.size < 2) {
-            val waitMs = (raceDeadline - System.currentTimeMillis()).coerceAtLeast(350L)
-            val cobaltStreams = try {
-                cobaltFuture.get(waitMs, TimeUnit.MILLISECONDS)
-            } catch (_: Exception) {
-                emptyList()
-            }
-            for (cs in cobaltStreams) {
-                if (seen.add(cs.streamUrl)) {
-                    if (probeStreamReachable(cs, client)) {
-                        results.add(cs)
-                        if (results.size >= 2) break
-                    } else if (unverifiedFallback == null) {
-                        unverifiedFallback = cs
-                    }
-                }
-            }
-        } else {
-            cobaltFuture.cancel(true)
-        }
-
+        // Tier 2: Parallel Wave 2 — remaining InnerTube + Cobalt Zero-Login + Invidious IP-Proxy + Piped (~4.2s cap)
         if (results.isEmpty()) {
-            val waitMs = (raceDeadline - System.currentTimeMillis()).coerceAtLeast(350L)
-            val mirrorStreams = try {
-                mirrorFuture.get(waitMs, TimeUnit.MILLISECONDS)
-            } catch (_: Exception) {
-                emptyList()
-            }
-            for (mirror in mirrorStreams) {
-                if (seen.add(mirror.streamUrl)) {
-                    if (probeStreamReachable(mirror, client)) {
-                        results.add(mirror)
-                        if (results.size >= 2) break
-                    } else if (unverifiedFallback == null) {
-                        unverifiedFallback = mirror
-                    }
-                }
-            }
-        } else {
-            mirrorFuture.cancel(true)
-        }
-
-        // Remaining InnerTube profiles in parallel (fast 4.5s cap) only if parallel wave found nothing
-        if (results.isEmpty() && orderedAudioProfiles.size > 2) {
-            val remFutures = orderedAudioProfiles.drop(2).map { profile ->
-                profile to racePool.submit(Callable {
+            val wave2Ecs = ExecutorCompletionService<Pair<String?, List<ResolvedStream>>>(racePool)
+            val wave2Futures = ArrayList<java.util.concurrent.Future<Pair<String?, List<ResolvedStream>>>>()
+            for (profile in orderedAudioProfiles.drop(3)) {
+                wave2Futures.add(wave2Ecs.submit(Callable {
                     val found = resolveViaInnerTubeClient(client, videoId, profile, wantVideo = false, maxHeight = 0)
-                        ?: return@Callable null
+                        ?: return@Callable (profile.name to emptyList())
                     val normalized = found.copy(streamUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(found.streamUrl))
-                    Pair(normalized, probeStreamReachable(normalized, client))
-                })
+                    profile.name to listOf(normalized)
+                }))
             }
-            val remDeadline = System.currentTimeMillis() + 4_500L
-            for ((profile, future) in remFutures) {
-                val waitMs = (remDeadline - System.currentTimeMillis()).coerceAtLeast(250L)
-                val pair = try {
-                    future.get(waitMs, TimeUnit.MILLISECONDS)
+            wave2Futures.add(wave2Ecs.submit(Callable {
+                null to resolveAllFromCobalt(client, videoId, wantVideo = false, maxHeight = 0)
+            }))
+            wave2Futures.add(wave2Ecs.submit(Callable {
+                null to resolveAllFromMirrors(client, videoId, wantVideo = false, maxHeight = 0)
+            }))
+
+            val wave2Deadline = System.currentTimeMillis() + 4_200L
+            for (i in wave2Futures.indices) {
+                val rem = (wave2Deadline - System.currentTimeMillis()).coerceAtLeast(150L)
+                val completed = try {
+                    wave2Ecs.poll(rem, TimeUnit.MILLISECONDS)
                 } catch (_: Exception) {
                     null
-                } ?: continue
-                val (stream, verified) = pair
-                if (unverifiedFallback == null) unverifiedFallback = stream
-                if (verified && seen.add(stream.streamUrl)) {
-                    ConversionPriorityMemory.recordSuccess(
-                        appContext,
-                        ConversionPriorityMemory.BUCKET_INNERTUBE_AUDIO,
-                        profile.name
-                    )
-                    results.add(stream)
-                    if (results.size >= 2) break
+                } ?: break
+                val (profileName, streams) = try { completed.get() } catch (_: Exception) { (null to emptyList()) }
+                for (st in streams) {
+                    if (seen.add(st.streamUrl)) {
+                        val verifiedStream = probeWithHlsFallback(st)
+                        if (verifiedStream != null) {
+                            if (profileName != null) {
+                                ConversionPriorityMemory.recordSuccess(
+                                    appContext,
+                                    ConversionPriorityMemory.BUCKET_INNERTUBE_AUDIO,
+                                    profileName
+                                )
+                            }
+                            results.add(verifiedStream)
+                            break
+                        } else if (unverifiedFallback == null) {
+                            unverifiedFallback = st
+                        }
+                    }
                 }
+                if (results.isNotEmpty()) break
+            }
+            wave2Futures.forEach { if (!it.isDone) it.cancel(true) }
+        }
+
+        // Tier 3: Live On-Demand BotGuard WAA PO Token Mint + PO-Token-Signed InnerTube Retry
+        val ctx = appContext
+        if (results.isEmpty() && ctx != null) {
+            val minted = try {
+                PoTokenManager.mintForVideoBlocking(ctx, client, videoId, timeoutMs = 7_500L)
+            } catch (_: Throwable) {
+                null
+            }
+            if (minted != null && minted.isFresh()) {
+                val potProfiles = listOf(
+                    InnerTubeClientProfile.MWEB,
+                    InnerTubeClientProfile.WEB_EMBEDDED,
+                    InnerTubeClientProfile.TV_SIMPLY
+                )
+                val potEcs = ExecutorCompletionService<Pair<InnerTubeClientProfile, ResolvedStream>?>(racePool)
+                val potFutures = potProfiles.map { profile ->
+                    potEcs.submit(Callable {
+                        val found = resolveViaInnerTubeClient(client, videoId, profile, wantVideo = false, maxHeight = 0)
+                            ?: return@Callable null
+                        val normalized = found.copy(streamUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(found.streamUrl))
+                        val verifiedStream = probeWithHlsFallback(normalized) ?: return@Callable null
+                        profile to verifiedStream
+                    })
+                }
+                val potDeadline = System.currentTimeMillis() + 3_500L
+                for (i in potFutures.indices) {
+                    val rem = (potDeadline - System.currentTimeMillis()).coerceAtLeast(150L)
+                    val completed = try { potEcs.poll(rem, TimeUnit.MILLISECONDS) } catch (_: Exception) { null } ?: break
+                    val pair = try { completed.get() } catch (_: Exception) { null } ?: continue
+                    if (seen.add(pair.second.streamUrl)) {
+                        ConversionPriorityMemory.recordSuccess(
+                            appContext,
+                            ConversionPriorityMemory.BUCKET_INNERTUBE_AUDIO,
+                            pair.first.name
+                        )
+                        results.add(pair.second)
+                        break
+                    }
+                }
+                potFutures.forEach { if (!it.isDone) it.cancel(true) }
             }
         }
 
-        if (results.isEmpty()) {
-            val ctx = appContext
-            if (ctx != null) {
-                SealYtDlpEngine.resolveAudioStreamFallback(ctx, videoId, proxyUrl)?.let { results.add(it) }
+        // Tier 4 & Tier 6 Smart Race: When direct YouTube clients are blocked on this IP,
+        // race real Chromium WebView Harvester (Tier 4) in parallel with Smart Ad-Free Mirror (Tier 6)
+        // so playback unblocks fast instead of hanging serially for 25s!
+        if (results.isEmpty() && ctx != null) {
+            val recoveryEcs = ExecutorCompletionService<Pair<Int, ResolvedStream?>>(racePool)
+            val recoveryFutures = listOf(
+                recoveryEcs.submit(Callable {
+                    val wv = PoTokenManager.resolveStreamViaWebViewBlocking(
+                        context = ctx,
+                        videoId = videoId,
+                        wantVideo = false,
+                        timeoutMs = 9_500L
+                    )
+                    val ok = if (wv != null) probeWithHlsFallback(wv) else null
+                    4 to ok
+                }),
+                recoveryEcs.submit(Callable {
+                    val mirror = SmartAdFreeMirrorResolver.resolveExactAudioMirror(
+                        videoId = videoId,
+                        rawTitle = fallbackTitle,
+                        rawArtist = fallbackAuthor,
+                        client = client
+                    )
+                    6 to mirror
+                })
+            )
+            var mirrorBackup: ResolvedStream? = null
+            val recDeadline = System.currentTimeMillis() + 9_800L
+            for (i in recoveryFutures.indices) {
+                val rem = if (mirrorBackup != null) {
+                    // If Smart Mirror already resolved, give WebView at most 2.2s to return native YouTube audio first
+                    minOf(2_200L, (recDeadline - System.currentTimeMillis()).coerceAtLeast(100L))
+                } else {
+                    (recDeadline - System.currentTimeMillis()).coerceAtLeast(150L)
+                }
+                val completed = try { recoveryEcs.poll(rem, TimeUnit.MILLISECONDS) } catch (_: Exception) { null } ?: break
+                val (tier, stream) = try { completed.get() } catch (_: Exception) { (0 to null) }
+                if (stream != null) {
+                    if (tier == 4) {
+                        results.add(stream)
+                        if (mirrorBackup != null) results.add(mirrorBackup)
+                        break
+                    } else if (tier == 6) {
+                        mirrorBackup = stream
+                    }
+                }
+            }
+            recoveryFutures.forEach { if (!it.isDone) it.cancel(true) }
+            if (results.isEmpty() && mirrorBackup != null) {
+                results.add(mirrorBackup)
             }
         }
+
+        // Tier 5: Upgraded ARMAC-O Fast Engine (yt-dlp + WebView Cookies + PO Token + matched UA)
+        if (results.isEmpty() && ctx != null) {
+            SealYtDlpEngine.resolveAudioStreamFallback(ctx, videoId, proxyUrl)?.let { results.add(it) }
+        }
+
+        // Tier 6 fallback when appContext wasn't bound (e.g., pure JVM tests)
+        if (results.isEmpty() && ctx == null) {
+            SmartAdFreeMirrorResolver.resolveExactAudioMirror(
+                videoId = videoId,
+                rawTitle = fallbackTitle,
+                rawArtist = fallbackAuthor,
+                client = client
+            )?.let { results.add(it) }
+        }
+
         if (results.isEmpty() && unverifiedFallback != null) {
             results.add(unverifiedFallback)
         }
@@ -974,16 +1130,8 @@ object YouTubeGatewayClient {
         return results
     }
 
-    private fun raceResolveFromMirrors(
-        client: OkHttpClient,
-        videoId: String,
-        wantVideo: Boolean,
-        maxHeight: Int
-    ): ResolvedStream? = resolveAllFromMirrors(client, videoId, wantVideo, maxHeight).firstOrNull()
-
     /**
-     * Queries live zero-auth community Cobalt API v10 instances in parallel.
-     * Cobalt tunnels media through clean remote nodes, bypassing YouTube IP bot-checks without any user login.
+     * Queries live zero-auth community Cobalt API v10 instances in parallel with a tight cap.
      */
     private fun resolveAllFromCobalt(
         client: OkHttpClient,
@@ -991,26 +1139,30 @@ object YouTubeGatewayClient {
         wantVideo: Boolean,
         maxHeight: Int
     ): List<ResolvedStream> {
-        val nodes = getActiveCobaltGateways(client)
-        val futures = nodes.take(6).map { gw ->
-            racePool.submit(Callable {
+        val nodes = getActiveCobaltGateways(client).take(4)
+        if (nodes.isEmpty()) return emptyList()
+        val ecs = ExecutorCompletionService<ResolvedStream?>(racePool)
+        val futures = nodes.map { gw ->
+            ecs.submit(Callable {
                 resolveViaCobalt(client, gw, videoId, wantVideo, maxHeight)
             })
         }
         val out = ArrayList<ResolvedStream>()
-        val deadline = System.currentTimeMillis() + 8_500L
-        for (f in futures) {
-            val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(250L)
-            val stream = try {
-                f.get(remaining, TimeUnit.MILLISECONDS)
+        val deadline = System.currentTimeMillis() + 4_200L
+        for (i in futures.indices) {
+            val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(150L)
+            val completed = try {
+                ecs.poll(remaining, TimeUnit.MILLISECONDS)
             } catch (_: Exception) {
                 null
-            }
+            } ?: break
+            val stream = try { completed.get() } catch (_: Exception) { null }
             if (stream != null) {
                 out.add(stream)
-                if (out.size >= 3) break
+                if (out.size >= 2) break
             }
         }
+        futures.forEach { if (!it.isDone) it.cancel(true) }
         return out
     }
 
@@ -1088,8 +1240,8 @@ object YouTubeGatewayClient {
                 .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
             val probeClient = client.newBuilder()
-                .connectTimeout(4, TimeUnit.SECONDS)
-                .readTimeout(7, TimeUnit.SECONDS)
+                .connectTimeout(2500, TimeUnit.MILLISECONDS)
+                .readTimeout(4000, TimeUnit.MILLISECONDS)
                 .build()
             probeClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
@@ -1102,8 +1254,7 @@ object YouTubeGatewayClient {
     }
 
     /**
-     * Queries live healthy Invidious (`?local=true` server-proxied) and Piped API instances in parallel
-     * so cloud/datacenter IP bot blocks on direct YouTube endpoints are bypassed cleanly.
+     * Queries live healthy Invidious and Piped API instances in parallel with a tight first-responder cap.
      */
     private fun resolveAllFromMirrors(
         client: OkHttpClient,
@@ -1111,45 +1262,56 @@ object YouTubeGatewayClient {
         wantVideo: Boolean,
         maxHeight: Int
     ): List<ResolvedStream> {
-        val activeInvidious = getActiveInvidiousGateways(client)
-        val activePiped = getActivePipedGateways(client)
+        val activeInvidious = getActiveInvidiousGateways(client).take(4)
+        val activePiped = getActivePipedGateways(client).take(3)
+        val ecs = ExecutorCompletionService<ResolvedStream?>(racePool)
         val futures = ArrayList<java.util.concurrent.Future<ResolvedStream?>>()
-        // Prioritize Invidious (?local=true proxies media through the Invidious node's clean IP)
-        for (gw in activeInvidious.take(6)) {
-            futures.add(racePool.submit(Callable {
+        for (gw in activeInvidious) {
+            futures.add(ecs.submit(Callable {
                 resolveViaInvidious(client, gw, videoId, wantVideo, maxHeight)
             }))
         }
-        for (gw in activePiped.take(5)) {
-            futures.add(racePool.submit(Callable {
+        for (gw in activePiped) {
+            futures.add(ecs.submit(Callable {
                 resolveViaPiped(client, gw, videoId, wantVideo, maxHeight)
             }))
         }
         val out = ArrayList<ResolvedStream>()
-        val deadline = System.currentTimeMillis() + 8_000L
-        for (f in futures) {
-            val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(250L)
-            val stream = try {
-                f.get(remaining, TimeUnit.MILLISECONDS)
+        val deadline = System.currentTimeMillis() + 4_000L
+        for (i in futures.indices) {
+            val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(150L)
+            val completed = try {
+                ecs.poll(remaining, TimeUnit.MILLISECONDS)
             } catch (_: Exception) {
                 null
-            }
+            } ?: break
+            val stream = try { completed.get() } catch (_: Exception) { null }
             if (stream != null) {
                 out.add(stream)
-                if (out.size >= 4) break
+                if (out.size >= 2) break
             }
         }
+        futures.forEach { if (!it.isDone) it.cancel(true) }
         return out
     }
 
     /** Quick bounded range probe to verify a candidate actually delivers real audio/video bytes (not 403/HTML). */
     fun probeStreamReachable(stream: ResolvedStream, client: OkHttpClient = fastProbeClient): Boolean {
         return try {
+            val isGoogleVideo = stream.streamUrl.contains("googlevideo.com", ignoreCase = true)
             val probeUrl = appendRangeQueryIfGoogleVideo(stream.streamUrl, 0L, 4095L)
             val reqBuilder = Request.Builder()
                 .url(probeUrl)
                 .header("User-Agent", stream.userAgent)
-            if (!stream.streamUrl.contains("googlevideo.com", ignoreCase = true)) {
+                .header("Accept", "*/*")
+            if (isGoogleVideo && stream.userAgent.contains("Mozilla/5.0", ignoreCase = true)) {
+                reqBuilder.header("Origin", "https://www.youtube.com")
+                reqBuilder.header("Referer", "https://www.youtube.com/")
+                PoTokenManager.getYouTubeCookieHeader()?.let { cookie ->
+                    reqBuilder.header("Cookie", cookie)
+                }
+            }
+            if (!isGoogleVideo) {
                 reqBuilder.header("Range", "bytes=0-4095")
             }
             client.newCall(reqBuilder.build()).execute().use { resp ->
@@ -1412,7 +1574,22 @@ object YouTubeGatewayClient {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
                 val body = resp.body?.string() ?: return null
-                parseInnerTubePlayerResponse(body, profile.label, profile.userAgent, wantVideo, maxHeight)
+                val parsed = parseInnerTubePlayerResponse(body, profile.label, profile.userAgent, wantVideo, maxHeight)
+                    ?: return null
+                // Inject `&pot=<gvsPoToken>` onto Web-family googlevideo URLs so GVS never returns 403
+                val gvsPot = if (profile.acceptsWebPoToken && tokenBundle != null && tokenBundle.isFresh()) {
+                    tokenBundle.poToken?.takeIf { it.length >= 20 } ?: activePot
+                } else {
+                    null
+                }
+                if (gvsPot != null) {
+                    parsed.copy(
+                        streamUrl = appendPoTokenToGoogleVideoUrl(parsed.streamUrl, gvsPot),
+                        pairedAudioUrl = parsed.pairedAudioUrl?.let { appendPoTokenToGoogleVideoUrl(it, gvsPot) }
+                    )
+                } else {
+                    parsed
+                }
             }
         } catch (_: Exception) {
             null

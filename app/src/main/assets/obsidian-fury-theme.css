@@ -594,19 +594,23 @@ html.obsidian-fury-armaco body::before {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: url('lambo-aurora-bg.jpg') center 28% / cover no-repeat;
+  background: url('/res/drawable/img_lambo_aurora_uhd_master_1797129485244.jpg') center 28% / cover no-repeat;
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: high-quality;
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
-/* Portrait phone framing: seamless 9:16 photorealistic Red Lambo, Moon, Waterfall, Solid Rolling Water Waves & Realistic Rose Petals (ZERO black bottom half!) */
+/* Portrait phone framing: remastered top-tier 8K iconic Red Lambo, Full Moon, Moonlit Waterfall, Giant Crimson Rose & Rolling Water Waves */
 @media (max-aspect-ratio: 4/5) {
   html.obsidian-fury-armaco body::before {
-    background: url('/res/drawable/img_lambo_aurora_portrait_1796907728776.jpg') center top / cover no-repeat;
+    background: url('/res/drawable/img_lambo_aurora_uhd_master_1797129485244.jpg') center top / cover no-repeat;
     -webkit-mask-image: none;
     mask-image: none;
   }
 }
 
-/* Whisper-subtle readability rim only — keeps the photorealistic car, moon, solid water waves & rose petals 100% crisp and vibrant */
+/* Whisper-subtle readability rim only — preserves ultra-crisp remastered Red Lambo, full moon, rose & water reflections */
 html.obsidian-fury-armaco body::after {
   content: "";
   position: fixed;
@@ -614,7 +618,7 @@ html.obsidian-fury-armaco body::after {
   z-index: 0;
   pointer-events: none;
   background:
-    linear-gradient(180deg, rgba(3, 7, 18, 0.16) 0%, rgba(3, 7, 18, 0.03) 34%, rgba(3, 8, 20, 0.08) 68%, rgba(3, 8, 20, 0.28) 100%);
+    linear-gradient(180deg, rgba(3, 7, 18, 0.14) 0%, rgba(3, 7, 18, 0.02) 34%, rgba(3, 8, 20, 0.06) 68%, rgba(3, 8, 20, 0.26) 100%);
 }
 
 /* Ultra-fine realistic rain glint & water-ripple canvas (Zero cartoon waves — lets the photorealistic 9:16 water & rose petals shine!) */
@@ -764,23 +768,27 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
   position: relative;
 }
 
-/* Full-bleed top-down Obsidian F1 Hypercar centered so middle roof/cockpit aligns cleanly behind the Player turntable */
+/* Full-bleed ultra-sharp Obsidian Carbon Acoustic Studio & aerodynamic hypercar backdrop */
 html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) body::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: url('obsidian-3d-f1-bg.jpg') center 28% / cover no-repeat;
+  background: url('/res/drawable/img_bg_obsidian_studio_uhd_1797128053030.jpg') center center / cover no-repeat;
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: high-quality;
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
 @media (min-aspect-ratio: 4/5) {
   html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) body::before {
-    background: url('obsidian-3d-f1-bg.jpg') center 34% / contain no-repeat, #030712;
+    background: url('/res/drawable/img_bg_obsidian_studio_uhd_1797128053030.jpg') center 42% / cover no-repeat, #030712;
   }
 }
 
-/* Subtle obsidian-cyan-emerald rim vignette keeping the F1 middle roof & aero wings crystal clear */
+/* Crisp obsidian-cyan-emerald rim vignette keeping 8K-style acoustic studio & mirror reflections tack-sharp */
 html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) body::after {
   content: "";
   position: fixed;
@@ -788,9 +796,9 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 68% 36% at 50% 24%, rgba(0, 242, 254, 0.12), transparent 64%),
-    radial-gradient(ellipse 62% 34% at 50% 62%, rgba(16, 185, 129, 0.10), transparent 62%),
-    linear-gradient(180deg, rgba(3, 7, 18, 0.22) 0%, rgba(3, 7, 18, 0.05) 34%, rgba(3, 7, 18, 0.34) 64%, rgba(3, 7, 18, 0.84) 100%);
+    radial-gradient(ellipse 68% 36% at 50% 24%, rgba(0, 242, 254, 0.09), transparent 64%),
+    radial-gradient(ellipse 62% 34% at 50% 62%, rgba(16, 185, 129, 0.08), transparent 62%),
+    linear-gradient(180deg, rgba(3, 7, 18, 0.16) 0%, rgba(3, 7, 18, 0.03) 36%, rgba(3, 7, 18, 0.24) 68%, rgba(3, 7, 18, 0.72) 100%);
 }
 
 html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v7MeshBackdrop {
@@ -884,29 +892,89 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
 
 /* ============================================================================
    6. THEME #3: AURORA SAKURA (html.armaco-violet-theme)
-      ETHEREAL SMOKED CRYSTAL GLASS · NORTHERN LIGHTS & FLOATING SAKURA BLOSSOMS
-      Ultra-translucent glass (0.50–0.64) across ALL screens so sakura blossoms
-      and northern lights shine vividly right through the player & nav!
+      ETHEREAL SMOKED CRYSTAL GLASS · MOONLIT AURORA WATERFALL & BEAT-REACTIVE JUGNU
+      Ultra-crisp 8K waterfall & crimson-petal lake backdrop harmonized with
+      sakura-violet aurora tinting and live beat-synchronized firefly groups!
    ============================================================================ */
+html.armaco-violet-theme {
+  background-color: #060414 !important;
+}
+
 html.armaco-violet-theme body {
-  background-image:
-    radial-gradient(760px circle at 18% 12%, rgba(255, 92, 154, 0.24), transparent 56%),
-    radial-gradient(680px circle at 84% 16%, rgba(56, 189, 248, 0.20), transparent 54%),
-    radial-gradient(640px circle at 50% 62%, rgba(168, 85, 247, 0.18), transparent 58%),
-    linear-gradient(172deg, #070412 0%, #130928 50%, #060311 100%) !important;
+  background-color: #060414 !important;
+  background-image: none !important;
+  position: relative;
+}
+
+html.armaco-violet-theme body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: url('/res/drawable/img_bg_aurora_waterfall_uhd_1797128054177.jpg') center 24% / cover no-repeat;
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: high-quality;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+@media (max-aspect-ratio: 4/5) {
+  html.armaco-violet-theme body::before {
+    background: url('/res/drawable/img_bg_aurora_waterfall_uhd_1797128054177.jpg') center top / cover no-repeat;
+  }
+}
+
+/* Ethereal Sakura × Violet Aurora atmosphere veil — harmonizes the moonlit waterfall & rose lake with Aurora Sakura UI while staying tack-sharp */
+html.armaco-violet-theme body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(74% 34% at 18% 12%, rgba(255, 92, 154, 0.16), transparent 62%),
+    radial-gradient(66% 32% at 84% 16%, rgba(168, 85, 247, 0.16), transparent 60%),
+    radial-gradient(64% 34% at 50% 62%, rgba(56, 189, 248, 0.08), transparent 64%),
+    linear-gradient(180deg, rgba(10, 5, 24, 0.22) 0%, rgba(12, 6, 28, 0.05) 36%, rgba(10, 5, 24, 0.14) 68%, rgba(7, 4, 18, 0.36) 100%);
+}
+
+/* Realistic Beat-Reactive Firefly ("Jugnu") Group Canvas — exclusive to Aurora Sakura */
+#tbAuroraJugnuCanvas {
+  display: none;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+html.armaco-violet-theme #tbAuroraJugnuCanvas {
+  display: block;
+}
+html.low-ram-guard #tbAuroraJugnuCanvas {
+  display: none !important;
+}
+
+/* Keep the 8K Aurora Waterfall + Beat-Reactive Jugnu scene razor-sharp without legacy mesh wash */
+html.armaco-violet-theme #v7MeshBackdrop {
+  display: none !important;
+}
+html.armaco-violet-theme .tb-sakura-corner-svg {
+  opacity: 0.26 !important;
 }
 
 html.armaco-violet-theme #v7ScreenPlayer > .studio-panel {
   background:
-    radial-gradient(ellipse 76% 34% at 22% 0%, rgba(255, 92, 154, 0.22), transparent 62%),
-    radial-gradient(ellipse 68% 30% at 84% 10%, rgba(56, 189, 248, 0.20), transparent 60%),
-    radial-gradient(ellipse 60% 34% at 50% 44%, rgba(168, 85, 247, 0.16), transparent 64%),
-    linear-gradient(170deg, rgba(24, 13, 48, 0.52) 0%, rgba(12, 7, 26, 0.62) 58%, rgba(7, 4, 18, 0.68) 100%) !important;
-  border: 1px solid rgba(255, 188, 228, 0.30) !important;
-  border-top: 1.5px solid rgba(255, 92, 154, 0.78) !important;
+    radial-gradient(ellipse 76% 34% at 22% 0%, rgba(255, 92, 154, 0.18), transparent 62%),
+    radial-gradient(ellipse 68% 30% at 84% 10%, rgba(56, 189, 248, 0.15), transparent 60%),
+    radial-gradient(ellipse 60% 34% at 50% 44%, rgba(168, 85, 247, 0.13), transparent 64%),
+    linear-gradient(170deg, rgba(22, 11, 44, 0.38) 0%, rgba(11, 6, 24, 0.48) 56%, rgba(7, 4, 18, 0.64) 100%) !important;
+  border: 1px solid rgba(255, 188, 228, 0.34) !important;
+  border-top: 1.5px solid rgba(255, 92, 154, 0.80) !important;
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 224, 244, 0.34),
-    0 24px 58px -22px rgba(0, 0, 0, 0.86),
+    inset 0 1.5px 0 rgba(255, 224, 244, 0.36),
+    0 24px 58px -22px rgba(0, 0, 0, 0.84),
     0 0 42px -12px rgba(168, 85, 247, 0.34),
     0 0 38px -14px rgba(255, 92, 154, 0.28) !important;
 }
@@ -1054,18 +1122,21 @@ html.light-theme body {
   position: relative;
 }
 
-/* Full-bleed photorealistic sunlit sakura branches, golden mist & floating blush roses — crisp & natural */
+/* Full-bleed ultra-sharp sunlit sakura cherry blossoms, twilight sanctuary & dew-kissed blush rose petals */
 html.light-theme body::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: url('/res/drawable/creamy_rose_backdrop_1796918724022.jpg') center center / cover no-repeat;
-  filter: saturate(1.14) contrast(1.03) brightness(0.96);
+  background: url('/res/drawable/img_bg_creamy_rose_uhd_1797128055015.jpg') center center / cover no-repeat;
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: high-quality;
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
-/* Reduced, gentle background glow — keeps sakura & rosewater artwork razor-clear with just a soft blush-space tint */
+/* Whisper-gentle edge tint — keeps ultra-sharp sakura & rose petals crystal clear with crisp UI contrast */
 html.light-theme body::after {
   content: "";
   position: fixed;
@@ -1073,13 +1144,13 @@ html.light-theme body::after {
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(80% 42% at 50% 44%, rgba(244, 114, 182, 0.11) 0%, transparent 72%),
+    radial-gradient(80% 42% at 50% 44%, rgba(244, 114, 182, 0.08) 0%, transparent 72%),
     linear-gradient(
       180deg,
-      rgba(16, 26, 54, 0.12) 0%,
-      rgba(244, 114, 182, 0.07) 40%,
-      rgba(18, 30, 62, 0.12) 72%,
-      rgba(10, 18, 40, 0.24) 100%
+      rgba(16, 26, 54, 0.10) 0%,
+      rgba(244, 114, 182, 0.04) 40%,
+      rgba(18, 30, 62, 0.10) 72%,
+      rgba(10, 18, 40, 0.22) 100%
     );
 }
 

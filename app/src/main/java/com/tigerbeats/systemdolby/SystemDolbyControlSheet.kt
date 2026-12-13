@@ -41,8 +41,10 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
@@ -176,8 +178,10 @@ fun SystemDolbyControlContent(
     val context = LocalContext.current
     val state by SystemDolbyEngine.state.collectAsStateWithLifecycle()
     val soundTestPlayer = remember { DolbySoundTestPlayer() }
+    val visualizerTelemetry by soundTestPlayer.telemetry.collectAsStateWithLifecycle()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var isSoundTesting by remember { mutableStateOf(false) }
+    var selectedTestMode by remember { mutableStateOf(SoundTestMode.SONG_LOVER_HIFI) }
 
     LaunchedEffect(context) {
         SystemDolbyEngine.initialize(context)
@@ -198,8 +202,19 @@ fun SystemDolbyControlContent(
     }
 
     val effectiveRiseDb = remember(state.config, state.activeOutputDevice) {
-        state.config.computeEffectiveLimiterRiseDb(state.activeOutputDevice) +
-            (state.config.computeLoudnessEnhancerGainMb(state.activeOutputDevice, withDynamicsProcessing = true) / 100f)
+        state.config.computeTotalCleanLiftDb(state.activeOutputDevice)
+    }
+
+    fun toggleSoundcheck(mode: SoundTestMode = selectedTestMode) {
+        if (isSoundTesting) {
+            soundTestPlayer.stop()
+            isSoundTesting = false
+        } else {
+            isSoundTesting = true
+            soundTestPlayer.start(mode) {
+                mainHandler.post { isSoundTesting = false }
+            }
+        }
     }
 
     MaterialTheme(colorScheme = DolbyStudioColorScheme) {
@@ -231,16 +246,85 @@ fun SystemDolbyControlContent(
                     onCompareToggle = { bypass ->
                         SystemDolbyEngine.setCompareBypass(bypass)
                     },
-                    onSoundTestToggle = {
+                    onSoundTestToggle = { toggleSoundcheck(selectedTestMode) }
+                )
+
+                SongLoverModeCard(
+                    state = state,
+                    totalCleanLiftDb = effectiveRiseDb,
+                    onActivateSongLover = {
+                        SystemDolbyEngine.activateSongLoverMode(
+                            context = context,
+                            cleanBoostDb = if (state.config.preset == DolbyPreset.SONG_LOVER) {
+                                state.config.cleanQualityBoostDb
+                            } else {
+                                SystemDolbyConfig.PERFECT_SOUND_BOOST_DB
+                            }
+                        )
+                    },
+                    onCleanBoostChange = { db ->
+                        SystemDolbyEngine.setCleanQualityBoostDb(db, context)
+                    },
+                    onHiResClarityToggle = { enabled ->
+                        SystemDolbyEngine.setHiResClarityEnhancerEnabled(enabled, context)
+                    }
+                )
+
+                SurroundVisualizerCard(
+                    state = state,
+                    telemetry = visualizerTelemetry,
+                    selectedTestMode = selectedTestMode,
+                    isSoundTesting = isSoundTesting,
+                    totalCleanLiftDb = effectiveRiseDb,
+                    onSelectTestMode = { mode ->
+                        selectedTestMode = mode
                         if (isSoundTesting) {
                             soundTestPlayer.stop()
-                            isSoundTesting = false
-                        } else {
                             isSoundTesting = true
-                            soundTestPlayer.start {
+                            soundTestPlayer.start(mode) {
                                 mainHandler.post { isSoundTesting = false }
                             }
                         }
+                    },
+                    onToggleSoundTest = { toggleSoundcheck(selectedTestMode) }
+                )
+
+                DolbyPresetSelector(
+                    selected = state.config.preset,
+                    onSelect = { preset ->
+                        SystemDolbyEngine.setPreset(context, preset)
+                    }
+                )
+
+                DolbySlidersCard(
+                    surroundEnabled = state.config.surroundVirtualizerEnabled,
+                    virtualizerStrength = state.config.virtualizerStrength,
+                    volumeLevelerEnabled = state.config.volumeLevelerEnabled,
+                    volumeLevelerStrength = state.config.volumeLevelerStrength,
+                    effectiveRiseDb = effectiveRiseDb,
+                    dialogueEnabled = state.config.dialogueEnhancerEnabled,
+                    dialogueClarityStrength = state.config.dialogueClarityStrength,
+                    bassBoostStrength = state.config.bassBoostStrength,
+                    onSurroundToggle = { enabled ->
+                        SystemDolbyEngine.setSurroundVirtualizerEnabled(enabled, context)
+                    },
+                    onVirtualizerChange = { value ->
+                        SystemDolbyEngine.setVirtualizerStrength(value, context)
+                    },
+                    onVolumeLevelerToggle = { enabled ->
+                        SystemDolbyEngine.setVolumeLevelerEnabled(enabled, context)
+                    },
+                    onVolumeLevelerChange = { value ->
+                        SystemDolbyEngine.setVolumeLevelerStrength(value, context)
+                    },
+                    onDialogueToggle = { enabled ->
+                        SystemDolbyEngine.setDialogueEnhancerEnabled(enabled, context)
+                    },
+                    onDialogueClarityChange = { value ->
+                        SystemDolbyEngine.setDialogueClarityStrength(value, context)
+                    },
+                    onBassChange = { value ->
+                        SystemDolbyEngine.setBassBoostStrength(value, context)
                     }
                 )
 
@@ -258,30 +342,14 @@ fun SystemDolbyControlContent(
                     }
                 )
 
-                DolbyPresetSelector(
-                    selected = state.config.preset,
-                    onSelect = { preset ->
-                        SystemDolbyEngine.setPreset(context, preset)
-                    }
-                )
-
-                DolbySlidersCard(
-                    volumeLevelerStrength = state.config.volumeLevelerStrength,
-                    effectiveRiseDb = effectiveRiseDb,
-                    virtualizerStrength = state.config.virtualizerStrength,
-                    bassBoostStrength = state.config.bassBoostStrength,
-                    dialogueClarityStrength = state.config.dialogueClarityStrength,
-                    onVolumeLevelerChange = { value ->
-                        SystemDolbyEngine.setVolumeLevelerStrength(value, context)
-                    },
-                    onVirtualizerChange = { value ->
-                        SystemDolbyEngine.setVirtualizerStrength(value, context)
-                    },
-                    onBassChange = { value ->
-                        SystemDolbyEngine.setBassBoostStrength(value, context)
-                    },
-                    onDialogueClarityChange = { value ->
-                        SystemDolbyEngine.setDialogueClarityStrength(value, context)
+                SystemAudioManagementCard(
+                    state = state,
+                    onWakeAudioEngine = {
+                        if (!state.isServiceRunning || !state.isEnabled) {
+                            SystemDolbyEngine.start(context)
+                        } else {
+                            SystemDolbyEngine.wakeAudioHalNow()
+                        }
                     }
                 )
 
@@ -310,6 +378,35 @@ fun SystemDolbyControlContent(
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("armaco_sop_copyright_footer")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "© ARMAC-O SOP · TigerBeats Studio",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Proprietary 32-Bit Float & Whole-Device Spatial Audio Engine · All Rights Reserved",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -462,7 +559,7 @@ private fun DolbyHeaderSection(
                         state.session0Attached && state.isAudioEffectVerifiedActive ->
                             String.format(Locale.US, "Global +%.1f dB", effectiveRiseDb)
                         state.activeSessionCount > 0 -> "${state.activeSessionCount} Apps Live"
-                        else -> "-0.3 dB Limiter"
+                        else -> "-0.4 dBFS Safe"
                     },
                     tint = if (state.isPausedForCall) Color(0xFFF59E0B) else colors.tertiary
                 )
@@ -904,16 +1001,225 @@ private fun DolbyPresetSelector(
 }
 
 @Composable
+private fun SongLoverModeCard(
+    state: SystemDolbyState,
+    totalCleanLiftDb: Float,
+    onActivateSongLover: () -> Unit,
+    onCleanBoostChange: (Float) -> Unit,
+    onHiResClarityToggle: (Boolean) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val config = state.config
+    val isSongLoverActive = config.preset == DolbyPreset.SONG_LOVER && state.isEnabled && state.isServiceRunning
+    val boostDb = config.cleanQualityBoostDb
+    val levelTierLabel = when {
+        boostDb <= 0.25f -> "Reference Flat"
+        boostDb <= 2.0f -> "Perfect Sound Level"
+        boostDb <= 4.0f -> "Dynamic Rich Headroom"
+        else -> "Max Clean Boost"
+    }
+
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
+        border = BorderStroke(
+            width = 1.25.dp,
+            color = if (isSongLoverActive) colors.secondary.copy(alpha = 0.70f) else colors.outline
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            colors.secondary.copy(alpha = if (isSongLoverActive) 0.16f else 0.06f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSongLoverActive) colors.secondary.copy(alpha = 0.22f) else colors.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSongLoverActive) colors.secondary.copy(alpha = 0.65f) else colors.outline
+                        ),
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Favorite,
+                                contentDescription = "Song Lover Mode",
+                                tint = if (isSongLoverActive) colors.secondary else colors.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = "Song Lover Mode",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Zero-clip sound level + adaptive Hi-Res quality boost",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 2
+                        )
+                    }
+                }
+
+                FilledTonalButton(
+                    onClick = onActivateSongLover,
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = if (isSongLoverActive) colors.secondary.copy(alpha = 0.24f) else colors.primaryContainer,
+                        contentColor = if (isSongLoverActive) colors.secondary else colors.onPrimaryContainer
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("song_lover_activate_button")
+                ) {
+                    Text(
+                        text = if (isSongLoverActive) "Active" else "Enable",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Clean Quality Boost Slider (0.0 .. +6.0 dB) with brickwall zero-distortion headroom
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.HighQuality,
+                            contentDescription = "Clean Quality Boost",
+                            tint = colors.tertiary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = levelTierLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = String.format(Locale.US, "+%.1f dB (Total +%.1f dB)", boostDb, totalCleanLiftDb),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                        color = colors.tertiary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Slider(
+                    value = boostDb.coerceIn(0f, SystemDolbyConfig.MAX_CLEAN_BOOST_DB),
+                    onValueChange = { raw ->
+                        val snapped = (raw * 2f).roundToInt() / 2f
+                        onCleanBoostChange(snapped)
+                    },
+                    valueRange = 0f..SystemDolbyConfig.MAX_CLEAN_BOOST_DB,
+                    colors = SliderDefaults.colors(
+                        thumbColor = colors.tertiary,
+                        activeTrackColor = colors.tertiary,
+                        inactiveTrackColor = colors.outline
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("song_lover_clean_boost_slider")
+                )
+
+                // Quick-select clean headroom tiers (Perfect Level + More Without Distortion)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val tiers = listOf(
+                        "Ref 0dB" to 0f,
+                        "Perfect" to SystemDolbyConfig.PERFECT_SOUND_BOOST_DB,
+                        "Rich +3.5" to 3.5f,
+                        "Max +6dB" to 6.0f
+                    )
+                    tiers.forEach { (label, targetDb) ->
+                        val isSelected = kotlin.math.abs(boostDb - targetDb) < 0.26f
+                        FilledTonalButton(
+                            onClick = { onCleanBoostChange(targetDb) },
+                            shape = RoundedCornerShape(11.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = if (isSelected) colors.tertiary.copy(alpha = 0.24f) else colors.surface,
+                                contentColor = if (isSelected) colors.tertiary else colors.onSurfaceVariant
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("song_lover_tier_${targetDb.roundToInt()}")
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
+
+            SettingToggleRow(
+                title = "Hi-Res Clarity Enhancer (-0.4 dBFS Anti-Clip)",
+                subtitle = "Carves low-mid mud & lifts silky 8K–16K harmonics as boost increases so higher sound stays crystal-clear",
+                checked = config.hiResClarityEnhancerEnabled,
+                onCheckedChange = onHiResClarityToggle,
+                testTag = "song_lover_hires_clarity_switch"
+            )
+        }
+    }
+}
+
+@Composable
 private fun DolbySlidersCard(
+    surroundEnabled: Boolean,
+    virtualizerStrength: Int,
+    volumeLevelerEnabled: Boolean,
     volumeLevelerStrength: Int,
     effectiveRiseDb: Float,
-    virtualizerStrength: Int,
-    bassBoostStrength: Int,
+    dialogueEnabled: Boolean,
     dialogueClarityStrength: Int,
-    onVolumeLevelerChange: (Int) -> Unit,
+    bassBoostStrength: Int,
+    onSurroundToggle: (Boolean) -> Unit,
     onVirtualizerChange: (Int) -> Unit,
-    onBassChange: (Int) -> Unit,
-    onDialogueClarityChange: (Int) -> Unit
+    onVolumeLevelerToggle: (Boolean) -> Unit,
+    onVolumeLevelerChange: (Int) -> Unit,
+    onDialogueToggle: (Boolean) -> Unit,
+    onDialogueClarityChange: (Int) -> Unit,
+    onBassChange: (Int) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     Card(
@@ -927,26 +1233,60 @@ private fun DolbySlidersCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            SliderControlRow(
-                icon = Icons.Rounded.VolumeUp,
-                title = "Volume Rise (Dolby Leveler)",
-                valueLabel = String.format(Locale.US, "%d%% (+%.1f dB)", (volumeLevelerStrength / 10f).roundToInt(), effectiveRiseDb),
-                sliderValue = volumeLevelerStrength / 1000f,
-                onValueChange = { onVolumeLevelerChange((it * 1000f).roundToInt()) },
-                accentColor = colors.tertiary,
-                testTag = "dolby_volume_rise_slider"
+            Text(
+                text = "Precision Audio Enhancers",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+
+            ToggleableSliderControlRow(
+                icon = Icons.Rounded.SurroundSound,
+                title = "Surround Virtualizer",
+                subtitle = "360° L/R Bark-band spatial stage + hardware virtualizer",
+                enabled = surroundEnabled,
+                onEnabledChange = onSurroundToggle,
+                valueLabel = if (surroundEnabled) "${(virtualizerStrength / 10f).roundToInt()}%" else "OFF",
+                sliderValue = virtualizerStrength / 1000f,
+                onValueChange = { onVirtualizerChange((it * 1000f).roundToInt()) },
+                accentColor = colors.primary,
+                switchTestTag = "dolby_surround_switch",
+                sliderTestTag = "dolby_virtualizer_slider"
             )
 
             HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
 
-            SliderControlRow(
-                icon = Icons.Rounded.SurroundSound,
-                title = "3D Spatial Surround",
-                valueLabel = "${(virtualizerStrength / 10f).roundToInt()}%",
-                sliderValue = virtualizerStrength / 1000f,
-                onValueChange = { onVirtualizerChange((it * 1000f).roundToInt()) },
-                accentColor = colors.primary,
-                testTag = "dolby_virtualizer_slider"
+            ToggleableSliderControlRow(
+                icon = Icons.Rounded.VolumeUp,
+                title = "Volume Leveler",
+                subtitle = "3-band upward MBC leveling with -0.4 dBFS zero-clip safety",
+                enabled = volumeLevelerEnabled,
+                onEnabledChange = onVolumeLevelerToggle,
+                valueLabel = if (volumeLevelerEnabled) {
+                    String.format(Locale.US, "%d%% (+%.1f dB)", (volumeLevelerStrength / 10f).roundToInt(), effectiveRiseDb)
+                } else {
+                    "OFF"
+                },
+                sliderValue = volumeLevelerStrength / 1000f,
+                onValueChange = { onVolumeLevelerChange((it * 1000f).roundToInt()) },
+                accentColor = colors.tertiary,
+                switchTestTag = "dolby_volume_leveler_switch",
+                sliderTestTag = "dolby_volume_rise_slider"
+            )
+
+            HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
+
+            ToggleableSliderControlRow(
+                icon = Icons.Rounded.RecordVoiceOver,
+                title = "Dialogue Enhancer",
+                subtitle = "Sculpts 1 kHz–4 kHz vocal core & de-masks muddy room rumble",
+                enabled = dialogueEnabled,
+                onEnabledChange = onDialogueToggle,
+                valueLabel = if (dialogueEnabled) "${(dialogueClarityStrength / 10f).roundToInt()}%" else "OFF",
+                sliderValue = dialogueClarityStrength / 1000f,
+                onValueChange = { onDialogueClarityChange((it * 1000f).roundToInt()) },
+                accentColor = Color(0xFFA78BFA),
+                switchTestTag = "dolby_dialogue_switch",
+                sliderTestTag = "dolby_dialogue_slider"
             )
 
             HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
@@ -960,19 +1300,94 @@ private fun DolbySlidersCard(
                 accentColor = colors.secondary,
                 testTag = "dolby_bass_slider"
             )
-
-            HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
-
-            SliderControlRow(
-                icon = Icons.Rounded.RecordVoiceOver,
-                title = "Dialogue & Vocal Clarity",
-                valueLabel = "${(dialogueClarityStrength / 10f).roundToInt()}%",
-                sliderValue = dialogueClarityStrength / 1000f,
-                onValueChange = { onDialogueClarityChange((it * 1000f).roundToInt()) },
-                accentColor = Color(0xFFA78BFA),
-                testTag = "dolby_dialogue_slider"
-            )
         }
+    }
+}
+
+@Composable
+private fun ToggleableSliderControlRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    valueLabel: String,
+    sliderValue: Float,
+    onValueChange: (Float) -> Unit,
+    accentColor: Color,
+    switchTestTag: String,
+    sliderTestTag: String
+) {
+    val activeTint = if (enabled) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = activeTint,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.padding(end = 8.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = valueLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                    color = activeTint,
+                    fontWeight = FontWeight.Bold
+                )
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onEnabledChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = accentColor
+                    ),
+                    modifier = Modifier.testTag(switchTestTag)
+                )
+            }
+        }
+
+        Slider(
+            value = sliderValue.coerceIn(0f, 1f),
+            onValueChange = onValueChange,
+            enabled = enabled,
+            colors = SliderDefaults.colors(
+                thumbColor = accentColor,
+                activeTrackColor = accentColor,
+                inactiveTrackColor = MaterialTheme.colorScheme.outline
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(sliderTestTag)
+        )
     }
 }
 
@@ -1207,6 +1622,7 @@ private fun SettingToggleRow(
 }
 
 private fun presetIconFor(preset: DolbyPreset): ImageVector = when (preset) {
+    DolbyPreset.SONG_LOVER -> Icons.Rounded.Favorite
     DolbyPreset.CINEMA_3D -> Icons.Rounded.Movie
     DolbyPreset.MUSIC_STUDIO -> Icons.Rounded.MusicNote
     DolbyPreset.BASS_BEAST -> Icons.Rounded.Equalizer

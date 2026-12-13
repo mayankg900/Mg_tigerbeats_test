@@ -1,5 +1,7 @@
 package com.tigerbeats.systemdolby
 
+import kotlin.math.abs
+
 /**
  * 10-band graphic EQ frequencies (Hz) spanning 31Hz sub-bass to 16kHz air,
  * plus exact DynamicsProcessing upper-edge band cutoffs (extending cleanly to 20 kHz)
@@ -85,7 +87,7 @@ data class MbcBandTuning(
 )
 
 /**
- * Curated whole-device MGarmac-o Dolby-grade acoustic presets.
+ * Curated whole-device MGarmac-o high-tier audiophile presets.
  */
 enum class DolbyPreset(
     val displayName: String,
@@ -96,12 +98,30 @@ enum class DolbyPreset(
     val defaultVirtualizerStrength: Int,
     val defaultBassBoostStrength: Int,
     val defaultVolumeLevelerStrength: Int,
+    val defaultDialogueClarityStrength: Int,
     val inputGainDb: Float,
     val maxLimiterRiseDb: Float
 ) {
+    SONG_LOVER(
+        displayName = "Song Lover",
+        subtitle = "Audiophile mastering balance: velvet sub-bass, studio vocals, holographic stage & zero-clip headroom boost",
+        eqGainsDb = floatArrayOf(3.8f, 3.4f, 1.8f, -0.3f, -0.6f, 1.4f, 2.6f, 3.2f, 3.9f, 4.4f),
+        postAirSheenDb = floatArrayOf(0.4f, 0.5f, 0.2f, -0.2f, -0.1f, 0.5f, 0.9f, 1.3f, 1.8f, 2.1f),
+        mbcBands = listOf(
+            MbcBandTuning(220f, 13f, 110f, 2.0f, -21f, 9f, 2.1f, 4.1f),
+            MbcBandTuning(3800f, 8f, 82f, 1.85f, -23f, 9f, 2.0f, 4.4f),
+            MbcBandTuning(20000f, 5.5f, 65f, 1.75f, -24f, 8f, 2.2f, 4.7f)
+        ),
+        defaultVirtualizerStrength = 820,
+        defaultBassBoostStrength = 580,
+        defaultVolumeLevelerStrength = 760,
+        defaultDialogueClarityStrength = 560,
+        inputGainDb = 2.4f,
+        maxLimiterRiseDb = 4.2f
+    ),
     CINEMA_3D(
         displayName = "Cinema 3D",
-        subtitle = "Dolby-style dynamic rise, wide 3D surround, rich sub-bass & clear dialogue",
+        subtitle = "ARMAC-O SOP dynamic rise, wide 3D surround, rich sub-bass & clear dialogue",
         eqGainsDb = floatArrayOf(4.8f, 4.6f, 3.0f, 0.8f, -0.8f, 1.8f, 3.5f, 4.2f, 3.8f, 3.4f),
         postAirSheenDb = floatArrayOf(0.4f, 0.5f, 0.3f, 0.0f, -0.2f, 0.4f, 0.8f, 1.2f, 1.4f, 1.6f),
         mbcBands = listOf(
@@ -112,6 +132,7 @@ enum class DolbyPreset(
         defaultVirtualizerStrength = 900,
         defaultBassBoostStrength = 640,
         defaultVolumeLevelerStrength = 740,
+        defaultDialogueClarityStrength = 620,
         inputGainDb = 2.6f,
         maxLimiterRiseDb = 4.2f
     ),
@@ -128,6 +149,7 @@ enum class DolbyPreset(
         defaultVirtualizerStrength = 740,
         defaultBassBoostStrength = 520,
         defaultVolumeLevelerStrength = 680,
+        defaultDialogueClarityStrength = 480,
         inputGainDb = 2.2f,
         maxLimiterRiseDb = 3.8f
     ),
@@ -144,6 +166,7 @@ enum class DolbyPreset(
         defaultVirtualizerStrength = 760,
         defaultBassBoostStrength = 900,
         defaultVolumeLevelerStrength = 780,
+        defaultDialogueClarityStrength = 450,
         inputGainDb = 2.4f,
         maxLimiterRiseDb = 4.4f
     ),
@@ -160,6 +183,7 @@ enum class DolbyPreset(
         defaultVirtualizerStrength = 980,
         defaultBassBoostStrength = 560,
         defaultVolumeLevelerStrength = 760,
+        defaultDialogueClarityStrength = 600,
         inputGainDb = 2.8f,
         maxLimiterRiseDb = 4.2f
     ),
@@ -176,14 +200,20 @@ enum class DolbyPreset(
         defaultVirtualizerStrength = 520,
         defaultBassBoostStrength = 260,
         defaultVolumeLevelerStrength = 720,
+        defaultDialogueClarityStrength = 860,
         inputGainDb = 2.4f,
         maxLimiterRiseDb = 4.0f
     );
 
     companion object {
         fun fromNameOrDefault(raw: String?): DolbyPreset {
-            if (raw.isNullOrBlank()) return CINEMA_3D
-            return entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: CINEMA_3D
+            if (raw.isNullOrBlank()) return SONG_LOVER
+            val clean = raw.trim()
+            return entries.firstOrNull { it.name.equals(clean, ignoreCase = true) }
+                ?: when (clean.lowercase()) {
+                    "song_lover", "songlover", "audiophile", "music_lover" -> SONG_LOVER
+                    else -> CINEMA_3D
+                }
         }
     }
 }
@@ -235,26 +265,73 @@ enum class AudioOutputDevice(
 }
 
 /**
+ * Soundcheck modes available in [DolbySoundTestPlayer] so users can verify Song Lover Hi-Fi,
+ * 360° Surround Virtualizer sweep, or Dialogue Enhancer vocal focus live.
+ */
+enum class SoundTestMode(val displayName: String, val subtitle: String) {
+    SONG_LOVER_HIFI("Song Lover Hi-Fi", "Rich acoustic master + sub-bass + air shimmer"),
+    SURROUND_3D("3D Surround Sweep", "360° orbital L/R soundstage & spatial depth"),
+    DIALOGUE_VOCAL("Dialogue Focus", "Warm vocal formant clarity & center presence")
+}
+
+/**
+ * Live acoustic energy snapshot emitted while soundcheck or analyzer is active,
+ * driving the 3D Surround Visualizer radar lobes smoothly.
+ */
+data class SurroundVisualizerTelemetry(
+    val bassEnergy: Float = 0f,
+    val vocalCenterEnergy: Float = 0f,
+    val leftStageEnergy: Float = 0f,
+    val rightStageEnergy: Float = 0f,
+    val airShimmerEnergy: Float = 0f,
+    val panPosition: Float = 0f, // -1f (Left) .. 0f (Center) .. +1f (Right)
+    val isLiveAudioSignal: Boolean = false
+)
+
+/**
  * User-configurable settings persisted by [SystemDolbyEngine].
  */
 data class SystemDolbyConfig(
-    val preset: DolbyPreset = DolbyPreset.CINEMA_3D,
-    val virtualizerStrength: Int = DolbyPreset.CINEMA_3D.defaultVirtualizerStrength,
-    val bassBoostStrength: Int = DolbyPreset.CINEMA_3D.defaultBassBoostStrength,
-    val volumeLevelerStrength: Int = DolbyPreset.CINEMA_3D.defaultVolumeLevelerStrength,
+    val preset: DolbyPreset = DolbyPreset.SONG_LOVER,
+    val surroundVirtualizerEnabled: Boolean = true,
+    val virtualizerStrength: Int = DolbyPreset.SONG_LOVER.defaultVirtualizerStrength,
+    val bassBoostStrength: Int = DolbyPreset.SONG_LOVER.defaultBassBoostStrength,
+    val volumeLevelerEnabled: Boolean = true,
+    val volumeLevelerStrength: Int = DolbyPreset.SONG_LOVER.defaultVolumeLevelerStrength,
+    val dialogueEnhancerEnabled: Boolean = true,
+    val dialogueClarityStrength: Int = DolbyPreset.SONG_LOVER.defaultDialogueClarityStrength,
+    /**
+     * Clean Zero-Distortion Headroom Boost (0.0 .. 6.0 dB).
+     * Lifts perceived loudness AND micro-detail clarity through MBC + -0.4 dBFS brickwall ceiling
+     * with automatic mud-carve and HF air compensation so increasing volume enhances clarity without clipping.
+     */
+    val cleanQualityBoostDb: Float = 1.5f,
+    /** When ON, applies adaptive clarity polish (de-mud 360–500 Hz + silky 8K–16K air) scaled with boost. */
+    val hiResClarityEnhancerEnabled: Boolean = true,
     val compatibilityModeSession0: Boolean = true,
     val autoDeviceTuning: Boolean = true,
-    val dialogueClarityStrength: Int = 450,
     val customEqOffsetsDb: List<Float> = List(DolbyFrequencyBands.FREQUENCIES_HZ.size) { 0f }
 ) {
     /** True if the user has applied any non-zero trim on the 10-band custom graphic EQ. */
     val hasCustomEqTrim: Boolean
-        get() = customEqOffsetsDb.any { kotlin.math.abs(it) >= 0.05f }
+        get() = customEqOffsetsDb.any { abs(it) >= 0.05f }
+
+    /** Normalized Clean Quality Boost factor in `0f..1f` (`0 dB` to `+6.0 dB`). */
+    val cleanBoostNorm: Float
+        get() = (cleanQualityBoostDb.coerceIn(0f, MAX_CLEAN_BOOST_DB) / MAX_CLEAN_BOOST_DB)
+
+    /** Effective Volume Leveler strength honoring [volumeLevelerEnabled]. */
+    val effectiveVolumeLevelerStrength: Int
+        get() = if (volumeLevelerEnabled) volumeLevelerStrength.coerceIn(0, 1000) else 0
+
+    /** Effective Dialogue Clarity strength honoring [dialogueEnhancerEnabled] (450 = neutral). */
+    val effectiveDialogueStrength: Int
+        get() = if (dialogueEnhancerEnabled) dialogueClarityStrength.coerceIn(0, 1000) else 450
 
     /**
      * Computes the effective 10-band Pre-EQ curve (dB) combining preset, output device profile,
-     * sub-bass slider adjustment, dialogue clarity boost, and user 10-band custom EQ offsets,
-     * safely bounded to [-12 dB, +12 dB].
+     * sub-bass slider adjustment, Dialogue Enhancer boost, Hi-Res Clarity polish, and user
+     * 10-band custom EQ offsets, safely bounded to [-12 dB, +12 dB].
      */
     fun computeEffectiveEqDb(outputDevice: AudioOutputDevice): FloatArray {
         val base = preset.eqGainsDb
@@ -262,8 +339,19 @@ data class SystemDolbyConfig(
         val bassDeltaNorm = ((bassBoostStrength - preset.defaultBassBoostStrength) / 1000f)
             .coerceIn(-0.85f, 0.85f)
         val bassScale = if (autoDeviceTuning) outputDevice.bassScale else 1.0f
-        // Dialogue clarity centers around 450 (neutral); raising to 1000 adds up to +3.0 dB vocal presence
-        val dialogueDelta = ((dialogueClarityStrength - 450) / 550f).coerceIn(-0.85f, 1.0f)
+        // Dialogue Enhancer centers around 450 (neutral); raising to 1000 adds up to +3.4 dB vocal presence
+        val dialogueDelta = if (dialogueEnhancerEnabled) {
+            ((dialogueClarityStrength - 450) / 550f).coerceIn(-0.85f, 1.0f)
+        } else {
+            0f
+        }
+        // Hi-Res Clarity Enhancer scales smoothly with Clean Quality Boost to prevent low-mid mud
+        // while keeping highs open and sparkling even at higher sound levels
+        val clarityFactor = if (hiResClarityEnhancerEnabled) {
+            0.35f + 0.65f * cleanBoostNorm
+        } else {
+            0f
+        }
 
         return FloatArray(DolbyFrequencyBands.FREQUENCIES_HZ.size) { index ->
             val sliderBassTrim = when (index) {
@@ -273,28 +361,39 @@ data class SystemDolbyConfig(
                 else -> 0f
             }
             val dialogueTrim = when (index) {
-                4 -> dialogueDelta * 0.9f   // 500 Hz warmth
-                5 -> dialogueDelta * 2.1f   // 1 kHz vocal core
-                6 -> dialogueDelta * 3.0f   // 2 kHz dialogue intelligibility
-                7 -> dialogueDelta * 2.2f   // 4 kHz consonant crispness
+                3 -> if (dialogueDelta > 0f) -dialogueDelta * 0.45f else 0f // De-mask low-mid rumble behind voice
+                4 -> dialogueDelta * 1.0f   // 500 Hz vocal warmth
+                5 -> dialogueDelta * 2.3f   // 1 kHz vocal core
+                6 -> dialogueDelta * 3.4f   // 2 kHz dialogue intelligibility
+                7 -> dialogueDelta * 2.4f   // 4 kHz consonant crispness
+                else -> 0f
+            }
+            val clarityPolish = when (index) {
+                3 -> -0.55f * clarityFactor // Clean boxiness carve
+                4 -> -0.35f * clarityFactor // Transparent midrange separation
+                7 -> 0.55f * clarityFactor  // Micro-transient articulation
+                8 -> 0.95f * clarityFactor  // Silky harmonic brilliance
+                9 -> 1.25f * clarityFactor  // Airy studio top-end extension
                 else -> 0f
             }
             val userTrim = customEqOffsetsDb.getOrElse(index) { 0f }.coerceIn(-6f, 6f)
-            (base[index] + deviceOffset[index] + sliderBassTrim + dialogueTrim + userTrim).coerceIn(-12f, 12f)
+            (base[index] + deviceOffset[index] + sliderBassTrim + dialogueTrim + clarityPolish + userTrim)
+                .coerceIn(-12f, 12f)
         }
     }
 
     /**
-     * Computes per-channel 10-band Post-EQ (dB) delivering Dolby air sheen plus
-     * complementary Bark-band L/R spatial decorrelation scaled by [virtualizerStrength].
+     * Computes per-channel 10-band Post-EQ (dB) delivering audiophile air sheen plus
+     * complementary Bark-band L/R spatial decorrelation scaled by [surroundVirtualizerEnabled]
+     * and [virtualizerStrength].
      */
     fun computePostEqDbForChannel(channelIndex: Int, outputDevice: AudioOutputDevice): FloatArray {
         val virtNorm = (computeEffectiveVirtualizer(outputDevice) / 1000f).coerceIn(0f, 1f)
-        val levelNorm = (volumeLevelerStrength / 1000f).coerceIn(0f, 1f)
-        // Up to +/-2.35 dB complementary ILD spatial spread on 250 Hz..16 kHz (0 dB on bass)
-        val spatialSpreadDb = virtNorm * 2.35f
+        val levelNorm = (effectiveVolumeLevelerStrength / 1000f).coerceIn(0f, 1f)
+        // Up to +/-2.55 dB complementary ILD spatial spread on 250 Hz..20 kHz (0 dB on sub-bass)
+        val spatialSpreadDb = virtNorm * 2.55f
         val channelSign = if (channelIndex % 2 == 0) 1f else -1f
-        val sheenScale = 0.55f + 0.55f * levelNorm
+        val sheenScale = 0.50f + 0.45f * levelNorm + (if (hiResClarityEnhancerEnabled) 0.25f * cleanBoostNorm else 0f)
 
         return FloatArray(DolbyFrequencyBands.FREQUENCIES_HZ.size) { i ->
             val sheen = preset.postAirSheenDb[i] * sheenScale
@@ -305,34 +404,55 @@ data class SystemDolbyConfig(
 
     /**
      * Computes clean brickwall-protected loudness rise (dB) applied through DynamicsProcessing
-     * Limiter makeup (`threshold = -0.3 - riseDb`, `postGain = +riseDb`, keeping peak ceiling -0.3 dB).
+     * Limiter makeup (`threshold = -0.4 - riseDb`, `postGain = +riseDb`, keeping peak ceiling -0.4 dBFS!).
+     * Combines Volume Leveler upward rise + Song Lover Clean Quality Boost cleanly without clipping.
      */
     fun computeEffectiveLimiterRiseDb(outputDevice: AudioOutputDevice): Float {
-        val norm = (volumeLevelerStrength / 1000f).coerceIn(0f, 1f)
+        val levelNorm = (effectiveVolumeLevelerStrength / 1000f).coerceIn(0f, 1f)
         val deviceScale = if (autoDeviceTuning) outputDevice.loudnessScale else 1.0f
-        return (norm * preset.maxLimiterRiseDb * deviceScale).coerceIn(0f, 4.5f)
+        val levelerRise = levelNorm * preset.maxLimiterRiseDb * deviceScale
+        // Clean Quality Boost routes ~72% through the zero-clip DynamicsProcessing brickwall stage
+        val boostLimiterPart = cleanQualityBoostDb.coerceIn(0f, MAX_CLEAN_BOOST_DB) * 0.72f * deviceScale
+        return (levelerRise + boostLimiterPart).coerceIn(0f, 7.6f)
     }
 
     /**
      * Computes parallel hardware [android.media.audiofx.LoudnessEnhancer] target gain in millibels.
-     * Moderate when DynamicsProcessing is active (prevents over-driving), stronger on legacy fallback.
+     * Carefully bounded when DynamicsProcessing is active so the mixer never overdrives or distorts.
      */
     fun computeLoudnessEnhancerGainMb(outputDevice: AudioOutputDevice, withDynamicsProcessing: Boolean): Int {
-        val norm = (volumeLevelerStrength / 1000f).coerceIn(0f, 1f)
-        if (norm <= 0.02f) return 0
+        val levelNorm = (effectiveVolumeLevelerStrength / 1000f).coerceIn(0f, 1f)
+        val boostDb = cleanQualityBoostDb.coerceIn(0f, MAX_CLEAN_BOOST_DB)
+        if (levelNorm <= 0.02f && boostDb <= 0.05f) return 0
         val deviceScale = if (autoDeviceTuning) outputDevice.loudnessScale else 1.0f
-        val maxMb = if (withDynamicsProcessing) 280f else 560f
-        return (norm * maxMb * deviceScale).toInt().coerceIn(0, 600)
+        val baseMb = levelNorm * (if (withDynamicsProcessing) 220f else 520f)
+        val boostMb = boostDb * (if (withDynamicsProcessing) 28f else 75f)
+        val maxCapMb = if (withDynamicsProcessing) 360 else 850
+        return ((baseMb + boostMb) * deviceScale).toInt().coerceIn(0, maxCapMb)
+    }
+
+    /** Total combined zero-clip loudness & headroom lift in dB for telemetry display. */
+    fun computeTotalCleanLiftDb(outputDevice: AudioOutputDevice): Float {
+        return computeEffectiveLimiterRiseDb(outputDevice) +
+            (computeLoudnessEnhancerGainMb(outputDevice, withDynamicsProcessing = true) / 100f)
     }
 
     fun computeEffectiveVirtualizer(outputDevice: AudioOutputDevice): Short {
+        if (!surroundVirtualizerEnabled) return 0
         val scale = if (autoDeviceTuning) outputDevice.virtualizerScale else 1.0f
         return (virtualizerStrength * scale).toInt().coerceIn(0, 1000).toShort()
     }
 
     fun computeEffectiveBassBoost(outputDevice: AudioOutputDevice): Short {
         val scale = if (autoDeviceTuning) outputDevice.bassScale else 1.0f
-        return (bassBoostStrength * scale).toInt().coerceIn(0, 1000).toShort()
+        // Keep bass punch musical and tight even when Clean Boost is high
+        val headroomTrim = 1f - (cleanBoostNorm * 0.08f)
+        return (bassBoostStrength * scale * headroomTrim).toInt().coerceIn(0, 1000).toShort()
+    }
+
+    companion object {
+        const val MAX_CLEAN_BOOST_DB = 6.0f
+        const val PERFECT_SOUND_BOOST_DB = 1.5f
     }
 }
 

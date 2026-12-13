@@ -92,7 +92,7 @@ object GeminiMusicEngine {
                 items = Schema.integer(description = "1 for closed hat, 2 for open hat, 0 for rest"),
                 description = "Exactly 16 steps"
             ),
-            "productionNotes" to Schema.string(description = "1-sentence Dolby/boAt mastering and slowed-reverb tip for this track")
+            "productionNotes" to Schema.string(description = "1-sentence ARMAC-O/TIGERBEATS mastering and slowed-reverb tip for this track")
         )
     )
 

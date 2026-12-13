@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.util.Log
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -51,12 +52,14 @@ object SealYtDlpEngine {
     @Volatile private var cachedFfmpegBinName: String = ""
     @Volatile private var cachedFfmpegLibsOk: Boolean = false
     @Volatile private var cachedCppOk: Boolean = false
+    @Volatile private var cachedBundledLibPaths: String? = null
 
     private fun refreshCachedBinaryFlags(context: Context) {
         val appCtx = context.applicationContext
         cachedFfmpegBinName = findBundledFfmpegBinary(appCtx)?.name.orEmpty()
         cachedFfmpegLibsOk = hasExtractedFfmpegLibs(appCtx)
         cachedCppOk = hasCppSharedLib(appCtx)
+        cachedBundledLibPaths = null
     }
 
     data class SealDownloadResult(
@@ -250,6 +253,7 @@ object SealYtDlpEngine {
             ffmpegDir.mkdirs()
             unzipPreservingSymlinks(zipLib, ffmpegDir)
             ensureCppSharedLib(appCtx)
+            cachedBundledLibPaths = null
             val ok = hasExtractedFfmpegLibs(appCtx) && hasCppSharedLib(appCtx)
             if (ok) {
                 lastFfmpegError = null
@@ -517,19 +521,21 @@ object SealYtDlpEngine {
         opts.add("--no-warnings" to null)
         opts.add("--newline" to null)
         opts.add("--no-mtime" to null)
-        opts.add("--socket-timeout" to "15")
-        opts.add("--retries" to "5")
-        opts.add("--extractor-retries" to "3")
-        opts.add("--fragment-retries" to "6")
-        opts.add("--file-access-retries" to "3")
+        opts.add("--socket-timeout" to "10")
+        opts.add("--retries" to "2")
+        opts.add("--extractor-retries" to "1")
+        opts.add("--fragment-retries" to "3")
+        opts.add("--file-access-retries" to "2")
         opts.add("--retry-sleep" to "1")
         opts.add("--geo-bypass" to null)
         opts.add("--no-check-formats" to null)
-        opts.add("--http-chunk-size" to "2M")
+        if (!relaxedFormat) {
+            opts.add("--http-chunk-size" to "2M")
+        }
         if (forceIpv4) {
             opts.add("--force-ipv4" to null)
         }
-        opts.add("--concurrent-fragments" to "4")
+        opts.add("--concurrent-fragments" to if (relaxedFormat) "3" else "6")
 
         val isYouTube = MediaLink.extractVideoId(url) != null ||
             url.contains("youtube.com", ignoreCase = true) ||
@@ -688,17 +694,9 @@ object SealYtDlpEngine {
         )
 
         val ytVideoId = if (isYouTube) MediaLink.extractVideoId(url) else null
-        var activeTokenBundle = if (isYouTube && (tokenBundle == null || !tokenBundle.isFresh() || !tokenBundle.hasVisitorData)) {
-            onProgress(7, "Minting BotGuard PO Token & VisitorData…")
-            PoTokenManager.mintForVideoBlocking(
-                context = context,
-                client = YouTubeGatewayClient.buildClient(proxyUrl),
-                videoId = ytVideoId,
-                timeoutMs = 8_500L
-            )
-        } else {
-            tokenBundle
-        }
+        // Never block 8.5s upfront minting a Web BotGuard PO Token when cookieless android_vr/ios works immediately.
+        // Reuse any fresh cached token right away; only mint on-demand mid-cascade if YouTube actually requests it.
+        var activeTokenBundle = tokenBundle
         val hasFreshPoToken = activeTokenBundle?.isFresh() == true
         val hasAuthCookies = isYouTube && cookiesFile != null && PoTokenManager.hasAuthenticatedYouTubeCookies()
         val potTag = if (hasFreshPoToken) " + PO Token" else ""
@@ -708,33 +706,32 @@ object SealYtDlpEngine {
             else -> ConversionPriorityMemory.BUCKET_YTDLP_YT_AUDIO
         }
         // CRITICAL: Never send --cookies with cookieless android_vr/android_sdkless/ios clients;
-        // yt-dlp skips android_vr whenever --cookies is present. Include yt-dlp's native default + EJS
-        // plan so modern 2026 yt-dlp client rotation always runs instead of locking only to hardcoded clients.
+        // yt-dlp skips android_vr whenever --cookies is present. Avoid --remote-components ejs:github
+        // on primary fast attempts so yt-dlp doesn't waste 3-8s fetching GitHub JS on every download.
         val defaultPlans = if (isYouTube) {
             when {
                 hasAuthCookies -> listOf(
-                    AttemptPlan("auth_native_default", "Seal Authenticated Default", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
-                    AttemptPlan("auth_web_safari", "Seal Authenticated Web", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=web_safari,mweb,web", omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
-                    AttemptPlan("android_vr_ios", "Seal Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, forceIpv4 = true),
-                    AttemptPlan("auth_auto_relaxed", "Seal Session Relaxed", relaxedFormat = true, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = true, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
+                    AttemptPlan("android_vr_ios", "ARMAC-O Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("auth_native_default", "ARMAC-O Authenticated Fast", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
+                    AttemptPlan("auth_web_safari", "ARMAC-O Authenticated Web", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=web_safari,mweb,tv_simply,web", omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
                 )
                 hasFreshPoToken -> listOf(
-                    AttemptPlan("pot_default", "Seal yt-dlp$potTag", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
-                    AttemptPlan("native_default_ejs", "Seal Native EJS", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
-                    AttemptPlan("android_vr_ios", "Seal Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, forceIpv4 = true),
-                    AttemptPlan("web_safari_mweb", "Seal Safari / MWeb", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=web_safari,mweb,web_embedded", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
+                    AttemptPlan("android_vr_ios", "ARMAC-O Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("pot_default", "ARMAC-O Fast Engine$potTag", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
+                    AttemptPlan("native_default_ejs", "ARMAC-O Native EJS", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false),
+                    AttemptPlan("web_safari_mweb", "ARMAC-O Safari / TV", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_simply,web_safari,mweb,web_embedded", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
                 )
                 else -> listOf(
-                    AttemptPlan("native_default_ejs", "Seal Native EJS", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
-                    AttemptPlan("android_vr_ios", "Seal Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, forceIpv4 = true),
-                    AttemptPlan("web_safari_mweb", "Seal Safari / MWeb", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=web_safari,mweb,web_embedded", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false),
-                    AttemptPlan("session_auth", "Seal Session Auth", relaxedFormat = true, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = true, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
+                    AttemptPlan("android_vr_ios", "ARMAC-O Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("tv_safari_fast", "ARMAC-O TV / Safari", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=tv_simply,web_safari,android_vr", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
+                    AttemptPlan("native_default", "ARMAC-O Native Fast", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
+                    AttemptPlan("web_safari_mweb", "ARMAC-O Safari / MWeb", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=web_safari,mweb,web_embedded", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
                 )
             }
         } else {
             listOf(
-                AttemptPlan("generic_default", "Seal yt-dlp", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg),
-                AttemptPlan("generic_auto", "Seal Auto-Quality", relaxedFormat = true, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = true, useCookies = false, useFfmpeg = false)
+                AttemptPlan("generic_default", "ARMAC-O Fast Engine", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, forceIpv4 = false),
+                AttemptPlan("generic_auto", "ARMAC-O Auto-Quality", relaxedFormat = true, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = true, useCookies = false, useFfmpeg = false, forceIpv4 = false)
             )
         }
         val plans = ConversionPriorityMemory.prioritize(context, ytdlpBucket, defaultPlans) { it.id }
@@ -772,7 +769,7 @@ object SealYtDlpEngine {
                 ffmpegLocationDir = null,
                 rawExtractOnly = rawAudioStage,
                 enableRemoteEjs = plan.enableRemoteEjs,
-                titleOutputFile = titleFile,
+                titleOutputFile = if (plan.relaxedFormat) null else titleFile,
                 forceIpv4 = plan.forceIpv4
             )
 
@@ -860,6 +857,7 @@ object SealYtDlpEngine {
                     null
                 }
                 val title = parsedTitle?.takeIf { it.isNotBlank() }
+                    ?: ytVideoId?.let { SmartAdFreeMirrorResolver.fetchOEmbedMeta(it)?.title }
                     ?: produced.nameWithoutExtension.takeIf { it.isNotBlank() && it != "tb_media" }
                     ?: "TigerBeats Track"
                 ConversionPriorityMemory.recordSuccess(context, ytdlpBucket, plan.id)
@@ -889,18 +887,29 @@ object SealYtDlpEngine {
                 if (isCancelled()) throw errDetail
                 lastError = errDetail
                 Log.w(TAG, "Attempt ${attemptIdx + 1}/${plans.size} (${plan.label}) failed: ${errDetail.message}")
-                val isBotCheck = errDetail.message.orEmpty().contains("not a bot", ignoreCase = true) ||
-                    errDetail.message.orEmpty().contains("sign in", ignoreCase = true)
-                if (isYouTube && isBotCheck && !mintedMidCascade && activeTokenBundle?.isFresh() != true) {
+                val errLower = errDetail.message.orEmpty().lowercase(Locale.ROOT)
+                val needsFreshPoToken = errLower.contains("not a bot") ||
+                    errLower.contains("sign in") ||
+                    errLower.contains("403") ||
+                    errLower.contains("forbidden") ||
+                    errLower.contains("format is not available") ||
+                    errLower.contains("po token") ||
+                    errLower.contains("login_required")
+                if (isYouTube && needsFreshPoToken && !mintedMidCascade && activeTokenBundle?.isFresh() != true) {
                     mintedMidCascade = true
-                    onProgress(11, "Minting fresh BotGuard PO Token…")
-                    activeTokenBundle = PoTokenManager.ensureTokenBundleBlocking(context, YouTubeGatewayClient.defaultClient, 8500L)
+                    onProgress(11, "Minting per-video BotGuard PO Token…")
+                    activeTokenBundle = PoTokenManager.mintForVideoBlocking(
+                        context = context,
+                        client = YouTubeGatewayClient.defaultClient,
+                        videoId = ytVideoId,
+                        timeoutMs = 8_500L
+                    )
                     cookiesFile = PoTokenManager.exportYouTubeCookiesFile(workDir, context.filesDir)
-                    // Immediately execute a cookieless PO Token attempt using the freshly minted BotGuard token!
+                    // Immediately execute a PO Token attempt bound to this videoId!
                     if (activeTokenBundle.isFresh()) {
                         val freshPotPlan = AttemptPlan(
                             id = "pot_mid_cascade",
-                            label = "Seal yt-dlp + PO Token",
+                            label = "ARMAC-O Fast + PO Token",
                             relaxedFormat = false,
                             overrideExtractorArgs = null,
                             omitExtractorArgs = false,
@@ -908,7 +917,7 @@ object SealYtDlpEngine {
                             useCookies = hasAuthCookies,
                             useFfmpeg = hasFfmpeg,
                             enableRemoteEjs = true,
-                            forceIpv4 = true
+                            forceIpv4 = false
                         )
                         try {
                             return runSingleAttempt("pot_fresh", freshPotPlan)
@@ -958,8 +967,8 @@ object SealYtDlpEngine {
     }
 
     /**
-     * Resolves a playable direct audio URL via yt-dlp + PO Token as an unstoppable fallback
-     * when fast InnerTube clients are blocked during live playback.
+     * Resolves a playable direct audio URL via ARMAC-O Fast Engine (yt-dlp + WebView cookies +
+     * BotGuard PO Token + exact matched HTTP User-Agent) when fast InnerTube clients are blocked.
      */
     fun resolveAudioStreamFallback(
         context: Context,
@@ -968,13 +977,27 @@ object SealYtDlpEngine {
     ): ResolvedStream? {
         if (!ensureInitialized(context)) return null
         val url = MediaLink.canonicalOrDirectMedia(videoIdOrUrl) ?: return null
-        val isYt = MediaLink.extractVideoId(url) != null
-        val tokenBundle = PoTokenManager.getCached(context)
+        val cleanVid = MediaLink.extractVideoId(url)
+        val isYt = cleanVid != null
+        var tokenBundle = PoTokenManager.getCached(context)
+        if (isYt && !tokenBundle.isFresh()) {
+            try {
+                tokenBundle = PoTokenManager.mintForVideoBlocking(
+                    context = context,
+                    client = YouTubeGatewayClient.defaultClient,
+                    videoId = cleanVid,
+                    timeoutMs = 6_500L
+                )
+            } catch (_: Throwable) {}
+        }
+        val cookieWorkDir = File(context.cacheDir, "tb_stream_cookies").apply { mkdirs() }
+        val cookiesFile = if (isYt) PoTokenManager.exportYouTubeCookiesFile(cookieWorkDir, context.filesDir) else null
+
         val defaultCascade = if (isYt) {
             listOf(
+                "pot_token" to PoTokenManager.buildYtDlpExtractorArgs(tokenBundle),
                 "android_vr" to "youtube:player_client=android_vr,android_sdkless",
                 "tv_safari" to "youtube:player_client=tv_simply,web_safari",
-                "pot_token" to PoTokenManager.buildYtDlpExtractorArgs(tokenBundle),
                 "default" to null
             )
         } else {
@@ -986,6 +1009,9 @@ object SealYtDlpEngine {
             defaultCascade
         ) { it.first }
 
+        val probeClient = YouTubeGatewayClient.buildClient(proxyUrl)
+        var unverifiedFallback: ResolvedStream? = null
+
         for ((planId, extractorArgs) in extractorCascade) {
             try {
                 val req = YoutubeDLRequest(url).apply {
@@ -993,10 +1019,14 @@ object SealYtDlpEngine {
                     addOption("--no-warnings")
                     addOption("--no-check-formats")
                     addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
-                    addOption("--get-url")
-                    addOption("--get-title")
+                    addOption("--print", "%(title)s")
+                    addOption("--print", "%(http_headers.User-Agent)s")
+                    addOption("--print", "%(url)s")
                     if (!extractorArgs.isNullOrBlank()) {
                         addOption("--extractor-args", extractorArgs)
+                    }
+                    if (cookiesFile != null && cookiesFile.isFile && cookiesFile.length() > 0L) {
+                        addOption("--cookies", cookiesFile.absolutePath)
                     }
                     if (!proxyUrl.isNullOrBlank()) {
                         addOption("--proxy", proxyUrl.trim())
@@ -1004,28 +1034,47 @@ object SealYtDlpEngine {
                 }
                 val resp = YoutubeDL.getInstance().execute(req)
                 val lines = resp.out.orEmpty().lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-                val streamUrl = lines.firstOrNull { it.startsWith("https://") }
-                if (streamUrl == null) {
+                val rawStreamUrl = lines.firstOrNull { it.startsWith("https://") }
+                if (rawStreamUrl == null) {
                     ConversionPriorityMemory.recordFailure(context, ConversionPriorityMemory.BUCKET_YTDLP_STREAM_FALLBACK, planId)
                     continue
                 }
-                val title = lines.firstOrNull { !it.startsWith("https://") } ?: "YouTube Audio"
-                val mime = if (streamUrl.contains("mime=audio%2Fwebm", ignoreCase = true)) "audio/webm" else "audio/mp4"
-                ConversionPriorityMemory.recordSuccess(context, ConversionPriorityMemory.BUCKET_YTDLP_STREAM_FALLBACK, planId)
-                return ResolvedStream(
-                    streamUrl = streamUrl,
+                val title = lines.firstOrNull {
+                    !it.startsWith("https://") && !it.startsWith("Mozilla/") && !it.startsWith("com.google.")
+                } ?: "YouTube Audio"
+                val printedUa = lines.firstOrNull {
+                    !it.startsWith("https://") && (it.startsWith("Mozilla/") || it.startsWith("com.google.") || it.contains("AppleWebKit"))
+                }?.takeIf { it != "NA" && it.length >= 12 } ?: YouTubeGatewayClient.UA_CHROME_MOBILE
+                val finalUrl = if (printedUa.contains("Mozilla/5.0", ignoreCase = true) && tokenBundle.isFresh()) {
+                    YouTubeGatewayClient.appendPoTokenToGoogleVideoUrl(rawStreamUrl, tokenBundle.poToken)
+                } else {
+                    rawStreamUrl
+                }
+                val mime = when {
+                    finalUrl.contains(".m3u8", ignoreCase = true) -> "application/vnd.apple.mpegurl"
+                    finalUrl.contains("mime=audio%2Fwebm", ignoreCase = true) -> "audio/webm"
+                    else -> "audio/mp4"
+                }
+                val candidate = ResolvedStream(
+                    streamUrl = finalUrl,
                     title = title,
                     author = "YouTube",
                     mimeType = mime,
-                    gatewayName = "Seal yt-dlp" + if (tokenBundle.isFresh()) " + PO Token" else "",
-                    userAgent = YouTubeGatewayClient.UA_CHROME_MOBILE
+                    gatewayName = "ARMAC-O Fast Engine" + if (tokenBundle.isFresh()) " + PO Token" else "",
+                    userAgent = printedUa
                 )
+                if (unverifiedFallback == null) unverifiedFallback = candidate
+                if (YouTubeGatewayClient.probeStreamReachable(candidate, probeClient)) {
+                    ConversionPriorityMemory.recordSuccess(context, ConversionPriorityMemory.BUCKET_YTDLP_STREAM_FALLBACK, planId)
+                    return candidate
+                }
+                ConversionPriorityMemory.recordFailure(context, ConversionPriorityMemory.BUCKET_YTDLP_STREAM_FALLBACK, planId)
             } catch (e: Exception) {
                 ConversionPriorityMemory.recordFailure(context, ConversionPriorityMemory.BUCKET_YTDLP_STREAM_FALLBACK, planId)
-                Log.w(TAG, "yt-dlp stream fallback attempt ($planId) failed: ${e.message}")
+                Log.w(TAG, "ARMAC-O stream fallback attempt ($planId) failed: ${e.message}")
             }
         }
-        return null
+        return unverifiedFallback
     }
 
     /** Verifies a file begins with ELF magic bytes (`0x7F 'E' 'L' 'F'`) or a shell shebang (`#!`), rejecting zip archives. */
@@ -1093,6 +1142,7 @@ object SealYtDlpEngine {
 
     /** Collects `LD_LIBRARY_PATH` in exact priority order: ffmpeg usr/lib -> python usr/lib -> discovered .so dirs -> nativeLibraryDir. */
     private fun collectBundledLibPaths(context: Context): String {
+        cachedBundledLibPaths?.takeIf { it.isNotEmpty() }?.let { return it }
         val appCtx = context.applicationContext
         val dirs = LinkedHashSet<String>()
         val explicitDirs = listOf(
@@ -1120,7 +1170,9 @@ object SealYtDlpEngine {
         scan(File(appCtx.noBackupFilesDir, "youtubedl-android"), 0)
         scan(File(appCtx.filesDir, "youtubedl-android"), 0)
         appCtx.applicationInfo.nativeLibraryDir?.takeIf { it.isNotBlank() }?.let { dirs.add(it) }
-        return dirs.joinToString(":")
+        val joined = dirs.joinToString(":")
+        if (joined.isNotEmpty()) cachedBundledLibPaths = joined
+        return joined
     }
 
     private fun configureFfmpegEnvironment(context: Context, pb: ProcessBuilder) {
@@ -1277,11 +1329,23 @@ object SealYtDlpEngine {
         }
     }
 
-    private data class FfmpegPass(
+    internal data class FfmpegPass(
         val id: String,
         val label: String,
         val args: List<String>
     )
+
+    private fun probeVideoHeight(inputFile: File): Int {
+        val mmr = MediaMetadataRetriever()
+        return try {
+            mmr.setDataSource(inputFile.absolutePath)
+            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+        } catch (_: Exception) {
+            0
+        } finally {
+            try { mmr.release() } catch (_: Exception) {}
+        }
+    }
 
     /**
      * Runs a single named FFmpeg HD mux strategy ([ConversionPriorityMemory.MUX_FFMPEG_COPY] or
@@ -1501,7 +1565,72 @@ object SealYtDlpEngine {
             }
             return false
         }
+        val inputHeight = if (targetFormat.equals("mp4", ignoreCase = true) && maxHeight > 0) {
+            probeVideoHeight(inputFile)
+        } else {
+            0
+        }
+        val (bucket, defaultPasses) = buildTranscodePasses(
+            ffmpegPath = ffmpegBin.absolutePath,
+            inputFile = inputFile,
+            outputFile = outputFile,
+            targetFormat = targetFormat,
+            bitrateKbps = bitrateKbps,
+            title = title,
+            eqLow = eqLow,
+            eqMid = eqMid,
+            eqHigh = eqHigh,
+            maxHeight = maxHeight,
+            inputVideoHeight = inputHeight,
+            normalizeLoudness = normalizeLoudness,
+            sampleRateHz = sampleRateHz,
+            artist = artist,
+            trimStartSec = trimStartSec,
+            trimEndSec = trimEndSec,
+            artworkFile = artworkFile
+        )
+
+        // Automatically run whichever FFmpeg command set worked last time on this device FIRST.
+        val prioritizedPasses = ConversionPriorityMemory.prioritize(context, bucket, defaultPasses) { it.id }
+        for (pass in prioritizedPasses) {
+            if (isCancelled()) {
+                outputFile.delete()
+                return false
+            }
+            outputFile.delete()
+            if (runBundledFfmpegCommand(context, pass.args, outputFile, pass.label, onProgress)) {
+                ConversionPriorityMemory.recordSuccess(context, bucket, pass.id)
+                return true
+            }
+            outputFile.delete()
+            if (!isCancelled()) {
+                ConversionPriorityMemory.recordFailure(context, bucket, pass.id)
+            }
+        }
+        return false
+    }
+
+    internal fun buildTranscodePasses(
+        ffmpegPath: String,
+        inputFile: File,
+        outputFile: File,
+        targetFormat: String,
+        bitrateKbps: Int = 320,
+        title: String? = null,
+        eqLow: Float = 0f,
+        eqMid: Float = 0f,
+        eqHigh: Float = 0f,
+        maxHeight: Int = 0,
+        inputVideoHeight: Int = 0,
+        normalizeLoudness: Boolean = false,
+        sampleRateHz: Int = 0,
+        artist: String? = null,
+        trimStartSec: Double = 0.0,
+        trimEndSec: Double = 0.0,
+        artworkFile: File? = null
+    ): Pair<String, List<FfmpegPass>> {
         val fmt = targetFormat.trim().lowercase(Locale.ROOT)
+        val inputExt = inputFile.extension.trim().lowercase(Locale.ROOT)
         val safeBitrate = bitrateKbps.coerceIn(64, 320)
         val safeSampleRate = when (sampleRateHz) {
             44100, 48000 -> sampleRateHz
@@ -1515,6 +1644,7 @@ object SealYtDlpEngine {
         val eqFilter = buildThreeBandEqFilter(eqLow, eqMid, eqHigh)
         val normFilter = if (normalizeLoudness) "loudnorm=I=-14:TP=-1.0:LRA=11" else null
         val combinedAudioFilter = listOfNotNull(eqFilter, normFilter).joinToString(",").ifEmpty { null }
+        val hasAudioDsp = combinedAudioFilter != null || safeSampleRate > 0 || hasTrim
         val validArtwork = artworkFile?.takeIf { it.isFile && it.length() in 1_024L..6_000_000L }
         val dspTags = buildString {
             if (eqFilter != null) append(" + EQ")
@@ -1524,8 +1654,9 @@ object SealYtDlpEngine {
         }
 
         fun baseArgs(resilientInput: Boolean = false): ArrayList<String> = ArrayList<String>().apply {
-            add(ffmpegBin.absolutePath)
+            add(ffmpegPath)
             add("-nostdin"); add("-hide_banner"); add("-loglevel"); add("info")
+            add("-threads"); add("0")
             add("-y")
             if (resilientInput) {
                 add("-err_detect"); add("ignore_err")
@@ -1547,7 +1678,7 @@ object SealYtDlpEngine {
             add("-metadata"); add("comment=TigerBeats Studio MGarmac-o")
         }
 
-        val (bucket, defaultPasses) = when (fmt) {
+        return when (fmt) {
             "mp3" -> {
                 val labelEq = "FFmpeg ${safeBitrate}k MP3$dspTags"
                 val sr = if (safeSampleRate > 0) safeSampleRate.toString() else "44100"
@@ -1564,7 +1695,9 @@ object SealYtDlpEngine {
                                 if (safeSampleRate > 0) { add("-ar"); add(sr) }
                                 if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
                                 add("-c:a"); add("libmp3lame"); add("-b:a"); add("${safeBitrate}k")
-                                add("-c:v"); add("mjpeg")
+                                add("-compression_level"); add("7")
+                                // Stream-copy JPEG cover art losslessly (0ms vs slow mjpeg re-encode)
+                                add("-c:v"); add("copy")
                                 add("-id3v2_version"); add("3")
                                 add("-metadata:s:v"); add("title=Album cover")
                                 add("-metadata:s:v"); add("comment=Cover (front)")
@@ -1583,6 +1716,7 @@ object SealYtDlpEngine {
                             if (safeSampleRate > 0) { add("-ar"); add(sr) }
                             if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
                             add("-c:a"); add("libmp3lame"); add("-b:a"); add("${safeBitrate}k")
+                            add("-compression_level"); add("7")
                             add("-id3v2_version"); add("3")
                             addStudioMetadata()
                             add(outputFile.absolutePath)
@@ -1597,6 +1731,7 @@ object SealYtDlpEngine {
                             add("-vn"); add("-sn"); add("-dn"); add("-ar"); add(sr); add("-ac"); add("2")
                             if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
                             add("-c:a"); add("libmp3lame"); add("-b:a"); add("${safeBitrate}k")
+                            add("-compression_level"); add("7")
                             add("-id3v2_version"); add("3")
                             addStudioMetadata()
                             add(outputFile.absolutePath)
@@ -1611,6 +1746,7 @@ object SealYtDlpEngine {
                             add("-vn"); add("-sn"); add("-dn"); add("-ar"); add(sr); add("-ac"); add("2")
                             if (eqFilter != null) { add("-af"); add(eqFilter) }
                             add("-c:a"); add("libmp3lame"); add("-b:a"); add("${safeBitrate}k")
+                            add("-compression_level"); add("7")
                             addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
@@ -1622,7 +1758,41 @@ object SealYtDlpEngine {
                 val aacBitrate = safeBitrate.coerceIn(128, 320)
                 val labelEq = "FFmpeg ${aacBitrate}k M4A$dspTags"
                 val sr = if (safeSampleRate > 0) safeSampleRate.toString() else "44100"
-                val passes = ArrayList<FfmpegPass>(3)
+                val canStreamCopyM4a = !hasAudioDsp && (inputExt == "m4a" || inputExt == "mp4" || inputExt == "aac")
+                val passes = ArrayList<FfmpegPass>(5)
+                if (canStreamCopyM4a && validArtwork != null) {
+                    passes.add(
+                        FfmpegPass(
+                            id = "m4a_copy_art",
+                            label = "FFmpeg Turbo M4A + Art",
+                            args = baseArgs().apply {
+                                add("-i"); add(validArtwork.absolutePath)
+                                add("-map"); add("0:a:0"); add("-map"); add("1:0")
+                                add("-sn"); add("-dn")
+                                add("-c:a"); add("copy")
+                                add("-c:v"); add("copy")
+                                add("-disposition:v:0"); add("attached_pic")
+                                add("-movflags"); add("+faststart")
+                                addStudioMetadata()
+                                add(outputFile.absolutePath)
+                            }
+                        )
+                    )
+                } else if (canStreamCopyM4a) {
+                    passes.add(
+                        FfmpegPass(
+                            id = "m4a_copy",
+                            label = "FFmpeg Turbo M4A",
+                            args = baseArgs().apply {
+                                add("-map"); add("0:a:0"); add("-vn"); add("-sn"); add("-dn")
+                                add("-c:a"); add("copy")
+                                add("-movflags"); add("+faststart")
+                                addStudioMetadata()
+                                add(outputFile.absolutePath)
+                            }
+                        )
+                    )
+                }
                 if (validArtwork != null) {
                     passes.add(
                         FfmpegPass(
@@ -1635,7 +1805,7 @@ object SealYtDlpEngine {
                                 if (safeSampleRate > 0) { add("-ar"); add(sr) }
                                 if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
                                 add("-c:a"); add("aac"); add("-b:a"); add("${aacBitrate}k")
-                                add("-c:v"); add("mjpeg")
+                                add("-c:v"); add("copy")
                                 add("-disposition:v:0"); add("attached_pic")
                                 add("-movflags"); add("+faststart")
                                 addStudioMetadata()
@@ -1692,8 +1862,23 @@ object SealYtDlpEngine {
             "opus" -> {
                 val opusBitrate = safeBitrate.coerceIn(64, 256)
                 val labelEq = "FFmpeg ${opusBitrate}k OPUS$dspTags"
-                // Opus natively runs at 48 kHz for optimal psychoacoustic fidelity
-                ConversionPriorityMemory.BUCKET_FFMPEG_OPUS to listOf(
+                val canStreamCopyOpus = !hasAudioDsp && (inputExt == "opus" || inputExt == "ogg" || inputExt == "webm")
+                val passes = ArrayList<FfmpegPass>(4)
+                if (canStreamCopyOpus) {
+                    passes.add(
+                        FfmpegPass(
+                            id = "opus_copy",
+                            label = "FFmpeg Turbo OPUS",
+                            args = baseArgs().apply {
+                                add("-map"); add("0:a:0"); add("-vn"); add("-sn"); add("-dn")
+                                add("-c:a"); add("copy")
+                                addStudioMetadata()
+                                add(outputFile.absolutePath)
+                            }
+                        )
+                    )
+                }
+                passes.add(
                     FfmpegPass(
                         id = "opus_libopus",
                         label = labelEq,
@@ -1702,11 +1887,14 @@ object SealYtDlpEngine {
                             add("-ar"); add("48000"); add("-ac"); add("2")
                             if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
                             add("-c:a"); add("libopus"); add("-b:a"); add("${opusBitrate}k")
+                            add("-compression_level"); add("5")
                             add("-vbr"); add("on"); add("-application"); add("audio")
                             addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
-                    ),
+                    )
+                )
+                passes.add(
                     FfmpegPass(
                         id = "opus_native",
                         label = labelEq,
@@ -1719,18 +1907,22 @@ object SealYtDlpEngine {
                             addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
-                    ),
+                    )
+                )
+                passes.add(
                     FfmpegPass(
                         id = "opus_resilient",
                         label = "FFmpeg ${opusBitrate}k OPUS",
                         args = baseArgs(resilientInput = true).apply {
                             add("-vn"); add("-sn"); add("-dn"); add("-ar"); add("48000"); add("-ac"); add("2")
                             add("-c:a"); add("libopus"); add("-b:a"); add("${opusBitrate}k")
+                            add("-compression_level"); add("5")
                             addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
                     )
                 )
+                ConversionPriorityMemory.BUCKET_FFMPEG_OPUS to passes
             }
             "wav" -> {
                 val labelEq = "FFmpeg Studio WAV$dspTags"
@@ -1780,7 +1972,7 @@ object SealYtDlpEngine {
                             add("-map"); add("0:a:0"); add("-vn"); add("-sn"); add("-dn")
                             if (safeSampleRate > 0) { add("-ar"); add(sr) }
                             if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
-                            add("-c:a"); add("flac"); add("-compression_level"); add("5")
+                            add("-c:a"); add("flac"); add("-compression_level"); add("2")
                             addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
@@ -1791,7 +1983,7 @@ object SealYtDlpEngine {
                         args = baseArgs().apply {
                             add("-vn"); add("-sn"); add("-dn"); add("-ar"); add(sr); add("-ac"); add("2")
                             if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
-                            add("-c:a"); add("flac"); add("-compression_level"); add("5")
+                            add("-c:a"); add("flac"); add("-compression_level"); add("2")
                             addStudioMetadata()
                             add(outputFile.absolutePath)
                         }
@@ -1801,21 +1993,37 @@ object SealYtDlpEngine {
                         label = "FFmpeg Lossless FLAC",
                         args = baseArgs(resilientInput = true).apply {
                             add("-vn"); add("-sn"); add("-dn"); add("-ar"); add(sr); add("-ac"); add("2")
-                            add("-c:a"); add("flac"); add("-compression_level"); add("5")
+                            add("-c:a"); add("flac"); add("-compression_level"); add("2")
                             add(outputFile.absolutePath)
                         }
                     )
                 )
             }
             else -> {
-                val scaleFilter = if (maxHeight > 0) "scale=-2:'min(ih,$maxHeight)'" else null
-                val mp4Bucket = if (maxHeight > 0) {
+                val needsDownscale = maxHeight > 0 && (inputVideoHeight <= 0 || inputVideoHeight > maxHeight)
+                val scaleFilter = if (needsDownscale) "scale=-2:'min(ih,$maxHeight)'" else null
+                val mp4Bucket = if (needsDownscale) {
                     ConversionPriorityMemory.BUCKET_FFMPEG_MP4_SCALED
                 } else {
                     ConversionPriorityMemory.BUCKET_FFMPEG_MP4_FULL
                 }
-                val passes = ArrayList<FfmpegPass>(3)
-                if (maxHeight <= 0) {
+                val passes = ArrayList<FfmpegPass>(4)
+                if (!needsDownscale) {
+                    if (inputExt == "mp4" && combinedAudioFilter == null && !hasTrim) {
+                        passes.add(
+                            FfmpegPass(
+                                id = "mp4_copy_all",
+                                label = "FFmpeg Turbo MP4",
+                                args = baseArgs().apply {
+                                    add("-map"); add("0:v:0"); add("-map"); add("0:a:0?"); add("-sn"); add("-dn")
+                                    add("-c"); add("copy")
+                                    add("-movflags"); add("+faststart")
+                                    addStudioMetadata()
+                                    add(outputFile.absolutePath)
+                                }
+                            )
+                        )
+                    }
                     passes.add(
                         FfmpegPass(
                             id = "mp4_copy_aac",
@@ -1840,7 +2048,7 @@ object SealYtDlpEngine {
                             add("-map"); add("0:v:0"); add("-map"); add("0:a:0?"); add("-sn"); add("-dn")
                             if (scaleFilter != null) { add("-vf"); add(scaleFilter) }
                             if (combinedAudioFilter != null) { add("-af"); add(combinedAudioFilter) }
-                            add("-c:v"); add("libx264"); add("-preset"); add("veryfast"); add("-crf"); add("23")
+                            add("-c:v"); add("libx264"); add("-preset"); add("ultrafast"); add("-crf"); add("23")
                             add("-pix_fmt"); add("yuv420p"); add("-c:a"); add("aac"); add("-b:a"); add("192k")
                             add("-movflags"); add("+faststart")
                             addStudioMetadata()
@@ -1866,25 +2074,6 @@ object SealYtDlpEngine {
                 mp4Bucket to passes
             }
         }
-
-        // Automatically run whichever FFmpeg command set worked last time on this device FIRST.
-        val prioritizedPasses = ConversionPriorityMemory.prioritize(context, bucket, defaultPasses) { it.id }
-        for (pass in prioritizedPasses) {
-            if (isCancelled()) {
-                outputFile.delete()
-                return false
-            }
-            outputFile.delete()
-            if (runBundledFfmpegCommand(context, pass.args, outputFile, pass.label, onProgress)) {
-                ConversionPriorityMemory.recordSuccess(context, bucket, pass.id)
-                return true
-            }
-            outputFile.delete()
-            if (!isCancelled()) {
-                ConversionPriorityMemory.recordFailure(context, bucket, pass.id)
-            }
-        }
-        return false
     }
 
     fun getLastFfmpegError(): String = lastFfmpegError.orEmpty()

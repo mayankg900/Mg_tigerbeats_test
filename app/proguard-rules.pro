@@ -41,7 +41,7 @@
     *;
 }
 
-# MGarmac-o Whole-Device Audio Engine (com.tigerbeats.systemdolby)
+# ARMAC-O SOP Whole-Device Audio Engine (com.tigerbeats.systemdolby)
 -keep class com.tigerbeats.systemdolby.SystemDolbyService { *; }
 -keep class com.tigerbeats.systemdolby.SystemDolbySessionReceiver { *; }
 -keep class com.tigerbeats.systemdolby.SystemDolbyActivity { *; }
@@ -53,5 +53,20 @@
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
+-keepclassmembers enum com.tigerbeats.systemdolby.SoundTestMode {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+
+# Jetpack Media3 ExoPlayer reflective factories & audio processors
+-keep class androidx.media3.exoplayer.audio.DefaultAudioSink { *; }
+-keep class androidx.media3.datasource.okhttp.OkHttpDataSource$Factory { *; }
+-keep class com.example.ArmacoFloatDspProcessor { *; }
+
+# Harsh-Condition Multi-Source Lyrics Engine & Inbuilt Lyrics Browser
+-keep class com.example.LyricsHarshEngine { *; }
+-keep class com.example.LyricsHarshEngine$* { *; }
+-keep class com.example.InbuiltLyricsBrowserSheet { *; }
+-keep class com.example.SmartAdFreeMirrorResolver { *; }
 
 

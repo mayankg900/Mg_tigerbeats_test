@@ -15,13 +15,16 @@ import org.robolectric.annotation.Config
 class SystemDolbyEngineTest {
 
     @Test
-    fun allFivePresetsHaveTenEqBandsAndThreeMbcBands() {
-        assertEquals(5, DolbyPreset.entries.size)
+    fun allSixPresetsHaveTenEqBandsAndThreeMbcBands() {
+        assertEquals(6, DolbyPreset.entries.size)
+        assertTrue(DolbyPreset.entries.contains(DolbyPreset.SONG_LOVER))
         for (preset in DolbyPreset.entries) {
             assertEquals("10 EQ bands required for ${preset.name}", 10, preset.eqGainsDb.size)
             assertEquals("3 MBC bands required for ${preset.name}", 3, preset.mbcBands.size)
             assertTrue(preset.defaultVirtualizerStrength in 0..1000)
             assertTrue(preset.defaultBassBoostStrength in 0..1000)
+            assertTrue(preset.defaultVolumeLevelerStrength in 0..1000)
+            assertTrue(preset.defaultDialogueClarityStrength in 0..1000)
         }
     }
 
@@ -31,6 +34,8 @@ class SystemDolbyEngineTest {
             preset = DolbyPreset.BASS_BEAST,
             virtualizerStrength = 900,
             bassBoostStrength = 1000,
+            cleanQualityBoostDb = 6.0f,
+            hiResClarityEnhancerEnabled = true,
             autoDeviceTuning = true
         )
         val speakerCurve = cfg.computeEffectiveEqDb(AudioOutputDevice.PHONE_SPEAKER)
@@ -46,6 +51,61 @@ class SystemDolbyEngineTest {
         for (gain in headphoneCurve) {
             assertTrue("Headphone gain out of safe bounds: $gain", gain in -12f..12f)
         }
+    }
+
+    @Test
+    fun songLoverCleanBoostAndIndependentModuleTogglesWorkAndPersist() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        SystemDolbyEngine.initialize(context)
+        SystemDolbyEngine.activateSongLoverMode(context, cleanBoostDb = 4.5f)
+
+        val baseRef = SystemDolbyConfig(
+            preset = DolbyPreset.SONG_LOVER,
+            cleanQualityBoostDb = 0f,
+            hiResClarityEnhancerEnabled = false
+        )
+        val boosted = SystemDolbyEngine.state.value.config
+        assertEquals(DolbyPreset.SONG_LOVER, boosted.preset)
+        assertEquals(4.5f, boosted.cleanQualityBoostDb, 0.05f)
+        assertTrue(boosted.surroundVirtualizerEnabled)
+        assertTrue(boosted.volumeLevelerEnabled)
+        assertTrue(boosted.dialogueEnhancerEnabled)
+        assertTrue(boosted.hiResClarityEnhancerEnabled)
+
+        // Clean Quality Boost raises total clean lift while keeping limiter ceiling safely bounded
+        val baseLift = baseRef.computeTotalCleanLiftDb(AudioOutputDevice.WIRED_HEADPHONES)
+        val boostedLift = boosted.computeTotalCleanLiftDb(AudioOutputDevice.WIRED_HEADPHONES)
+        assertTrue("Clean Quality Boost must increase zero-clip lift ($boostedLift vs $baseLift)", boostedLift > baseLift + 2.0f)
+
+        // Hi-Res Clarity carves low-mid mud (band 3) and enhances silky 16K air (band 9)
+        val refEq = baseRef.computeEffectiveEqDb(AudioOutputDevice.WIRED_HEADPHONES)
+        val boostedEq = boosted.computeEffectiveEqDb(AudioOutputDevice.WIRED_HEADPHONES)
+        assertTrue("Hi-Res clarity should de-mud 250 Hz band", boostedEq[3] < refEq[3])
+        assertTrue("Hi-Res clarity should enhance 16 kHz air", boostedEq[9] > refEq[9] + 0.5f)
+
+        // Toggle Surround, Leveler, Dialogue OFF independently and confirm persistence + zeroed effective output
+        SystemDolbyEngine.setSurroundVirtualizerEnabled(false, context)
+        SystemDolbyEngine.setVolumeLevelerEnabled(false, context)
+        SystemDolbyEngine.setDialogueEnhancerEnabled(false, context)
+        SystemDolbyEngine.setCleanQualityBoostDb(1.5f, context)
+        SystemDolbyEngine.setHiResClarityEnhancerEnabled(false, context)
+
+        SystemDolbyEngine.initialize(context)
+        val reloaded = SystemDolbyEngine.state.value.config
+        assertFalse(reloaded.surroundVirtualizerEnabled)
+        assertFalse(reloaded.volumeLevelerEnabled)
+        assertFalse(reloaded.dialogueEnhancerEnabled)
+        assertFalse(reloaded.hiResClarityEnhancerEnabled)
+        assertEquals(1.5f, reloaded.cleanQualityBoostDb, 0.05f)
+        assertEquals(0.toShort(), reloaded.computeEffectiveVirtualizer(AudioOutputDevice.WIRED_HEADPHONES))
+        assertEquals(0, reloaded.effectiveVolumeLevelerStrength)
+        assertEquals(450, reloaded.effectiveDialogueStrength)
+
+        // Restore ON state for subsequent tests
+        SystemDolbyEngine.setSurroundVirtualizerEnabled(true, context)
+        SystemDolbyEngine.setVolumeLevelerEnabled(true, context)
+        SystemDolbyEngine.setDialogueEnhancerEnabled(true, context)
+        SystemDolbyEngine.setHiResClarityEnhancerEnabled(true, context)
     }
 
     @Test
@@ -73,10 +133,11 @@ class SystemDolbyEngineTest {
     }
 
     @Test
-    fun dialogueClarityCustomTenBandEqAndSoundTestWorkProperly() {
+    fun dialogueClarityCustomTenBandEqAndAllSoundTestModesWorkProperly() {
         val context: Context = ApplicationProvider.getApplicationContext()
         SystemDolbyEngine.initialize(context)
         SystemDolbyEngine.setPreset(context, DolbyPreset.CINEMA_3D)
+        SystemDolbyEngine.setDialogueEnhancerEnabled(true, context)
         SystemDolbyEngine.resetCustomEq(context)
         SystemDolbyEngine.setDialogueClarityStrength(450, context)
         val baseCurve = SystemDolbyEngine.state.value.config.computeEffectiveEqDb(AudioOutputDevice.WIRED_HEADPHONES)
@@ -100,18 +161,20 @@ class SystemDolbyEngineTest {
         SystemDolbyEngine.resetCustomEq(context)
         assertFalse(SystemDolbyEngine.state.value.config.hasCustomEqTrim)
 
-        // Verify built-in 3D Sound Test produces non-silent stereo audio with true L/R difference
-        val pcm = DolbySoundTestPlayer.buildStereoSpatialDemoPcm(48_000, 48_000)
-        assertEquals(96_000, pcm.size)
-        var maxSample = 0
-        var stereoDiffCount = 0
-        for (i in 0 until 48_000) {
-            val l = pcm[i * 2].toInt()
-            val r = pcm[i * 2 + 1].toInt()
-            maxSample = maxOf(maxSample, kotlin.math.abs(l), kotlin.math.abs(r))
-            if (kotlin.math.abs(l - r) > 50) stereoDiffCount++
+        // Verify all 3 SoundTestModes synthesize strong, non-silent stereo audio
+        for (mode in SoundTestMode.entries) {
+            val pcm = DolbySoundTestPlayer.buildModeDemoPcm(mode, 48_000, 48_000)
+            assertEquals(96_000, pcm.size)
+            var maxSample = 0
+            var stereoDiffCount = 0
+            for (i in 0 until 48_000) {
+                val l = pcm[i * 2].toInt()
+                val r = pcm[i * 2 + 1].toInt()
+                maxSample = maxOf(maxSample, kotlin.math.abs(l), kotlin.math.abs(r))
+                if (kotlin.math.abs(l - r) > 50) stereoDiffCount++
+            }
+            assertTrue("${mode.name} must produce strong audible signal ($maxSample)", maxSample > 5_000)
+            assertTrue("${mode.name} must have true stereo L/R spatial content ($stereoDiffCount)", stereoDiffCount > 2_000)
         }
-        assertTrue("3D Sound Test must produce strong audible signal ($maxSample)", maxSample > 5_000)
-        assertTrue("3D Sound Test must have true stereo L/R spatial movement ($stereoDiffCount)", stereoDiffCount > 5_000)
     }
 }

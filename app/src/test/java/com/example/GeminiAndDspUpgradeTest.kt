@@ -95,25 +95,25 @@ class GeminiAndDspUpgradeTest {
     }
 
     @Test
-    fun `ReVancedEngine defaults permanently to Seal engine and supports switching engine options`() {
+    fun `ReVancedEngine defaults to fast Auto Hybrid engine and supports switching engine options`() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         ctx.getSharedPreferences("tigerbeats_revanced_prefs", Context.MODE_PRIVATE).edit().clear().apply()
 
         val defaults = ReVancedEngine.getSettings(ctx)
-        assertTrue(defaults.preferYtDlpEngine)
-        assertEquals(ReVancedEngine.ENGINE_SEAL_PERMANENT, defaults.downloadEngineMode)
+        assertFalse(defaults.preferYtDlpEngine)
+        assertEquals(ReVancedEngine.ENGINE_AUTO_HYBRID, defaults.downloadEngineMode)
 
         val switched = ReVancedEngine.updateSettings(ctx) {
-            it.copy(downloadEngineMode = ReVancedEngine.ENGINE_GATEWAY_FAST)
-        }
-        assertEquals(ReVancedEngine.ENGINE_GATEWAY_FAST, switched.downloadEngineMode)
-        assertFalse(switched.preferYtDlpEngine)
-
-        val restored = ReVancedEngine.updateSettings(ctx) {
             it.copy(downloadEngineMode = ReVancedEngine.ENGINE_SEAL_PERMANENT)
         }
-        assertEquals(ReVancedEngine.ENGINE_SEAL_PERMANENT, restored.downloadEngineMode)
-        assertTrue(restored.preferYtDlpEngine)
+        assertEquals(ReVancedEngine.ENGINE_SEAL_PERMANENT, switched.downloadEngineMode)
+        assertTrue(switched.preferYtDlpEngine)
+
+        val restored = ReVancedEngine.updateSettings(ctx) {
+            it.copy(downloadEngineMode = ReVancedEngine.ENGINE_AUTO_HYBRID)
+        }
+        assertEquals(ReVancedEngine.ENGINE_AUTO_HYBRID, restored.downloadEngineMode)
+        assertFalse(restored.preferYtDlpEngine)
     }
 
     @Test

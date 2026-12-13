@@ -14,20 +14,17 @@ import androidx.annotation.RequiresApi
 import kotlin.math.abs
 
 /**
- * High-impact hardware DSP processor for an Android audio session (per-session or Session 0 global mix).
+ * High-tier audiophile hardware DSP processor for an Android audio session (per-session or Session 0 global mix).
  *
  * On Android 9+ (API 28+), builds a full 4-stage [DynamicsProcessing] mastering & spatial chain:
- *   1. 10-Band Pre-EQ (45 Hz..20 kHz true octave cutoffs)
- *   2. 3-Band Multi-Band Compressor (MBC) with Dolby-style upward-richness makeup gain
- *   3. 10-Band Per-Channel Stereo Post-EQ (complementary L/R Bark-band 3D spatial widening + Air Sheen)
- *   4. -0.3 dB Brickwall Limiter with zero-clip loudness rise (`threshold = -0.3 - rise`, `postGain = +rise`)
+ *   1. 10-Band Pre-EQ (45 Hz..20 kHz true octave cutoffs) with Song Lover Clarity Polish & Dialogue Sculpting
+ *   2. 3-Band Multi-Band Compressor (MBC) with Upward Volume Leveler + Dialogue Mid-Band Lift + Anti-Clip Soft Knee
+ *   3. 10-Band Per-Channel Stereo Post-EQ (complementary L/R Bark-band 3D Surround Virtualizer + Hi-Res Air Sheen)
+ *   4. -0.4 dBFS Brickwall True-Peak Limiter with Clean Headroom Rise (`threshold = -0.4 - rise`, `postGain = +rise`)
  *
  * Paired with parallel hardware [LoudnessEnhancer], [Virtualizer], [BassBoost], and subtle
- * early-reflection [EnvironmentalReverb] (on per-session inserts) so turning MGarmac-o ON
- * produces an immediate, unmistakable Dolby-style volume rise and wide 3D surround soundstage.
- *
- * Every hardware AudioEffect call is wrapped in defensive try/catch blocks and verified via
- * [AudioEffect.SUCCESS] so OEM quirks never crash the host app or leave a silent "showpiece" state.
+ * early-reflection [EnvironmentalReverb] (on per-session inserts) so MGarmac-o delivers
+ * studio-grade loudness, wide 3D surround, crystal dialogue, and zero clipping at any volume.
  */
 class DolbyDspProcessor(
     val audioSessionId: Int,
@@ -59,6 +56,12 @@ class DolbyDspProcessor(
     @Volatile
     private var lastVirtualizerStrength: Short = 0
 
+    @Volatile
+    private var lastCleanBoostDb: Float = 0f
+
+    @Volatile
+    private var lastDialogueActive: Boolean = false
+
     val isUsingDynamicsProcessing: Boolean
         get() = dynamicsProcessing != null
 
@@ -73,12 +76,14 @@ class DolbyDspProcessor(
         get() {
             if (!isAttached) return "Not Attached"
             if (bypassed) return "Bypassed"
-            val parts = ArrayList<String>(4)
-            if (dynamicsProcessing != null) parts.add("DP 10B+MBC+3D")
+            val parts = ArrayList<String>(6)
+            if (dynamicsProcessing != null) parts.add("DP 10B+MBC")
             if (legacyEqualizer != null) parts.add("EQ")
-            if (loudnessEnhancer != null && lastLoudnessTargetMb > 0) parts.add("Rise")
-            if (virtualizer != null && lastVirtualizerStrength > 0) parts.add("3D Virt")
-            if (bassBoost != null) parts.add("Sub-Bass")
+            if (lastVirtualizerStrength > 0) parts.add("3D Surround")
+            if (lastDialogueActive) parts.add("Dialogue+")
+            if (lastCleanBoostDb > 0.05f) parts.add(String.format(java.util.Locale.US, "Clean +%.1fdB", lastCleanBoostDb))
+            if (loudnessEnhancer != null && lastLoudnessTargetMb > 0) parts.add("Leveler")
+            if (bassBoost != null) parts.add("Bass")
             return if (parts.isEmpty()) "Standby" else parts.joinToString(" · ")
         }
 
@@ -102,7 +107,7 @@ class DolbyDspProcessor(
             anyAttached = initLegacyEqualizer(config, outputDevice) || anyAttached
         }
 
-        // Parallel LoudnessEnhancer runs on BOTH API 28+ and legacy devices for unmistakable Dolby volume rise
+        // Parallel LoudnessEnhancer runs on BOTH API 28+ and legacy devices for clean perceived volume rise
         anyAttached = initLoudnessEnhancer(config, outputDevice) || anyAttached
         anyAttached = initVirtualizer(config, outputDevice) || anyAttached
         anyAttached = initBassBoost(config, outputDevice) || anyAttached
@@ -138,6 +143,8 @@ class DolbyDspProcessor(
     @Synchronized
     fun update(config: SystemDolbyConfig, outputDevice: AudioOutputDevice) {
         if (released || !attachedSuccessfully) return
+        lastCleanBoostDb = config.cleanQualityBoostDb.coerceIn(0f, SystemDolbyConfig.MAX_CLEAN_BOOST_DB)
+        lastDialogueActive = config.dialogueEnhancerEnabled && config.dialogueClarityStrength > 480
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing != null) {
             applyDynamicsParametersApi28(config, outputDevice)
         } else {
@@ -234,13 +241,13 @@ class DolbyDspProcessor(
             val dpConfig = DynamicsProcessing.Config.Builder(
                 DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
                 CHANNEL_COUNT,
-                true,   // preEqInUse (10-Band Tonal Pre-EQ)
+                true,   // preEqInUse (10-Band Tonal Pre-EQ + Dialogue & Clarity Polish)
                 DolbyFrequencyBands.DP_BAND_CUTOFFS_HZ.size,
-                true,   // mbcInUse (3-Band Dolby Dynamic Leveler MBC)
+                true,   // mbcInUse (3-Band Volume Leveler + Dialogue Mid-Band Mastering MBC)
                 DolbyFrequencyBands.MBC_CUTOFFS_HZ.size,
-                true,   // postEqInUse (10-Band Per-Channel L/R 3D Spatial Decorrelation + Air Sheen)
+                true,   // postEqInUse (10-Band Per-Channel L/R 3D Surround Virtualizer + Hi-Res Air Sheen)
                 DolbyFrequencyBands.DP_BAND_CUTOFFS_HZ.size,
-                true    // limiterInUse (-0.3 dB Brickwall Limiter with Clean Loudness Rise)
+                true    // limiterInUse (-0.4 dBFS Brickwall True-Peak Limiter with Zero-Clip Headroom Rise)
             )
                 .setPreferredFrameDuration(10.0f)
                 .build()
@@ -268,11 +275,18 @@ class DolbyDspProcessor(
         try {
             val preset = config.preset
             val effectiveEqDb = config.computeEffectiveEqDb(outputDevice)
-            val levelerNorm = (config.volumeLevelerStrength / 1000f).coerceIn(0f, 1f)
+            val levelerNorm = (config.effectiveVolumeLevelerStrength / 1000f).coerceIn(0f, 1f)
+            val boostNorm = config.cleanBoostNorm
             val deviceLoudnessScale = if (config.autoDeviceTuning) outputDevice.loudnessScale else 1.0f
+            val dialogueMidBoost = if (config.dialogueEnhancerEnabled) {
+                ((config.dialogueClarityStrength - 450) / 550f).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
 
-            // 0) Clean input drive scaled smoothly with Volume Leveler
-            val safeInputGain = (preset.inputGainDb * (0.55f + 0.45f * levelerNorm)).coerceIn(-4f, 4.5f)
+            // 0) Clean input drive: gently trims raw drive slightly when EQ/boost are high so Pre-EQ never clips
+            val safeInputGain = (preset.inputGainDb * (0.45f + 0.45f * levelerNorm) - boostNorm * 0.5f)
+                .coerceIn(-4f, 4.0f)
             dp.setInputGainAllChannelsTo(safeInputGain)
 
             // 1) 10-Band Pre-EQ using true upper-edge octave cutoffs (45 Hz .. 20 kHz)
@@ -287,26 +301,40 @@ class DolbyDspProcessor(
             }
             dp.setPreEqAllChannelsTo(preEq)
 
-            // 2) 3-Band Multi-Band Compressor (Upward-Richness Dolby Volume Leveler)
-            // Uses positive makeup post-gain scaled by volumeLevelerStrength so quiet details &
-            // room ambience RISE dramatically while loud transients stay tight and crystal-clean.
-            val mbc = DynamicsProcessing.Mbc(true, true, preset.mbcBands.size)
+            // 2) 3-Band Multi-Band Compressor (Upward-Richness Volume Leveler + Dialogue Focus + Anti-Clip Glue)
+            val mbcActive = config.volumeLevelerEnabled || boostNorm > 0.05f || dialogueMidBoost > 0.05f
+            val mbc = DynamicsProcessing.Mbc(true, mbcActive, preset.mbcBands.size)
             val bassDeviceScale = if (config.autoDeviceTuning) outputDevice.bassScale else 1.0f
-            val makeupScale = (0.45f + 0.65f * levelerNorm) * deviceLoudnessScale
+            val makeupScale = (0.35f + 0.65f * levelerNorm + 0.22f * boostNorm) * deviceLoudnessScale
 
             for (i in preset.mbcBands.indices) {
                 val tuning = preset.mbcBands[i]
-                val preGain = (tuning.preGainDb * (0.6f + 0.4f * levelerNorm)).coerceIn(-4f, 5f)
-                val rawPostGain = tuning.postGainDb * makeupScale * if (i == 0) bassDeviceScale else 1.0f
-                val adjustedPostGain = rawPostGain.coerceIn(-2f, 7.5f)
+                // Smoothly tighten ratio & widen soft knee as Clean Quality Boost rises -> zero distortion
+                val dynamicRatio = (tuning.ratio + boostNorm * 0.45f + (if (i == 1) dialogueMidBoost * 0.35f else 0f))
+                    .coerceIn(1.2f, 4.2f)
+                val dynamicThreshold = (tuning.thresholdDb - boostNorm * 2.2f - (if (i == 1) dialogueMidBoost * 2.0f else 0f))
+                    .coerceIn(-34f, -12f)
+                val dynamicKnee = (tuning.kneeWidthDb + boostNorm * 2.5f).coerceIn(4f, 14f)
+                val preGain = (tuning.preGainDb * (0.50f + 0.45f * levelerNorm)).coerceIn(-4f, 4.8f)
+
+                val dialoguePostBonus = if (i == 1) dialogueMidBoost * 1.6f else 0f
+                val airClarityBonus = if (i == 2 && config.hiResClarityEnhancerEnabled) boostNorm * 0.9f else 0f
+                val rawPostGain = if (config.volumeLevelerEnabled) {
+                    (tuning.postGainDb * makeupScale * (if (i == 0) bassDeviceScale else 1.0f)) +
+                        dialoguePostBonus + airClarityBonus
+                } else {
+                    (boostNorm * 1.6f) + dialoguePostBonus + airClarityBonus
+                }
+                val adjustedPostGain = rawPostGain.coerceIn(-2f, 7.8f)
+
                 val band = DynamicsProcessing.MbcBand(
                     true,
                     tuning.cutoffHz,
                     tuning.attackMs,
                     tuning.releaseMs,
-                    tuning.ratio,
-                    tuning.thresholdDb,
-                    tuning.kneeWidthDb,
+                    dynamicRatio,
+                    dynamicThreshold,
+                    dynamicKnee,
                     NOISE_GATE_THRESHOLD_DB,
                     EXPANDER_RATIO,
                     preGain,
@@ -316,9 +344,7 @@ class DolbyDspProcessor(
             }
             dp.setMbcAllChannelsTo(mbc)
 
-            // 3) 10-Band Per-Channel Stereo Post-EQ (Complementary L/R 3D Spatial Widening + Dolby Air Sheen)
-            // Left (ch 0) & Right (ch 1) receive mirror-image Bark-band spatial cues on 250 Hz..20 kHz
-            // while keeping 0..180 Hz bass 100% locked center -> huge 3D surround width on any phone!
+            // 3) 10-Band Per-Channel Stereo Post-EQ (Complementary L/R 3D Surround Virtualizer + Hi-Res Air Sheen)
             for (ch in 0 until CHANNEL_COUNT) {
                 val postGains = config.computePostEqDbForChannel(ch, outputDevice)
                 val postEq = DynamicsProcessing.Eq(true, true, postGains.size)
@@ -335,19 +361,19 @@ class DolbyDspProcessor(
                 dp.setPostEqByChannelIndex(ch, postEq)
             }
 
-            // 4) -0.3 dB Brickwall Limiter with Zero-Clip Clean Loudness Rise
-            // threshold = -0.3 - riseDb, postGain = +riseDb -> ceiling stays strictly -0.3 dBFS!
+            // 4) -0.4 dBFS Brickwall True-Peak Limiter with Zero-Clip Clean Loudness Rise
+            // threshold = -0.4 - riseDb, postGain = +riseDb -> ceiling stays strictly -0.4 dBFS at ALL boost levels!
             val riseDb = config.computeEffectiveLimiterRiseDb(outputDevice)
-            val limiterThreshold = (LIMITER_CEILING_DB - riseDb).coerceIn(-5.0f, LIMITER_CEILING_DB)
+            val limiterThreshold = (LIMITER_CEILING_DB - riseDb).coerceIn(-8.2f, LIMITER_CEILING_DB)
             val limiter = DynamicsProcessing.Limiter(
                 true,                 // inUse
-                true,                 // enabled
-                0,                    // linkGroup (stereo-linked to preserve 3D imaging)
-                LIMITER_ATTACK_MS,    // 1.0 ms fast transient catch
-                LIMITER_RELEASE_MS,   // 45.0 ms smooth musical recovery
-                LIMITER_RATIO,        // 20:1 brickwall ceiling
+                true,                 // enabled (ALWAYS active as audiophile zero-clip shield)
+                0,                    // linkGroup (stereo-linked to preserve exact 3D imaging)
+                LIMITER_ATTACK_MS,    // 0.8 ms ultra-fast transient catch
+                LIMITER_RELEASE_MS,   // 52.0 ms silky musical recovery
+                LIMITER_RATIO,        // 24:1 true brickwall ceiling
                 limiterThreshold,     // dynamically lowered to match riseDb
-                riseDb                // clean post-limiter loudness lift
+                riseDb                // clean post-limiter headroom lift
             )
             dp.setLimiterAllChannelsTo(limiter)
         } catch (t: Throwable) {
@@ -460,8 +486,6 @@ class DolbyDspProcessor(
             if (virt.strengthSupported) {
                 virt.setStrength(strength)
             }
-            // Only force virtualization mode when the device reports it can actually virtualize stereo
-            // on that output type; otherwise leave VIRTUALIZATION_MODE_AUTO so OEMs never mute/disable it.
             val deviceType = when (outputDevice) {
                 AudioOutputDevice.WIRED_HEADPHONES -> android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES
                 AudioOutputDevice.BLUETOOTH -> android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
@@ -521,7 +545,7 @@ class DolbyDspProcessor(
 
     /**
      * Optional ultra-subtle early-reflection room insert for per-session streams (never used on session 0).
-     * Creates airy 3D spatial depth (360 ms decay, dry reflections) without any muddy bathroom echo.
+     * Creates airy 3D spatial depth (340 ms decay, dry reflections) without any muddy bathroom echo.
      */
     private fun initSpatialRoomInsert(
         config: SystemDolbyConfig,
@@ -534,7 +558,6 @@ class DolbyDspProcessor(
             spatialRoomReverb = rev
             applySpatialRoomParameters(config, outputDevice)
         } catch (_: Throwable) {
-            // Many OEMs only expose EnvironmentalReverb as an aux effect; safe to skip silently
             spatialRoomReverb = null
         }
     }
@@ -550,11 +573,10 @@ class DolbyDspProcessor(
                 rev.roomLevel = -9000
                 return
             }
-            // Subtle, crisp studio early-reflections only (zero wash/echo)
             val roomMb = (-2400 + (virtNorm * 850f)).toInt().coerceIn(-2600, -1400).toShort()
             rev.roomLevel = roomMb
             rev.roomHFLevel = -400
-            rev.decayTime = 360
+            rev.decayTime = 340
             rev.decayHFRatio = 650
             rev.reflectionsLevel = -500
             rev.reflectionsDelay = 12
@@ -649,9 +671,9 @@ class DolbyDspProcessor(
         private const val CHANNEL_COUNT = 2
         private const val NOISE_GATE_THRESHOLD_DB = -90.0f
         private const val EXPANDER_RATIO = 1.0f
-        private const val LIMITER_CEILING_DB = -0.3f
-        private const val LIMITER_ATTACK_MS = 1.0f
-        private const val LIMITER_RELEASE_MS = 45.0f
-        private const val LIMITER_RATIO = 20.0f
+        const val LIMITER_CEILING_DB = -0.4f
+        private const val LIMITER_ATTACK_MS = 0.8f
+        private const val LIMITER_RELEASE_MS = 52.0f
+        private const val LIMITER_RATIO = 24.0f
     }
 }

@@ -422,21 +422,21 @@ object UBlockLiteEngine {
         val lower = rawUrl.lowercase(Locale.ROOT)
         val host = extractRawHost(lower)
 
-        // 1) uBlock YouTube Ad & Videoplayback Ad Stream Rules
+        // 1) ARMAC-O Ad Shield Video & Stream Ad Rules
         if (config.ublockYouTube) {
             if (host.isNotEmpty() && matchesHostSet(host, YOUTUBE_AD_HOSTS)) {
-                return BlockDecision(true, "uBlock YouTube", host)
+                return BlockDecision(true, "ARMAC-O Ad Shield", host)
             }
             for (pathRule in YOUTUBE_AD_PATHS) {
                 if (lower.contains(pathRule)) {
-                    return BlockDecision(true, "uBlock YouTube", pathRule)
+                    return BlockDecision(true, "ARMAC-O Ad Shield", pathRule)
                 }
             }
             if (lower.contains("googlevideo.com/videoplayback") &&
                 (lower.contains("&oad=") || lower.contains("?oad=") || lower.contains("adformat=") ||
                     lower.contains("&ad_type=") || lower.contains("is_ad=1") || lower.contains("&adurl="))
             ) {
-                return BlockDecision(true, "uBlock YouTube", "googlevideo:adformat")
+                return BlockDecision(true, "ARMAC-O Ad Shield", "googlevideo:adformat")
             }
         }
 
@@ -457,11 +457,11 @@ object UBlockLiteEngine {
             }
         }
 
-        // 4) uBlock Annoyances & Consent Banners (active when enabled or in Complete mode)
+        // 4) ARMAC-O Annoyances & Consent Banners (active when enabled or in Complete mode)
         if ((config.annoyances || config.mode == FilterMode.COMPLETE) &&
             host.isNotEmpty() && matchesHostSet(host, ANNOYANCE_HOSTS)
         ) {
-            return BlockDecision(true, "uBlock Annoyances", host)
+            return BlockDecision(true, "ARMAC-O Annoyances", host)
         }
 
         return BlockDecision(false)

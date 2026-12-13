@@ -30,15 +30,20 @@ object SystemDolbyEngine {
     private const val TAG = "SystemDolbyEngine"
     private const val PREFS_NAME = "tigerbeats_system_dolby_prefs"
     private const val KEY_CONFIG_VERSION = "dolby_config_version"
-    private const val CURRENT_CONFIG_VERSION = 2
+    private const val CURRENT_CONFIG_VERSION = 3
     private const val KEY_ENABLED = "dolby_enabled"
     private const val KEY_PRESET = "dolby_preset"
+    private const val KEY_SURROUND_ENABLED = "dolby_surround_enabled"
     private const val KEY_VIRTUALIZER = "dolby_virtualizer_strength"
     private const val KEY_BASS_BOOST = "dolby_bass_boost_strength"
+    private const val KEY_VOLUME_LEVELER_ENABLED = "dolby_volume_leveler_enabled"
     private const val KEY_VOLUME_LEVELER = "dolby_volume_leveler_strength"
+    private const val KEY_DIALOGUE_ENABLED = "dolby_dialogue_enabled"
+    private const val KEY_DIALOGUE_CLARITY = "dolby_dialogue_clarity_strength"
+    private const val KEY_CLEAN_QUALITY_BOOST_DB = "dolby_clean_quality_boost_db"
+    private const val KEY_HIRES_CLARITY_ENABLED = "dolby_hires_clarity_enabled"
     private const val KEY_COMPAT_SESSION0 = "dolby_compat_session0"
     private const val KEY_AUTO_DEVICE_TUNING = "dolby_auto_device_tuning"
-    private const val KEY_DIALOGUE_CLARITY = "dolby_dialogue_clarity_strength"
     private const val KEY_CUSTOM_EQ_CSV = "dolby_custom_eq_offsets_csv"
 
     @Volatile
@@ -64,42 +69,77 @@ object SystemDolbyEngine {
         fun onCompareBypassChanged(bypass: Boolean)
         fun onExternalSessionBroadcast(action: String, sessionId: Int, packageName: String?)
         fun refreshDumpDiscovery()
+        fun wakeAudioHalNow()
     }
 
     /**
      * Loads persisted settings into [state] without starting the background service.
-     * Automatically migrates V1 preferences so Global Mix (Session 0) and Dolby Volume Rise
-     * engage immediately out of the box.
+     * Automatically migrates older preferences so Global Mix (Session 0), Song Lover clean headroom,
+     * and independent Surround/Leveler/Dialogue modules engage smoothly out of the box.
      */
     fun initialize(context: Context) {
         val ctx = context.applicationContext
         appContext = ctx
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedVersion = prefs.getInt(KEY_CONFIG_VERSION, 1)
-        val preset = DolbyPreset.fromNameOrDefault(prefs.getString(KEY_PRESET, DolbyPreset.CINEMA_3D.name))
+        val rawPreset = prefs.getString(KEY_PRESET, null)
+        val preset = if (rawPreset.isNullOrBlank()) {
+            DolbyPreset.SONG_LOVER
+        } else {
+            DolbyPreset.fromNameOrDefault(rawPreset)
+        }
 
         val config = if (savedVersion < CURRENT_CONFIG_VERSION) {
-            // One-time upgrade from V1: enable Global Mix (Session 0) by default and calibrate
-            // sliders to the new Dolby Rise + 3D Spatial Post-EQ acoustic profile.
+            val preserveV2Sliders = savedVersion >= 2 && prefs.contains(KEY_VIRTUALIZER)
             val migrated = SystemDolbyConfig(
                 preset = preset,
-                virtualizerStrength = preset.defaultVirtualizerStrength,
-                bassBoostStrength = preset.defaultBassBoostStrength,
-                volumeLevelerStrength = preset.defaultVolumeLevelerStrength,
-                compatibilityModeSession0 = true,
-                autoDeviceTuning = prefs.getBoolean(KEY_AUTO_DEVICE_TUNING, true)
+                surroundVirtualizerEnabled = prefs.getBoolean(KEY_SURROUND_ENABLED, true),
+                virtualizerStrength = if (preserveV2Sliders) {
+                    prefs.getInt(KEY_VIRTUALIZER, preset.defaultVirtualizerStrength).coerceIn(0, 1000)
+                } else {
+                    preset.defaultVirtualizerStrength
+                },
+                bassBoostStrength = if (preserveV2Sliders) {
+                    prefs.getInt(KEY_BASS_BOOST, preset.defaultBassBoostStrength).coerceIn(0, 1000)
+                } else {
+                    preset.defaultBassBoostStrength
+                },
+                volumeLevelerEnabled = prefs.getBoolean(KEY_VOLUME_LEVELER_ENABLED, true),
+                volumeLevelerStrength = if (preserveV2Sliders) {
+                    prefs.getInt(KEY_VOLUME_LEVELER, preset.defaultVolumeLevelerStrength).coerceIn(0, 1000)
+                } else {
+                    preset.defaultVolumeLevelerStrength
+                },
+                dialogueEnhancerEnabled = prefs.getBoolean(KEY_DIALOGUE_ENABLED, true),
+                dialogueClarityStrength = if (preserveV2Sliders) {
+                    prefs.getInt(KEY_DIALOGUE_CLARITY, preset.defaultDialogueClarityStrength).coerceIn(0, 1000)
+                } else {
+                    preset.defaultDialogueClarityStrength
+                },
+                cleanQualityBoostDb = prefs.getFloat(KEY_CLEAN_QUALITY_BOOST_DB, SystemDolbyConfig.PERFECT_SOUND_BOOST_DB)
+                    .coerceIn(0f, SystemDolbyConfig.MAX_CLEAN_BOOST_DB),
+                hiResClarityEnhancerEnabled = prefs.getBoolean(KEY_HIRES_CLARITY_ENABLED, true),
+                compatibilityModeSession0 = prefs.getBoolean(KEY_COMPAT_SESSION0, true),
+                autoDeviceTuning = prefs.getBoolean(KEY_AUTO_DEVICE_TUNING, true),
+                customEqOffsetsDb = parseCustomEqCsv(prefs.getString(KEY_CUSTOM_EQ_CSV, null))
             )
             persistConfig(ctx, migrated)
             migrated
         } else {
             SystemDolbyConfig(
                 preset = preset,
+                surroundVirtualizerEnabled = prefs.getBoolean(KEY_SURROUND_ENABLED, true),
                 virtualizerStrength = prefs.getInt(KEY_VIRTUALIZER, preset.defaultVirtualizerStrength).coerceIn(0, 1000),
                 bassBoostStrength = prefs.getInt(KEY_BASS_BOOST, preset.defaultBassBoostStrength).coerceIn(0, 1000),
+                volumeLevelerEnabled = prefs.getBoolean(KEY_VOLUME_LEVELER_ENABLED, true),
                 volumeLevelerStrength = prefs.getInt(KEY_VOLUME_LEVELER, preset.defaultVolumeLevelerStrength).coerceIn(0, 1000),
+                dialogueEnhancerEnabled = prefs.getBoolean(KEY_DIALOGUE_ENABLED, true),
+                dialogueClarityStrength = prefs.getInt(KEY_DIALOGUE_CLARITY, preset.defaultDialogueClarityStrength).coerceIn(0, 1000),
+                cleanQualityBoostDb = prefs.getFloat(KEY_CLEAN_QUALITY_BOOST_DB, SystemDolbyConfig.PERFECT_SOUND_BOOST_DB)
+                    .coerceIn(0f, SystemDolbyConfig.MAX_CLEAN_BOOST_DB),
+                hiResClarityEnhancerEnabled = prefs.getBoolean(KEY_HIRES_CLARITY_ENABLED, true),
                 compatibilityModeSession0 = prefs.getBoolean(KEY_COMPAT_SESSION0, true),
                 autoDeviceTuning = prefs.getBoolean(KEY_AUTO_DEVICE_TUNING, true),
-                dialogueClarityStrength = prefs.getInt(KEY_DIALOGUE_CLARITY, 450).coerceIn(0, 1000),
                 customEqOffsetsDb = parseCustomEqCsv(prefs.getString(KEY_CUSTOM_EQ_CSV, null))
             )
         }
@@ -216,8 +256,40 @@ object SystemDolbyEngine {
                 preset = preset,
                 virtualizerStrength = preset.defaultVirtualizerStrength,
                 bassBoostStrength = preset.defaultBassBoostStrength,
-                volumeLevelerStrength = preset.defaultVolumeLevelerStrength
+                volumeLevelerStrength = preset.defaultVolumeLevelerStrength,
+                dialogueClarityStrength = preset.defaultDialogueClarityStrength
             )
+        }
+    }
+
+    /**
+     * One-tap activation for flagship Song Lover audiophile mode: calibrates Surround Virtualizer,
+     * Volume Leveler, Dialogue Enhancer, Hi-Res Clarity, and zero-clip Clean Quality Boost, and
+     * automatically starts the whole-device engine if standby.
+     */
+    fun activateSongLoverMode(
+        context: Context,
+        cleanBoostDb: Float = SystemDolbyConfig.PERFECT_SOUND_BOOST_DB
+    ) {
+        val ctx = context.applicationContext
+        appContext = ctx
+        val safeBoost = cleanBoostDb.coerceIn(0f, SystemDolbyConfig.MAX_CLEAN_BOOST_DB)
+        applyConfigUpdate(ctx) { current ->
+            current.copy(
+                preset = DolbyPreset.SONG_LOVER,
+                surroundVirtualizerEnabled = true,
+                virtualizerStrength = DolbyPreset.SONG_LOVER.defaultVirtualizerStrength,
+                bassBoostStrength = DolbyPreset.SONG_LOVER.defaultBassBoostStrength,
+                volumeLevelerEnabled = true,
+                volumeLevelerStrength = DolbyPreset.SONG_LOVER.defaultVolumeLevelerStrength,
+                dialogueEnhancerEnabled = true,
+                dialogueClarityStrength = DolbyPreset.SONG_LOVER.defaultDialogueClarityStrength,
+                cleanQualityBoostDb = safeBoost,
+                hiResClarityEnhancerEnabled = true
+            )
+        }
+        if (!_state.value.isServiceRunning || !_state.value.isEnabled) {
+            start(ctx)
         }
     }
 
@@ -227,6 +299,15 @@ object SystemDolbyEngine {
     fun setPreset(context: Context, preset: DolbyPreset) {
         appContext = context.applicationContext
         setPreset(preset)
+    }
+
+    /**
+     * Enables or bypasses the 3D Surround Virtualizer module independently.
+     */
+    fun setSurroundVirtualizerEnabled(enabled: Boolean, context: Context? = null) {
+        applyConfigUpdate(context ?: appContext) { current ->
+            current.copy(surroundVirtualizerEnabled = enabled)
+        }
     }
 
     /**
@@ -251,6 +332,15 @@ object SystemDolbyEngine {
     }
 
     /**
+     * Enables or bypasses the Dynamic Volume Leveler module independently.
+     */
+    fun setVolumeLevelerEnabled(enabled: Boolean, context: Context? = null) {
+        applyConfigUpdate(context ?: appContext) { current ->
+            current.copy(volumeLevelerEnabled = enabled)
+        }
+    }
+
+    /**
      * Adjusts Dolby Volume Rise / Dynamic Leveler intensity (`0..1000`), controlling MBC makeup lift,
      * zero-clip brickwall limiter rise, and parallel hardware LoudnessEnhancer gain.
      */
@@ -262,6 +352,15 @@ object SystemDolbyEngine {
     }
 
     /**
+     * Enables or bypasses the Dialogue & Vocal Enhancer module independently.
+     */
+    fun setDialogueEnhancerEnabled(enabled: Boolean, context: Context? = null) {
+        applyConfigUpdate(context ?: appContext) { current ->
+            current.copy(dialogueEnhancerEnabled = enabled)
+        }
+    }
+
+    /**
      * Adjusts Dialogue & Vocal Clarity intensity (`0..1000`), sculpting 1 kHz–4 kHz presence.
      */
     fun setDialogueClarityStrength(strength: Int, context: Context? = null) {
@@ -269,6 +368,33 @@ object SystemDolbyEngine {
         applyConfigUpdate(context ?: appContext) { current ->
             current.copy(dialogueClarityStrength = clamped)
         }
+    }
+
+    /**
+     * Adjusts Clean Zero-Distortion Quality Boost (`0.0 .. +6.0 dB`) with brickwall `-0.4 dBFS`
+     * peak protection and adaptive clarity sculpting.
+     */
+    fun setCleanQualityBoostDb(boostDb: Float, context: Context? = null) {
+        val clamped = boostDb.coerceIn(0f, SystemDolbyConfig.MAX_CLEAN_BOOST_DB)
+        applyConfigUpdate(context ?: appContext) { current ->
+            current.copy(cleanQualityBoostDb = clamped)
+        }
+    }
+
+    /**
+     * Enables or disables Hi-Res Clarity Enhancer (adaptive mud carve + upper-harmonic air sheen).
+     */
+    fun setHiResClarityEnhancerEnabled(enabled: Boolean, context: Context? = null) {
+        applyConfigUpdate(context ?: appContext) { current ->
+            current.copy(hiResClarityEnhancerEnabled = enabled)
+        }
+    }
+
+    /**
+     * Manually wakes/re-attaches the Android audio HAL & refreshes active output routing.
+     */
+    fun wakeAudioHalNow() {
+        activeServiceBridge?.wakeAudioHalNow()
     }
 
     /**
@@ -426,12 +552,17 @@ object SystemDolbyEngine {
                 .edit()
                 .putInt(KEY_CONFIG_VERSION, CURRENT_CONFIG_VERSION)
                 .putString(KEY_PRESET, config.preset.name)
+                .putBoolean(KEY_SURROUND_ENABLED, config.surroundVirtualizerEnabled)
                 .putInt(KEY_VIRTUALIZER, config.virtualizerStrength)
                 .putInt(KEY_BASS_BOOST, config.bassBoostStrength)
+                .putBoolean(KEY_VOLUME_LEVELER_ENABLED, config.volumeLevelerEnabled)
                 .putInt(KEY_VOLUME_LEVELER, config.volumeLevelerStrength)
+                .putBoolean(KEY_DIALOGUE_ENABLED, config.dialogueEnhancerEnabled)
+                .putInt(KEY_DIALOGUE_CLARITY, config.dialogueClarityStrength)
+                .putFloat(KEY_CLEAN_QUALITY_BOOST_DB, config.cleanQualityBoostDb)
+                .putBoolean(KEY_HIRES_CLARITY_ENABLED, config.hiResClarityEnhancerEnabled)
                 .putBoolean(KEY_COMPAT_SESSION0, config.compatibilityModeSession0)
                 .putBoolean(KEY_AUTO_DEVICE_TUNING, config.autoDeviceTuning)
-                .putInt(KEY_DIALOGUE_CLARITY, config.dialogueClarityStrength)
                 .putString(
                     KEY_CUSTOM_EQ_CSV,
                     config.customEqOffsetsDb.joinToString(",") { String.format(java.util.Locale.US, "%.2f", it) }
