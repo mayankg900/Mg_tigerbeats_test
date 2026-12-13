@@ -311,4 +311,42 @@ class ArmacoAudioEngineUpgradeTest {
         assertEquals(1, parsed.getJSONObject("library").getJSONArray("favorites").length())
         assertEquals(1, parsed.getJSONObject("library").getJSONArray("playlists").length())
     }
+
+    @Test
+    fun dspSelfHealsFromNonFiniteAndDenormalInputsDuringLiveMixing() {
+        val sr = 48_000
+        val frames = sr / 4
+        val buf = FloatArray(frames * 2)
+        for (i in 0 until frames) {
+            val v = when {
+                i in 10..15 -> Float.NaN
+                i in 20..25 -> Float.POSITIVE_INFINITY
+                i in 30..35 -> Float.NEGATIVE_INFINITY
+                i in 100..500 -> 1e-30f // subnormal/denormal quiet tail
+                else -> (0.28 * sin(2.0 * PI * 440.0 * i / sr)).toFloat()
+            }
+            buf[i * 2] = v
+            buf[i * 2 + 1] = -v
+        }
+
+        val proc = ArmacoFloatDspProcessor().apply {
+            updateConfig {
+                it.copy(
+                    profile = ListeningEffects.Profile.CINEMA,
+                    audioRoute = ArmacoFloatDspProcessor.AudioRoute.BLUETOOTH,
+                    noiseCancelMode = ArmacoFloatDspProcessor.NoiseCancelMode.STUDIO_CLEAN,
+                    humFilterHz = 60,
+                    loudnessBoostDb = 4
+                )
+            }
+        }
+        proc.processFloatStereoInPlace(buf, sr)
+
+        for (s in buf) {
+            assertTrue("DSP output must remain strictly finite after NaN/Inf bursts", s.isFinite())
+            assertTrue("DSP output must respect -1.0 dBTP ceiling", abs(s) <= 0.892f)
+        }
+        val tailRms = rms(buf, startFrame = frames / 2)
+        assertTrue("DSP must recover cleanly and pass subsequent music audio ($tailRms)", tailRms > 0.08)
+    }
 }

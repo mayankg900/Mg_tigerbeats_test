@@ -57,6 +57,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
 import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -339,9 +340,11 @@ class YouTubeActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         val noticeText = TextView(this).apply {
-            val unifiedAcct = GoogleDriveBackupManager.getCachedAccount(this@YouTubeActivity)
-            text = if (unifiedAcct.signedIn && unifiedAcct.email.isNotBlank()) {
-                "Signed in as ${unifiedAcct.email}. If Google prompts, open Browser Tab:"
+            val fbUser = FirebaseAuthManager.currentUser()
+            val unifiedEmail = fbUser?.email?.takeIf { it.isNotBlank() }
+                ?: GoogleDriveBackupManager.getCachedAccount(this@YouTubeActivity).email
+            text = if (unifiedEmail.isNotBlank()) {
+                "One Login active ($unifiedEmail). If Google prompts, open Browser Tab:"
             } else {
                 "Sign in smoothly — open in-app Browser Tab if Google blocks embedded login:"
             }
@@ -1167,6 +1170,51 @@ class YouTubeActivity : AppCompatActivity() {
 
     private fun showOverflowMenu(anchor: View) {
         val menu = PopupMenu(this, anchor)
+        val fbUser = FirebaseAuthManager.currentUser()
+        if (fbUser != null) {
+            val label = fbUser.email?.takeIf { it.isNotBlank() }
+                ?: fbUser.displayName?.takeIf { it.isNotBlank() }
+                ?: "Google Account"
+            menu.menu.add("👤 One Login: $label").setOnMenuItemClickListener {
+                Toast.makeText(this, "Unified Google Login active: $label", Toast.LENGTH_SHORT).show()
+                true
+            }
+            menu.menu.add("🚪 Sign Out Google (Whole App)").setOnMenuItemClickListener {
+                FirebaseAuthManager.signOut(
+                    context = this,
+                    scope = lifecycleScope,
+                    onSignOutComplete = {
+                        runOnUiThread {
+                            Toast.makeText(this, "Signed out of Google.", Toast.LENGTH_SHORT).show()
+                            openStudioDawDirectly()
+                        }
+                    }
+                )
+                true
+            }
+        } else {
+            menu.menu.add("👤 Sign in with Google (One Login)").setOnMenuItemClickListener {
+                FirebaseAuthManager.onGoogleSignInClicked(
+                    context = this,
+                    scope = lifecycleScope,
+                    onAuthSuccess = { user ->
+                        runOnUiThread {
+                            Toast.makeText(
+                                this,
+                                "Signed in as ${user.email ?: user.displayName ?: "Google user"}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    onAuthError = { msg ->
+                        runOnUiThread {
+                            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                )
+                true
+            }
+        }
         menu.menu.add("🎛️ Back to Studio DAW").setOnMenuItemClickListener {
             openStudioDawDirectly()
             true

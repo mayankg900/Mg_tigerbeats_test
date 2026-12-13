@@ -340,25 +340,19 @@ class ConversionService : Service() {
                 val videoId = MediaLink.extractVideoId(targetUrl)
                 val wantVideo = format == "mp4"
                 val rvSettings = ReVancedEngine.getSettings(this)
-                val useSealFirst = rvSettings.downloadEngineMode == ReVancedEngine.ENGINE_SEAL_PERMANENT || rvSettings.preferYtDlpEngine
+                val hasExplicitPoToken = !reqGvsPoToken.isNullOrBlank() || !reqPlayerPoToken.isNullOrBlank()
                 val engineBucket = when {
                     videoId == null -> ConversionPriorityMemory.BUCKET_ONLINE_ENGINE_OTHER
                     wantVideo -> ConversionPriorityMemory.BUCKET_ONLINE_ENGINE_YT_VIDEO
                     else -> ConversionPriorityMemory.BUCKET_ONLINE_ENGINE_YT_AUDIO
                 }
-                val defaultEngineOrder = if (useSealFirst) {
-                    listOf(
-                        ConversionPriorityMemory.ENGINE_SEAL_YTDLP,
-                        ConversionPriorityMemory.ENGINE_FAST_GATEWAY
-                    )
-                } else {
-                    listOf(
-                        ConversionPriorityMemory.ENGINE_FAST_GATEWAY,
-                        ConversionPriorityMemory.ENGINE_SEAL_YTDLP
-                    )
-                }
-                // Automatically try whichever engine succeeded last time on this device FIRST.
-                val engineOrder = ConversionPriorityMemory.prioritize(this, engineBucket, defaultEngineOrder) { it }
+                // Prioritize the upgraded on-device yt-dlp + PO Token + FFmpeg engine FIRST;
+                // only try Fast Gateway first when explicitly selected in Settings without a PO Token.
+                val engineOrder = resolveEngineOrder(
+                    downloadEngineMode = rvSettings.downloadEngineMode,
+                    preferYtDlpEngine = rvSettings.preferYtDlpEngine,
+                    hasExplicitPoToken = hasExplicitPoToken
+                )
 
                 // Fetch YouTube cover artwork asynchronously IN PARALLEL with the media download so it adds 0ms startup delay.
                 val wantArtwork = videoId != null && !wantVideo && (format == "mp3" || format == "m4a")
@@ -2043,6 +2037,32 @@ class ConversionService : Service() {
         private var active = false
 
         fun isConversionRunning(): Boolean = active
+
+        /**
+         * Resolves top-level online engine priority order.
+         * Prioritizes the upgraded yt-dlp + PO Token + FFmpeg engine FIRST by default (and whenever
+         * a PO Token is provided), keeping Fast Gateway immediately behind as automatic fallback.
+         */
+        internal fun resolveEngineOrder(
+            downloadEngineMode: String,
+            preferYtDlpEngine: Boolean,
+            hasExplicitPoToken: Boolean = false
+        ): List<String> {
+            val forceGatewayOnly = !hasExplicitPoToken &&
+                !preferYtDlpEngine &&
+                downloadEngineMode == ReVancedEngine.ENGINE_GATEWAY_FAST
+            return if (forceGatewayOnly) {
+                listOf(
+                    ConversionPriorityMemory.ENGINE_FAST_GATEWAY,
+                    ConversionPriorityMemory.ENGINE_SEAL_YTDLP
+                )
+            } else {
+                listOf(
+                    ConversionPriorityMemory.ENGINE_SEAL_YTDLP,
+                    ConversionPriorityMemory.ENGINE_FAST_GATEWAY
+                )
+            }
+        }
 
         fun computeRemainingRanges(
             startOffset: Long,

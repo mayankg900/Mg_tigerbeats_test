@@ -157,6 +157,27 @@ object GoogleDriveBackupManager {
         return getCachedAccount(context)
     }
 
+    fun syncFromFirebaseUser(
+        context: Context,
+        user: com.google.firebase.auth.FirebaseUser?
+    ): AccountSnapshot {
+        if (user == null) {
+            signOut(context)
+            return AccountSnapshot(signedIn = false)
+        }
+        val current = getCachedAccount(context)
+        val sameAccount = current.email.equals(user.email.orEmpty(), ignoreCase = true)
+        return saveAccountMetadata(
+            context = context,
+            name = user.displayName?.takeIf { it.isNotBlank() } ?: current.name.ifBlank { "Studio Producer" },
+            email = user.email.orEmpty(),
+            photoUrl = user.photoUrl?.toString().orEmpty(),
+            fileId = if (sameAccount) current.lastDriveFileId else "",
+            backupMs = if (sameAccount) current.lastDriveBackupMs else 0L,
+            sizeBytes = if (sameAccount) current.lastDriveSizeBytes else 0L
+        )
+    }
+
     fun signOut(context: Context) {
         memoryAccessToken = null
         memoryHasDriveScope = false

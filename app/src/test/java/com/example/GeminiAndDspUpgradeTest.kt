@@ -95,25 +95,36 @@ class GeminiAndDspUpgradeTest {
     }
 
     @Test
-    fun `ReVancedEngine defaults to fast Auto Hybrid engine and supports switching engine options`() {
+    fun `ReVancedEngine defaults to yt-dlp engine first and ConversionService prioritizes it ahead of Gateway`() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         ctx.getSharedPreferences("tigerbeats_revanced_prefs", Context.MODE_PRIVATE).edit().clear().apply()
 
         val defaults = ReVancedEngine.getSettings(ctx)
-        assertFalse(defaults.preferYtDlpEngine)
-        assertEquals(ReVancedEngine.ENGINE_AUTO_HYBRID, defaults.downloadEngineMode)
+        assertTrue(defaults.preferYtDlpEngine)
+        assertEquals(ReVancedEngine.ENGINE_SEAL_PERMANENT, defaults.downloadEngineMode)
 
-        val switched = ReVancedEngine.updateSettings(ctx) {
-            it.copy(downloadEngineMode = ReVancedEngine.ENGINE_SEAL_PERMANENT)
-        }
-        assertEquals(ReVancedEngine.ENGINE_SEAL_PERMANENT, switched.downloadEngineMode)
-        assertTrue(switched.preferYtDlpEngine)
+        assertEquals(
+            listOf(ConversionPriorityMemory.ENGINE_SEAL_YTDLP, ConversionPriorityMemory.ENGINE_FAST_GATEWAY),
+            ConversionService.resolveEngineOrder(defaults.downloadEngineMode, defaults.preferYtDlpEngine)
+        )
 
-        val restored = ReVancedEngine.updateSettings(ctx) {
+        val hybrid = ReVancedEngine.updateSettings(ctx) {
             it.copy(downloadEngineMode = ReVancedEngine.ENGINE_AUTO_HYBRID)
         }
-        assertEquals(ReVancedEngine.ENGINE_AUTO_HYBRID, restored.downloadEngineMode)
-        assertFalse(restored.preferYtDlpEngine)
+        assertEquals(ReVancedEngine.ENGINE_AUTO_HYBRID, hybrid.downloadEngineMode)
+        assertFalse(hybrid.preferYtDlpEngine)
+        assertEquals(
+            listOf(ConversionPriorityMemory.ENGINE_SEAL_YTDLP, ConversionPriorityMemory.ENGINE_FAST_GATEWAY),
+            ConversionService.resolveEngineOrder(hybrid.downloadEngineMode, hybrid.preferYtDlpEngine)
+        )
+
+        val gatewayOnly = ReVancedEngine.updateSettings(ctx) {
+            it.copy(downloadEngineMode = ReVancedEngine.ENGINE_GATEWAY_FAST)
+        }
+        assertEquals(
+            listOf(ConversionPriorityMemory.ENGINE_FAST_GATEWAY, ConversionPriorityMemory.ENGINE_SEAL_YTDLP),
+            ConversionService.resolveEngineOrder(gatewayOnly.downloadEngineMode, gatewayOnly.preferYtDlpEngine)
+        )
     }
 
     @Test

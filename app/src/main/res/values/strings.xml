@@ -26,4 +26,16 @@
     <string name="notif_stop_label">STOP</string>
     <string name="notif_close_desc">Stop playback and dismiss notification</string>
     <string name="armaco_copyright_notice">© ARMAC-O SOP · TigerBeats Studio. All Rights Reserved.</string>
+    <string name="auth_one_login_badge">ONE APP · ONE GOOGLE LOGIN</string>
+    <string name="auth_welcome_title">Sign in to TigerBeats Studio</string>
+    <string name="auth_welcome_subtitle">Use one Google account across Studio Player, Firebase Cloud Sync, Google Drive Backup, and T-HUB.</string>
+    <string name="auth_sign_in_google_cta">Sign in with Google</string>
+    <string name="auth_signing_in_label">Signing in with Google…</string>
+    <string name="auth_checking_session_label">Checking your Google session…</string>
+    <string name="auth_pill_cloud">Cloud Sync</string>
+    <string name="auth_pill_drive">Drive Backup</string>
+    <string name="auth_pill_thub">T-HUB Profile</string>
+    <string name="auth_footer_note">Secured by Google Sign-In &amp; Firebase Auth · Optional one login for Cloud Sync &amp; Drive</string>
+    <string name="auth_logo_desc">TigerBeats Studio MG emblem</string>
+    <string name="auth_skip_for_now">Continue without signing in</string>
 </resources>

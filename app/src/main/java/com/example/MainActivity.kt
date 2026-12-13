@@ -68,6 +68,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
@@ -150,6 +152,7 @@ class MainActivity : AppCompatActivity() {
     }
     private var cloudBackupObserverJob: Job? = null
     private var firebaseAuthStateListener: FirebaseAuth.AuthStateListener? = null
+    private var googleLoginGateView: ComposeView? = null
     @Volatile private var lastFirebaseCloudSyncMs: Long = 0L
     @Volatile private var hasFirebaseCloudBackup: Boolean = false
     @Volatile private var autoSignInAttempted: Boolean = false
@@ -258,6 +261,10 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (googleLoginGateView != null) {
+                    dismissOptionalGoogleLoginOverlay()
+                    return
+                }
                 val activeWeb = webView
                 if (activeWeb != null && playbackPageReady) {
                     val handled = AtomicBoolean(false)
@@ -422,7 +429,7 @@ class MainActivity : AppCompatActivity() {
                     if (!autoSignInAttempted) {
                         autoSignInAttempted = true
                         FirebaseAuthManager.attemptAutoSignIn(
-                            activity = this@MainActivity,
+                            context = this@MainActivity,
                             scope = lifecycleScope,
                             onAuthSuccess = { pushGoogleUserToWebView(showToast = false) },
                             onUnauthenticated = { pushGoogleUserToWebView(showToast = false) }
@@ -944,7 +951,26 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        try { webView?.onResume() } catch (_: Throwable) {}
+        try {
+            webView?.onResume()
+            webView?.resumeTimers()
+        } catch (_: Throwable) {}
+        updateWebViewRendererPriority(keepAliveInBackground = webAudioActive)
+    }
+
+    private fun updateWebViewRendererPriority(keepAliveInBackground: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val wv = webView ?: return
+        runOnUiThread {
+            try {
+                // Keep Chromium's audio/renderer process protected from OOM eviction while
+                // a Studio Mix is playing in the background, and release when idle.
+                wv.setRendererPriorityPolicy(
+                    WebView.RENDERER_PRIORITY_IMPORTANT,
+                    !keepAliveInBackground
+                )
+            } catch (_: Throwable) {}
+        }
     }
 
     override fun onPause() {
@@ -1187,6 +1213,14 @@ class MainActivity : AppCompatActivity() {
         sink.discard()
         bgExecutor.shutdownNow()
         warmupExecutor.shutdownNow()
+        if (webAudioActive) {
+            webAudioActive = false
+            // WebAudio runs inside this Activity's WebView; stop the WebAudio keep-alive
+            // notification & wake lock cleanly on Activity teardown without disturbing native ExoPlayer.
+            try {
+                ArmacoPlaybackService.setWebAudioKeepAlive(applicationContext, false, null, null)
+            } catch (_: Throwable) {}
+        }
         webView?.let { wv ->
             wv.removeJavascriptInterface("AndroidBridge")
             wv.destroy()
@@ -1299,12 +1333,54 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun dismissOptionalGoogleLoginOverlay() {
+        val parent = rootContainer ?: return
+        googleLoginGateView?.let { gate ->
+            try {
+                parent.removeView(gate)
+            } catch (_: Throwable) {}
+            googleLoginGateView = null
+        }
+    }
+
+    private fun showOptionalGoogleLoginOverlay() {
+        if (isFinishing || isDestroyed) return
+        if (FirebaseAuthManager.currentUser() != null) return
+        val parent = rootContainer ?: return
+        if (googleLoginGateView != null) return
+        if (!FirebaseAuthManager.isFirebaseReady(applicationContext)) return
+
+        val gate = ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            setContent {
+                GoogleSignInGateScreen(
+                    onAuthenticated = { signedInUser ->
+                        GoogleDriveBackupManager.syncFromFirebaseUser(applicationContext, signedInUser)
+                        dismissOptionalGoogleLoginOverlay()
+                        pushGoogleUserToWebView(showToast = true)
+                    },
+                    onSkip = {
+                        dismissOptionalGoogleLoginOverlay()
+                    }
+                )
+            }
+        }
+        parent.addView(gate)
+        googleLoginGateView = gate
+    }
+
     private fun registerFirebaseAuthListener() {
         if (firebaseAuthStateListener != null) return
         try {
             val listener = FirebaseAuth.AuthStateListener { auth ->
                 val user = auth.currentUser
+                GoogleDriveBackupManager.syncFromFirebaseUser(applicationContext, user)
                 if (user != null) {
+                    runOnUiThread { dismissOptionalGoogleLoginOverlay() }
                     startFirebaseBackupObserver(user)
                 } else {
                     stopFirebaseBackupObserver()
@@ -1363,24 +1439,38 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildMergedGoogleUserJson(firebaseUser: FirebaseUser?): String {
-        val driveCached = GoogleDriveBackupManager.getCachedAccount(this)
-        val signedIn = firebaseUser != null || driveCached.signedIn
-        val name = firebaseUser?.displayName?.takeIf { it.isNotBlank() }
-            ?: driveCached.name.ifBlank { if (signedIn) "Studio Producer" else "" }
-        val email = firebaseUser?.email?.takeIf { it.isNotBlank() } ?: driveCached.email
-        val hasDriveBackup = driveCached.lastDriveFileId.isNotBlank() || driveCached.lastDriveBackupMs > 0L
+        val signedIn = firebaseUser != null
+        val driveCached = if (signedIn) GoogleDriveBackupManager.getCachedAccount(this) else GoogleDriveBackupManager.AccountSnapshot(signedIn = false)
+        val name = if (signedIn) {
+            firebaseUser?.displayName?.takeIf { it.isNotBlank() }
+                ?: driveCached.name.ifBlank { "Studio Producer" }
+        } else {
+            ""
+        }
+        val email = if (signedIn) {
+            firebaseUser?.email?.takeIf { it.isNotBlank() } ?: driveCached.email
+        } else {
+            ""
+        }
+        val photoUrl = if (signedIn) {
+            firebaseUser?.photoUrl?.toString().orEmpty().ifBlank { driveCached.photoUrl }
+        } else {
+            ""
+        }
+        val hasDriveBackup = signedIn && (driveCached.lastDriveFileId.isNotBlank() || driveCached.lastDriveBackupMs > 0L)
         return JSONObject()
             .put("signedIn", signedIn)
-            .put("firebaseSignedIn", firebaseUser != null)
+            .put("firebaseSignedIn", signedIn)
+            .put("oneLoginUnified", true)
             .put("uid", firebaseUser?.uid.orEmpty())
             .put("name", name)
             .put("email", email)
-            .put("photoUrl", firebaseUser?.photoUrl?.toString().orEmpty())
+            .put("photoUrl", photoUrl)
             .put("hasDriveBackup", hasDriveBackup)
             .put("lastDriveBackupMs", driveCached.lastDriveBackupMs)
             .put("lastDriveSizeBytes", driveCached.lastDriveSizeBytes)
-            .put("hasFirebaseCloudBackup", hasFirebaseCloudBackup)
-            .put("lastFirebaseCloudSyncMs", lastFirebaseCloudSyncMs)
+            .put("hasFirebaseCloudBackup", signedIn && hasFirebaseCloudBackup)
+            .put("lastFirebaseCloudSyncMs", if (signedIn) lastFirebaseCloudSyncMs else 0L)
             .toString()
     }
 
@@ -2021,6 +2111,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setWebAudioPlaybackActive(active: Boolean, title: String?, artist: String?) {
             webAudioActive = active
+            updateWebViewRendererPriority(keepAliveInBackground = active)
             ArmacoPlaybackService.setWebAudioKeepAlive(
                 this@MainActivity,
                 active,
@@ -2365,12 +2456,18 @@ class MainActivity : AppCompatActivity() {
             buildMergedGoogleUserJson(FirebaseAuthManager.currentUser())
 
         @JavascriptInterface
+        fun openGoogleSignInScreen() {
+            runOnUiThread { showOptionalGoogleLoginOverlay() }
+        }
+
+        @JavascriptInterface
         fun signInWithGoogle() {
             runOnUiThread {
                 FirebaseAuthManager.onGoogleSignInClicked(
-                    activity = this@MainActivity,
+                    context = this@MainActivity,
                     scope = lifecycleScope,
                     onAuthSuccess = { _ ->
+                        dismissOptionalGoogleLoginOverlay()
                         pushGoogleUserToWebView(showToast = true)
                     },
                     onAuthError = { message ->
@@ -2391,7 +2488,6 @@ class MainActivity : AppCompatActivity() {
                     scope = lifecycleScope,
                     onBeforeSignOut = {
                         stopFirebaseBackupObserver()
-                        GoogleDriveBackupManager.signOut(this@MainActivity)
                     },
                     onSignOutComplete = {
                         pushGoogleUserToWebView(showToast = true)
@@ -2616,6 +2712,10 @@ class MainActivity : AppCompatActivity() {
         fun backupToGoogleDrive(payloadJson: String?): Boolean {
             if (payloadJson.isNullOrBlank()) return false
             runOnUiThread {
+                if (FirebaseAuthManager.currentUser() == null) {
+                    notifyGoogleError("Sign in with Google first to back up to Google Drive.", PendingGoogleAction.DRIVE_BACKUP)
+                    return@runOnUiThread
+                }
                 startUnifiedGoogleAction(PendingGoogleAction.DRIVE_BACKUP, payloadJson)
             }
             return true
@@ -2624,6 +2724,10 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun restoreFromGoogleDrive(): Boolean {
             runOnUiThread {
+                if (FirebaseAuthManager.currentUser() == null) {
+                    notifyGoogleError("Sign in with Google first to restore from Google Drive.", PendingGoogleAction.DRIVE_RESTORE)
+                    return@runOnUiThread
+                }
                 startUnifiedGoogleAction(PendingGoogleAction.DRIVE_RESTORE, null)
             }
             return true

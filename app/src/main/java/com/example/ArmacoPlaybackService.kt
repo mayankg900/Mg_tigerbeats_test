@@ -80,7 +80,9 @@ class ArmacoPlaybackService : Service() {
     private val queueTitles = ArrayList<String>()
     private val queueArtists = ArrayList<String>()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val bgExecutor = Executors.newCachedThreadPool()
+    private val bgExecutor = Executors.newFixedThreadPool(2) { r ->
+        Thread(r, "ArmacoPlaybackBg").apply { isDaemon = true }
+    }
 
     private var player: ExoPlayer? = null
     private var playerUserAgent: String? = null
@@ -108,6 +110,8 @@ class ArmacoPlaybackService : Service() {
     private var fallbackStreamUrl: String? = null
     private var fallbackUserAgent: String? = null
     private var localSinkRetryUsed = false
+    @Volatile
+    private var forcePcm16Fallback = false
 
     private var earGuardEnabled = false
     private var skipSilenceEnabled = false
@@ -129,7 +133,6 @@ class ArmacoPlaybackService : Service() {
     private var webAudioKeepAliveActive = false
     private var webAudioTitle = "TigerBeats Studio"
     private var webAudioArtist = "Studio Audio Engine"
-    private var webAudioFocusRequest: AudioFocusRequest? = null
     private var audioDeviceCallback: AudioDeviceCallback? = null
     private var spatializerListener: Any? = null
 
@@ -319,7 +322,11 @@ class ArmacoPlaybackService : Service() {
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (AudioManager.ACTION_AUDIO_BECOMING_NOISY == intent.action) {
-                pausePlayback()
+                if (player != null) {
+                    pausePlayback()
+                } else if (webAudioKeepAliveActive) {
+                    dispatchWebAudioControl("pause")
+                }
             }
         }
     }
@@ -507,7 +514,7 @@ class ArmacoPlaybackService : Service() {
         mediaSession = MediaSessionCompat(this, "TigerBeatsMediaSession").apply {
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() {
-                    if (player != null) resumePlayback() else if (webAudioKeepAliveActive) dispatchWebAudioControl("toggle")
+                    if (player != null) resumePlayback() else if (webAudioKeepAliveActive) dispatchWebAudioControl("play")
                 }
                 override fun onPause() {
                     if (player != null) pausePlayback() else if (webAudioKeepAliveActive) dispatchWebAudioControl("pause")
@@ -545,10 +552,14 @@ class ArmacoPlaybackService : Service() {
         }
         lastPostedNotification = null
         val appCtx = applicationContext
-        bgExecutor.execute {
-            try {
-                TigerBeatsStudioWidgetProvider.updateAllWidgets(appCtx, "TigerBeats Studio", "Ready", "Stopped", false, null)
-            } catch (_: Exception) {}
+        if (!bgExecutor.isShutdown) {
+            runCatching {
+                bgExecutor.execute {
+                    try {
+                        TigerBeatsStudioWidgetProvider.updateAllWidgets(appCtx, "TigerBeats Studio", "Ready", "Stopped", false, null)
+                    } catch (_: Exception) {}
+                }
+            }
         }
         stopSelf()
     }
@@ -582,6 +593,11 @@ class ArmacoPlaybackService : Service() {
                 playUri(uri, intent.getStringExtra("title"), intent.getStringExtra("artist"), artworkUrl)
             }
             ACTION_STOP_CLEAR -> {
+                if (player == null && webAudioKeepAliveActive) {
+                    dispatchWebAudioControl("stop")
+                    stopWebAudioKeepAliveNow()
+                    return START_NOT_STICKY
+                }
                 val expectedUri = intent.getStringExtra("expected_uri")
                 val expectedRequestId = intent.getIntExtra("expected_request_id", 0)
                 if ((expectedUri == null || expectedUri == currentUri()) &&
@@ -751,11 +767,6 @@ class ArmacoPlaybackService : Service() {
                             ACTION_NEXT -> {
                                 dispatchWebAudioControl("next")
                                 return START_STICKY
-                            }
-                            ACTION_STOP_CLEAR -> {
-                                dispatchWebAudioControl("stop")
-                                stopWebAudioKeepAliveNow()
-                                return START_NOT_STICKY
                             }
                         }
                     }
@@ -962,7 +973,7 @@ class ArmacoPlaybackService : Service() {
                     .setPcmBufferMultiplicationFactor(4)
                     .build()
                 return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(true)
+                    .setEnableFloatOutput(!forcePcm16Fallback)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioTrackBufferSizeProvider(bufferSizeProvider)
                     .setAudioProcessors(arrayOf(floatDspProcessor))
@@ -1163,13 +1174,18 @@ class ArmacoPlaybackService : Service() {
                     }
                     return
                 }
-                // Harsh-condition 1-shot sink recovery for local/mixed tracks (e.g. transient AudioTrack/decoder pressure)
+                // Harsh-condition 1-shot sink recovery for local/mixed tracks (e.g. transient AudioTrack/decoder or float HAL pressure)
                 if (!isRemoteStreamUri(activeUri) && activeUri != null && !localSinkRetryUsed) {
                     localSinkRetryUsed = true
+                    val isAudioSinkError = error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
+                    if (isAudioSinkError) {
+                        forcePcm16Fallback = true
+                    }
                     val reqId = currentRequestId
                     val retryTitle = currentTitle
                     val retryArtist = currentArtist
-                    Log.w("TigerBeatsPlayback", "Attempting 1-shot harsh-condition audio sink recovery at ${resumePosMs}ms")
+                    Log.w("TigerBeatsPlayback", "Attempting 1-shot harsh-condition audio sink recovery at ${resumePosMs}ms (pcm16Fallback=$forcePcm16Fallback)")
                     releasePlayer()
                     mainHandler.postDelayed({
                         if (currentRequestId == reqId) {
@@ -1422,6 +1438,10 @@ class ArmacoPlaybackService : Service() {
     private fun skipToNextTrack() {
         if (queueUris.size < 2) return
         currentIndex = (currentIndex + 1) % queueUris.size
+        fallbackStreamUrl = null
+        fallbackUserAgent = null
+        currentVideoId = null
+        currentRequestId = nextRequestId.incrementAndGet()
         playUri(queueUris[currentIndex], queueTitles[currentIndex], queueArtists[currentIndex])
     }
 
@@ -1435,6 +1455,10 @@ class ArmacoPlaybackService : Service() {
             }
         } catch (_: Exception) {}
         currentIndex = (currentIndex - 1 + queueUris.size) % queueUris.size
+        fallbackStreamUrl = null
+        fallbackUserAgent = null
+        currentVideoId = null
+        currentRequestId = nextRequestId.incrementAndGet()
         playUri(queueUris[currentIndex], queueTitles[currentIndex], queueArtists[currentIndex])
     }
 
@@ -1722,17 +1746,21 @@ class ArmacoPlaybackService : Service() {
         val appCtx = applicationContext
         val wTitle = webAudioTitle
         val wArtist = webAudioArtist
-        bgExecutor.execute {
-            try {
-                TigerBeatsStudioWidgetProvider.updateAllWidgets(
-                    appCtx,
-                    wTitle,
-                    wArtist,
-                    "Studio Mix",
-                    true,
-                    null
-                )
-            } catch (_: Exception) {}
+        if (!bgExecutor.isShutdown) {
+            runCatching {
+                bgExecutor.execute {
+                    try {
+                        TigerBeatsStudioWidgetProvider.updateAllWidgets(
+                            appCtx,
+                            wTitle,
+                            wArtist,
+                            "Studio Mix",
+                            true,
+                            null
+                        )
+                    } catch (_: Exception) {}
+                }
+            }
         }
     }
 
@@ -1859,6 +1887,8 @@ class ArmacoPlaybackService : Service() {
         activeSponsorSegments = emptyList()
         sleepTimerEndRealtimeMs = 0L
         sleepFadeMultiplier = 1f
+        webAudioKeepAliveActive = false
+        webAudioKeepAliveRunning = false
         releasePlayer()
         publishSnapshot(state, 0, 0, error)
         mediaSession?.isActive = false
@@ -1866,10 +1896,14 @@ class ArmacoPlaybackService : Service() {
         foreground = false
         lastPostedNotification = null
         val appCtx = applicationContext
-        bgExecutor.execute {
-            try {
-                TigerBeatsStudioWidgetProvider.updateAllWidgets(appCtx, "TigerBeats Studio", "Ready", "Stopped", false, null)
-            } catch (_: Exception) {}
+        if (!bgExecutor.isShutdown) {
+            runCatching {
+                bgExecutor.execute {
+                    try {
+                        TigerBeatsStudioWidgetProvider.updateAllWidgets(appCtx, "TigerBeats Studio", "Ready", "Stopped", false, null)
+                    } catch (_: Exception) {}
+                }
+            }
         }
         stopSelf()
     }

@@ -291,10 +291,12 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
         var l = if (rawL.isFinite()) rawL else 0f
         var r = if (rawR.isFinite()) rawR else 0f
 
-        // 1) DC-offset blocker + 24 Hz subsonic HPF
-        val dcL = l - dcPrevInL + 0.996f * dcPrevOutL
+        // 1) DC-offset blocker + 24 Hz subsonic HPF (with denormal flush to avoid CPU spikes in silence)
+        var dcL = l - dcPrevInL + 0.996f * dcPrevOutL
+        if (abs(dcL) < DENORMAL_FLOOR) dcL = 0f
         dcPrevInL = l; dcPrevOutL = dcL
-        val dcR = r - dcPrevInR + 0.996f * dcPrevOutR
+        var dcR = r - dcPrevInR + 0.996f * dcPrevOutR
+        if (abs(dcR) < DENORMAL_FLOOR) dcR = 0f
         dcPrevInR = r; dcPrevOutR = dcR
         l = subsonicHpf.processL(dcL)
         r = subsonicHpf.processR(dcR)
@@ -493,7 +495,11 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
         if (env <= floor * 0.85f) return minGain
         val ratio = ((env - floor * 0.85f) / max(1e-6f, threshold * 1.45f - floor * 0.85f))
             .coerceIn(0f, 1f)
-        val curved = ratio.toDouble().pow(slope.toDouble()).toFloat()
+        // Fast pure-float power approximation (eliminates 144k JNI Math.pow/sec in 48 kHz background playback):
+        // smoothly interpolates between ratio^1.0 and ratio^1.5 using single hardware sqrt(ratio).
+        val sqrtR = sqrt(ratio)
+        val alpha = ((slope - 1.0f) * 2.0f).coerceIn(0f, 1f)
+        val curved = ratio * ((1.0f - alpha) + alpha * sqrtR)
         return (minGain + (1.0f - minGain) * curved).coerceIn(minGain, 1.0f)
     }
 
@@ -673,15 +679,23 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
 
         fun process(x: Float): Float {
             val y = b0 * x + z1
-            z1 = b1 * x - a1 * y + z2
-            z2 = b2 * x - a2 * y
+            if (!y.isFinite()) {
+                reset()
+                return 0f
+            }
+            var n1 = b1 * x - a1 * y + z2
+            var n2 = b2 * x - a2 * y
+            if (abs(n1) < DENORMAL_FLOOR) n1 = 0f
+            if (abs(n2) < DENORMAL_FLOOR) n2 = 0f
+            z1 = n1
+            z2 = n2
             return y
         }
 
         fun setLowPass(sr: Float, freq: Float, q: Float) {
             val w0 = 2.0 * PI * (freq.coerceIn(10f, sr * 0.45f) / sr)
             val cosW = cos(w0); val alpha = sin(w0) / (2.0 * q)
-            val a0 = 1.0 + alpha
+            val a0 = (1.0 + alpha).coerceAtLeast(1e-6)
             b0 = ((1.0 - cosW) * 0.5 / a0).toFloat()
             b1 = ((1.0 - cosW) / a0).toFloat()
             b2 = ((1.0 - cosW) * 0.5 / a0).toFloat()
@@ -700,15 +714,31 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
 
         fun processL(x: Float): Float {
             val y = b0 * x + z1L
-            z1L = b1 * x - a1 * y + z2L
-            z2L = b2 * x - a2 * y
+            if (!y.isFinite()) {
+                z1L = 0f; z2L = 0f
+                return 0f
+            }
+            var n1 = b1 * x - a1 * y + z2L
+            var n2 = b2 * x - a2 * y
+            if (abs(n1) < DENORMAL_FLOOR) n1 = 0f
+            if (abs(n2) < DENORMAL_FLOOR) n2 = 0f
+            z1L = n1
+            z2L = n2
             return y
         }
 
         fun processR(x: Float): Float {
             val y = b0 * x + z1R
-            z1R = b1 * x - a1 * y + z2R
-            z2R = b2 * x - a2 * y
+            if (!y.isFinite()) {
+                z1R = 0f; z2R = 0f
+                return 0f
+            }
+            var n1 = b1 * x - a1 * y + z2R
+            var n2 = b2 * x - a2 * y
+            if (abs(n1) < DENORMAL_FLOOR) n1 = 0f
+            if (abs(n2) < DENORMAL_FLOOR) n2 = 0f
+            z1R = n1
+            z2R = n2
             return y
         }
 
@@ -794,6 +824,7 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
 
     companion object {
         private const val PCM16_TO_FLOAT = 1.0f / 32768.0f
+        private const val DENORMAL_FLOOR = 1e-20f
         const val LIMITER_CEILING = 0.89125094f // -1.0 dBTP
         val EQ_FREQS = floatArrayOf(32f, 64f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)
     }

@@ -71,8 +71,8 @@ object ReVancedEngine {
         val gesturesEnabled: Boolean = true,
         val backgroundPlayEnabled: Boolean = true,
         val skipSilenceEnabled: Boolean = false,
-        val preferYtDlpEngine: Boolean = false,
-        val downloadEngineMode: String = ENGINE_AUTO_HYBRID,
+        val preferYtDlpEngine: Boolean = true,
+        val downloadEngineMode: String = ENGINE_SEAL_PERMANENT,
         val loudnessBoostDb: Int = 0
     ) {
         fun toJson(): JSONObject = JSONObject()
@@ -102,7 +102,7 @@ object ReVancedEngine {
         val preferYtDlp = if (savedMode != null) {
             normalizeEngineMode(savedMode) == ENGINE_SEAL_PERMANENT
         } else {
-            p.getBoolean(KEY_PREFER_YTDLP, false)
+            p.getBoolean(KEY_PREFER_YTDLP, true)
         }
         val engineMode = if (savedMode != null) {
             normalizeEngineMode(savedMode)

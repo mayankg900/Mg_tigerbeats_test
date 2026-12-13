@@ -3219,14 +3219,14 @@ html.low-ram-guard *::after {
 
     <div class="flex items-center justify-between border-b border-cyan-500/40 pb-2.5">
       <div>
-        <span class="text-[10px] mono text-emerald-300 uppercase tracking-widest">[ FIREBASE AUTH · CLOUD FIRESTORE &amp; DRIVE SYNC ]</span>
-        <h2 class="font-display font-bold text-base tracking-widest text-cyan-300">👤 GOOGLE ACCOUNT &amp; CLOUD SYNC</h2>
+        <span class="text-[10px] mono text-emerald-300 uppercase tracking-widest">[ ONE APP · ONE GOOGLE LOGIN ]</span>
+        <h2 class="font-display font-bold text-base tracking-widest text-cyan-300">👤 UNIFIED GOOGLE ACCOUNT</h2>
       </div>
       <button type="button" id="btnCloseGoogleAuth" aria-label="Close Google Profile Modal" class="daw-btn px-2.5 py-1 text-xs">✕</button>
     </div>
 
     <p class="text-xs text-slate-300 leading-relaxed">
-      Sign in once with Google to sync your TigerBeats Studio profile, playlists, favorites, theme, and DSP settings to <strong>Firebase Cloud Firestore</strong> or back up to <strong>Google Drive</strong> (<span class="mono text-cyan-300">TigerBeats_Studio_Backup.json</span>).
+      One Google Sign-In powers your entire TigerBeats Studio app — profile, playlists, favorites, theme, DSP presets in <strong>Firebase Cloud Firestore</strong>, single-file <strong>Google Drive</strong> backup (<span class="mono text-cyan-300">TigerBeats_Studio_Backup.json</span>), and <strong>T-HUB</strong>.
     </p>
 
     <!-- Unified Google Account & Cloud Sync Status -->
@@ -4832,10 +4832,22 @@ async function initRealtimeAudioContext(targetSr = S.projectSampleRate) {
     try {
       ctx = new AudioCtx({ sampleRate: targetSr, latencyHint: 'playback' });
     } catch (e) {
-      ctx = new AudioCtx();
+      try {
+        ctx = new AudioCtx({ latencyHint: 'playback' });
+      } catch (e2) {
+        ctx = new AudioCtx();
+      }
     }
     S.ctx = ctx;
     S.projectSampleRate = ctx.sampleRate;
+    // Instant auto-recovery if Android OS momentarily suspends/interrupts WebAudio on route change or screen-off
+    ctx.onstatechange = () => {
+      if (S.ctx === ctx && S.playing && !S.nativeDevicePlayback && !S._userPaused) {
+        if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+          ctx.resume().catch(() => {});
+        }
+      }
+    };
 
     try {
       if (window.__FORCE_LIMITER_WORKLET_FAIL) throw new Error('Forced worklet failure');
@@ -9009,20 +9021,48 @@ $('btnFlac').addEventListener('click', () => executeMasterExport('flac', 320));
 function notifyNativeWebAudioState(active) {
   try {
     if (window.AndroidBridge && typeof window.AndroidBridge.setWebAudioPlaybackActive === 'function') {
-      window.AndroidBridge.setWebAudioPlaybackActive(Boolean(active), String(S.trackTitle || 'TigerBeats Studio'), 'TigerBeats Studio');
+      const vibeTag = S.vibeMode && S.vibeMode !== 'original'
+        ? ('Studio Mix · ' + String(S.vibeMode).replace(/_/g, ' '))
+        : 'TigerBeats Studio Mix';
+      window.AndroidBridge.setWebAudioPlaybackActive(Boolean(active), String(S.trackTitle || 'TigerBeats Studio'), vibeTag);
     }
   } catch (_) {}
 }
 
-function stopSource() {
+function stopSource(keepServiceAlive = false) {
   if (S.nativeDevicePlayback) return;
-  if (S.source) {
-    try { S.source.onended = null; S.source.stop(); } catch (e) {}
-    try { S.source.disconnect(); } catch (e) {}
-    S.source = null;
+  const oldSrc = S.source;
+  const oldFade = S.sourceFadeGain;
+  S.source = null;
+  S.sourceFadeGain = null;
+  if (oldSrc) {
+    try { oldSrc.onended = null; } catch (_) {}
+    if (oldFade && S.ctx && S.ctx.state === 'running') {
+      try {
+        const t0 = S.ctx.currentTime;
+        oldFade.gain.cancelScheduledValues(t0);
+        oldFade.gain.setValueAtTime(Math.max(0.0001, oldFade.gain.value || 1.0), t0);
+        oldFade.gain.linearRampToValueAtTime(0.0001, t0 + 0.012);
+        oldSrc.stop(t0 + 0.015);
+        setTimeout(() => {
+          try { oldSrc.disconnect(); } catch (_) {}
+          try { oldFade.disconnect(); } catch (_) {}
+        }, 40);
+      } catch (_) {
+        try { oldSrc.stop(); } catch (_) {}
+        try { oldSrc.disconnect(); } catch (_) {}
+        try { oldFade.disconnect(); } catch (_) {}
+      }
+    } else {
+      try { oldSrc.stop(); } catch (_) {}
+      try { oldSrc.disconnect(); } catch (_) {}
+      if (oldFade) { try { oldFade.disconnect(); } catch (_) {} }
+    }
   }
   S.playing = false;
-  notifyNativeWebAudioState(false);
+  if (!keepServiceAlive) {
+    notifyNativeWebAudioState(false);
+  }
   $('btnPlay').textContent = '▶';
   if (typeof window.__syncTonearmNow === 'function') window.__syncTonearmNow();
 }
@@ -9035,13 +9075,17 @@ async function play() {
     return;
   }
   if (!S.playBuf) return;
+  if (S.playing) { pause(); return; }
+  const seq = (S._playSeq = (S._playSeq || 0) + 1);
+  S._userPaused = false;
   try {
     let ctx = S.ctx;
     if (!ctx) ctx = await initRealtimeAudioContext(S.projectSampleRate);
-    if (ctx && ctx.state === 'suspended') await ctx.resume();
-    if (S.playing) { pause(); return; }
+    if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted')) await ctx.resume();
+    // Guard against rapid double-taps, seek races, or pause/stop occurring while AudioContext resumed
+    if (seq !== S._playSeq || S.nativeDevicePlayback || !S.playBuf) return;
     stopVariantPreview();
-    stopSource();
+    stopSource(true);
 
     syncDspGraph();
     const src = ctx.createBufferSource();
@@ -9065,6 +9109,8 @@ async function play() {
     const off = clamp(S.playPos, 0, Math.max(0, S.playBuf.duration - 0.01));
     src.onended = () => {
       if (S.source === src) {
+        S.source = null;
+        S.sourceFadeGain = null;
         S.playing = false;
         S.playPos = 0;
         notifyNativeWebAudioState(false);
@@ -9073,11 +9119,14 @@ async function play() {
         updateProgressUI();
         markDirty();
       }
+      try { src.disconnect(); } catch (_) {}
+      try { fadeGain.disconnect(); } catch (_) {}
     };
     const rate = S.playbackRate || 1.0;
     src.playbackRate.value = rate;
     src.start(0, off);
     S.source = src;
+    S.sourceFadeGain = fadeGain;
     S.startCtxTime = ctx.currentTime;
     S.startPlayOffset = off;
     S.playing = true;
@@ -9086,6 +9135,7 @@ async function play() {
     if (typeof window.__syncTonearmNow === 'function') window.__syncTonearmNow();
     markDirty();
   } catch (err) {
+    notifyNativeWebAudioState(false);
     toast('Playback error: ' + err.message, 'err');
   }
 }
@@ -9095,9 +9145,11 @@ function pause() {
     window.AndroidBridge?.pauseDeviceSongPlayback?.();
     return;
   }
+  S._userPaused = true;
+  S._playSeq = (S._playSeq || 0) + 1;
   if (!S.playing) return;
   S.playPos = getPos();
-  stopSource();
+  stopSource(false);
   updateProgressUI();
   markDirty();
 }
@@ -9115,7 +9167,8 @@ function seek(t) {
   }
   S.playPos = clamp(t, 0, S.playBuf ? S.playBuf.duration : 0);
   if (S.playing) {
-    stopSource();
+    // Keep foreground service alive seamlessly across live scrub/seek without bouncing notification or wake lock
+    stopSource(true);
     play();
   } else {
     updateProgressUI();
@@ -11006,7 +11059,7 @@ window.__armacoOnLowMemoryPressure = function(level) {
 
 // Lightweight AudioContext auto-recovery watchdog during active DAW/mix playback under harsh CPU/RAM spikes or screen-off
 setInterval(() => {
-  if (S.playing && !S.nativeDevicePlayback && S.ctx) {
+  if (S.playing && !S.nativeDevicePlayback && !S._userPaused && S.ctx) {
     const st = S.ctx.state;
     if (st === 'suspended' || st === 'interrupted') {
       S.ctx.resume().catch(() => {});
@@ -11154,14 +11207,21 @@ window.onNativeDevicePlaybackUpdate = function(update, receivedAt) {
   if (typeof update.webAudioCommand === 'string' && update.webAudioCommand) {
     const cmd = update.webAudioCommand;
     if (!S.nativeDevicePlayback) {
-      if (cmd === 'toggle') {
+      if (cmd === 'play') {
+        if (!S.playing && S.playBuf) play();
+      } else if (cmd === 'toggle') {
         if (S.playing) pause(); else if (S.playBuf) play();
       } else if (cmd === 'pause') {
         if (S.playing) pause();
+      } else if (cmd === 'prev') {
+        if (S.playBuf) seek(0);
       } else if (cmd === 'stop') {
-        stopSource();
+        S._userPaused = true;
+        S._playSeq = (S._playSeq || 0) + 1;
+        stopSource(false);
         S.playPos = 0;
         updateProgressUI();
+        syncV7PlayerUI();
       }
     }
     return;
@@ -12331,8 +12391,8 @@ function applyFirebaseGoogleUser(user, showToast) {
     ? (S.userProfile.email ? `${S.userProfile.name} (${S.userProfile.email})` : S.userProfile.name)
     : 'Not signed in';
   if ($('gSyncStatusText')) $('gSyncStatusText').textContent = signedIn
-    ? (user && user.firebaseSignedIn ? 'Firebase Auth active · Cloud Firestore & Drive ready' : 'Google session active · Drive backup ready')
-    : 'Sign in with Google to enable Firebase Cloud & Drive sync';
+    ? 'One App · One Google Login active · Cloud Firestore, Drive & T-HUB unified'
+    : 'Sign in once with Google to unlock Cloud Sync, Drive & T-HUB';
   if ($('gFirebaseCloudStatus')) {
     const cloudMs = Number(user && user.lastFirebaseCloudSyncMs) || 0;
     if (user && user.firebaseSignedIn && cloudMs > 0) {
@@ -12363,10 +12423,30 @@ function applyFirebaseGoogleUser(user, showToast) {
     : 'G';
   if ($('googleTopLabel')) $('googleTopLabel').textContent = signedIn ? S.userProfile.name.split(' ')[0] : 'Google Sign-In';
   if ($('googleTopAvatar')) $('googleTopAvatar').textContent = initials;
-  if ($('v7GoogleAvatarInner')) $('v7GoogleAvatarInner').textContent = signedIn ? initials : 'MG';
+  const avatarInner = $('v7GoogleAvatarInner');
+  if (avatarInner) {
+    const safePhoto = signedIn && user && typeof user.photoUrl === 'string' && /^https:\/\//i.test(user.photoUrl.trim())
+      ? user.photoUrl.trim()
+      : '';
+    avatarInner.textContent = '';
+    if (safePhoto) {
+      const img = document.createElement('img');
+      img.src = safePhoto;
+      img.alt = S.userProfile.name || 'Google Account';
+      img.referrerPolicy = 'no-referrer';
+      img.style.width = '100%';
+      img.style.height = '100%';
+      img.style.objectFit = 'cover';
+      img.style.borderRadius = '9999px';
+      img.onerror = () => { avatarInner.textContent = initials; };
+      avatarInner.appendChild(img);
+    } else {
+      avatarInner.textContent = signedIn ? initials : 'MG';
+    }
+  }
   if (showToast) {
     if (signedIn) {
-      toast(`Signed in as ${S.userProfile.name}. Firebase Cloud & Drive sync ready!`, 'quest');
+      toast(`Signed in as ${S.userProfile.name}. One Google Login active across the app!`, 'quest');
     } else {
       toast('Signed out of Google. Local studio progress was kept.');
     }
@@ -14319,9 +14399,21 @@ function v9StartConversion() {
   const trimStartVal = Number(($('v9TrimStart') && $('v9TrimStart').value) || 0) || 0;
   const trimEndVal = Number(($('v9TrimEnd') && $('v9TrimEnd').value) || 0) || 0;
   const hasAdvancedOpts = normVal || srVal > 0 || artistVal.length > 0 || trimStartVal > 0 || trimEndVal > 0;
+  const gvsTokenVal = localStorage.getItem('tb_gvs_po_token') || '';
+  const playerTokenVal = localStorage.getItem('tb_player_po_token') || '';
+  const visitorDataVal = localStorage.getItem('tb_visitor_data') || '';
+  const eqLowVal = Number(($('eqLow') && $('eqLow').value) || 0) || 0;
+  const eqMidVal = Number(($('eqMid') && $('eqMid').value) || 0) || 0;
+  const eqHighVal = Number(($('eqHigh') && $('eqHigh').value) || 0) || 0;
   let accepted = false;
   try {
-    if (hasAdvancedOpts && typeof window.AndroidBridge.startNativeConversionAdvanced === 'function') {
+    if (youtube && !hasAdvancedOpts && typeof window.AndroidBridge.startNativeConversionWithPoToken === 'function') {
+      accepted = Boolean(window.AndroidBridge.startNativeConversionWithPoToken(
+        input, mode, bitrateVal, parsedQ, outNameVal,
+        gvsTokenVal, playerTokenVal, visitorDataVal,
+        eqLowVal, eqMidVal, eqHighVal
+      ));
+    } else if (hasAdvancedOpts && typeof window.AndroidBridge.startNativeConversionAdvanced === 'function') {
       accepted = Boolean(window.AndroidBridge.startNativeConversionAdvanced(
         input, mode, bitrateVal, parsedQ, outNameVal, '',
         normVal, srVal, artistVal, trimStartVal, trimEndVal
@@ -14347,6 +14439,30 @@ function v9StartConversion() {
   }
   return !!accepted;
 }
+window.saveAndroidPoToken = function(gvsPoToken, playerPoToken, visitorData) {
+  localStorage.setItem('tb_gvs_po_token', gvsPoToken || '');
+  localStorage.setItem('tb_player_po_token', playerPoToken || '');
+  localStorage.setItem('tb_visitor_data', visitorData || '');
+  if (window.AndroidBridge && typeof window.AndroidBridge.setYouTubePoToken === 'function') {
+    window.AndroidBridge.setYouTubePoToken(gvsPoToken || '', playerPoToken || '', visitorData || '');
+  }
+};
+window.startTigerBeatsOnDeviceConversion = function(url, mode = 'yt-mp3', bitrate = 320, quality = 720, outName = '', eq = { low: 0, mid: 0, high: 0 }) {
+  const gvsToken = localStorage.getItem('tb_gvs_po_token') || '';
+  const playerToken = localStorage.getItem('tb_player_po_token') || '';
+  const visitorData = localStorage.getItem('tb_visitor_data') || '';
+  if (window.AndroidBridge && typeof window.AndroidBridge.startNativeConversionWithPoToken === 'function') {
+    return window.AndroidBridge.startNativeConversionWithPoToken(
+      url, mode, bitrate, quality, outName,
+      gvsToken, playerToken, visitorData,
+      eq.low || 0, eq.mid || 0, eq.high || 0
+    );
+  }
+  if (window.AndroidBridge && typeof window.AndroidBridge.startNativeConversion === 'function') {
+    return window.AndroidBridge.startNativeConversion(url, mode, bitrate, quality, outName);
+  }
+  return false;
+};
 async function v9CancelConversion() {
   if (!v9NativeBusy) return;
   if (!window.AndroidBridge || typeof window.AndroidBridge.cancelNativeConversion !== 'function') {

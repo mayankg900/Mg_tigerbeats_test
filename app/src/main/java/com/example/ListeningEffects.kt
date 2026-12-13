@@ -275,7 +275,7 @@ class ListeningEffects {
                 }
                 hasEq = eq.setEnabled(true) == AudioEffect.SUCCESS
                 if (!hasEq) clearEq()
-            } catch (_: RuntimeException) {
+            } catch (_: Throwable) {
                 clearEq()
             }
         }
@@ -292,7 +292,7 @@ class ListeningEffects {
                 }
                 hasBassBoost = bb.setEnabled(true) == AudioEffect.SUCCESS
                 if (!hasBassBoost) clearBassBoost()
-            } catch (_: RuntimeException) {
+            } catch (_: Throwable) {
                 clearBassBoost()
             }
         }
@@ -309,7 +309,7 @@ class ListeningEffects {
                 }
                 hasVirtualizer = virt.setEnabled(true) == AudioEffect.SUCCESS
                 if (!hasVirtualizer) clearVirtualizer()
-            } catch (_: RuntimeException) {
+            } catch (_: Throwable) {
                 clearVirtualizer()
             }
         }
@@ -324,7 +324,7 @@ class ListeningEffects {
                 le.setTargetGain(effectiveGainMb)
                 hasLoudnessBoost = le.setEnabled(true) == AudioEffect.SUCCESS
                 if (!hasLoudnessBoost) clearLoudness()
-            } catch (_: RuntimeException) {
+            } catch (_: Throwable) {
                 clearLoudness()
             }
         }
@@ -429,32 +429,32 @@ class ListeningEffects {
             }
             player.setAuxEffectInfo(AuxEffectInfo(rev.id, totalSend))
             hasRoom = true
-        } catch (_: RuntimeException) {
+        } catch (_: Throwable) {
             clearRoom(player)
         }
     }
 
     private fun clearEq() {
         hasEq = false
-        try { equalizer?.release() } catch (_: RuntimeException) {}
+        try { equalizer?.release() } catch (_: Throwable) {}
         equalizer = null
     }
 
     private fun clearBassBoost() {
         hasBassBoost = false
-        try { bassBoost?.release() } catch (_: RuntimeException) {}
+        try { bassBoost?.release() } catch (_: Throwable) {}
         bassBoost = null
     }
 
     private fun clearVirtualizer() {
         hasVirtualizer = false
-        try { virtualizer?.release() } catch (_: RuntimeException) {}
+        try { virtualizer?.release() } catch (_: Throwable) {}
         virtualizer = null
     }
 
     private fun clearLoudness() {
         hasLoudnessBoost = false
-        try { loudnessEnhancer?.release() } catch (_: RuntimeException) {}
+        try { loudnessEnhancer?.release() } catch (_: Throwable) {}
         loudnessEnhancer = null
     }
 
@@ -470,8 +470,8 @@ class ListeningEffects {
         reverb?.let { rev ->
             try {
                 player?.setAuxEffectInfo(AuxEffectInfo(AuxEffectInfo.NO_AUX_EFFECT_ID, 0f))
-            } catch (_: RuntimeException) {}
-            try { rev.release() } catch (_: RuntimeException) {}
+            } catch (_: Throwable) {}
+            try { rev.release() } catch (_: Throwable) {}
         }
         reverb = null
     }

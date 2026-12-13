@@ -1,8 +1,8 @@
 package com.example
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -27,15 +27,25 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 /**
- * Firebase Authentication via Jetpack Credential Manager (Google Sign-In exclusively).
- * - Interactive sign-in uses GetSignInWithGoogleOption (single option per GetCredentialRequest).
- * - Silent startup sign-in uses GetGoogleIdOption (single option per GetCredentialRequest).
- * - Sign-out tears down listeners & credential state inside NonCancellable before Firebase.auth.signOut().
- * - Resolves `default_web_client_id` dynamically so CI builds without `google-services.json` still compile cleanly.
+ * Unified "One App, One Login" Google Sign-In manager backed by Jetpack Credential Manager
+ * and Firebase Authentication (Google Sign-In exclusively).
+ *
+ * - Interactive sign-in uses `GetSignInWithGoogleOption` (single option per `GetCredentialRequest`).
+ * - Silent startup sign-in uses `GetGoogleIdOption` (single option per `GetCredentialRequest`).
+ * - Unwraps `ContextWrapper` recursively via `Context?.findActivity()` so Compose dialogs/sheets work safely.
+ * - Resolves `R.string.default_web_client_id` directly from generated Google Services resources.
+ * - Syncs the single authenticated Google user into `GoogleDriveBackupManager` and clears everything
+ *   inside `withContext(NonCancellable)` on sign-out.
  */
 object FirebaseAuthManager {
 
     private const val TAG = "Auth"
+
+    tailrec fun Context?.findActivity(): Activity? = when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext.findActivity()
+        else -> null
+    }
 
     fun isFirebaseReady(context: Context): Boolean = try {
         val appCtx = context.applicationContext
@@ -44,19 +54,10 @@ object FirebaseAuthManager {
         false
     }
 
-    @SuppressLint("DiscouragedApi")
-    internal fun resolveDefaultWebClientId(context: Context): String {
-        val appCtx = context.applicationContext
-        return try {
-            val resId = appCtx.resources.getIdentifier(
-                "default_web_client_id",
-                "string",
-                appCtx.packageName
-            )
-            if (resId != 0) appCtx.getString(resId).trim() else ""
-        } catch (_: Exception) {
-            ""
-        }
+    internal fun resolveDefaultWebClientId(context: Context): String = try {
+        context.getString(R.string.default_web_client_id).trim()
+    } catch (_: Exception) {
+        ""
     }
 
     fun currentUser(): FirebaseUser? = try {
@@ -65,22 +66,30 @@ object FirebaseAuthManager {
         null
     }
 
+    fun isSignedIn(): Boolean = currentUser() != null
+
     /**
      * Silent auto sign-in for already-authorized Google accounts on app startup.
      */
     fun attemptAutoSignIn(
-        activity: Activity,
+        context: Context,
         scope: CoroutineScope,
         onAuthSuccess: (FirebaseUser) -> Unit,
         onUnauthenticated: () -> Unit
     ) {
-        if (!isFirebaseReady(activity)) {
+        if (!isFirebaseReady(context)) {
             onUnauthenticated()
             return
         }
         val existing = currentUser()
         if (existing != null) {
+            GoogleDriveBackupManager.syncFromFirebaseUser(context, existing)
             onAuthSuccess(existing)
+            return
+        }
+        val activity = context.findActivity()
+        if (activity == null) {
+            onUnauthenticated()
             return
         }
         val clientId = resolveDefaultWebClientId(activity)
@@ -109,6 +118,7 @@ object FirebaseAuthManager {
                         .await()
                     val user = authResult.user
                     if (user != null) {
+                        GoogleDriveBackupManager.syncFromFirebaseUser(activity, user)
                         onAuthSuccess(user)
                     } else {
                         onUnauthenticated()
@@ -128,17 +138,22 @@ object FirebaseAuthManager {
     }
 
     /**
-     * Interactive "Sign in with Google" button flow using GetSignInWithGoogleOption.
+     * Interactive "Sign in with Google" button flow using `GetSignInWithGoogleOption`.
      */
     fun onGoogleSignInClicked(
-        activity: Activity,
+        context: Context,
         scope: CoroutineScope,
         onAuthSuccess: (FirebaseUser) -> Unit,
         onAuthError: (String) -> Unit,
         onAuthCancelled: () -> Unit = {}
     ) {
-        if (!isFirebaseReady(activity)) {
+        if (!isFirebaseReady(context)) {
             onAuthError("Firebase is not configured in this build (google-services.json missing).")
+            return
+        }
+        val activity = context.findActivity()
+        if (activity == null) {
+            onAuthError("Unable to launch Google Sign-In without an Activity context.")
             return
         }
         val clientId = resolveDefaultWebClientId(activity)
@@ -164,6 +179,7 @@ object FirebaseAuthManager {
                         .await()
                     val user = authResult.user
                     if (user != null) {
+                        GoogleDriveBackupManager.syncFromFirebaseUser(activity, user)
                         onAuthSuccess(user)
                     } else {
                         onAuthError("Google sign-in completed without a Firebase user session.")
@@ -171,11 +187,11 @@ object FirebaseAuthManager {
                 } else {
                     onAuthError("Unexpected credential type returned by Google Sign-In.")
                 }
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: GetCredentialCancellationException) {
                 Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
                 onAuthCancelled()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Google Sign-In failed", e)
                 onAuthError(e.localizedMessage ?: "Google Sign-In failed.")
@@ -199,6 +215,7 @@ object FirebaseAuthManager {
             withContext(NonCancellable) {
                 try {
                     onBeforeSignOut()
+                    GoogleDriveBackupManager.signOut(appCtx)
                     credentialManager.clearCredentialState(ClearCredentialStateRequest())
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to clear credential state: ${e.message}")

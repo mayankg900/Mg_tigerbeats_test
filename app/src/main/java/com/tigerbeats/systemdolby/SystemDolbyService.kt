@@ -96,6 +96,8 @@ class SystemDolbyService : Service() {
 
     private var api31ModeListener: Any? = null
     private var api26PlaybackCallback: Any? = null
+    private var cachedNotifBadgeAccent: Int = 0
+    private var cachedNotifBadgeArt: android.graphics.Bitmap? = null
 
     private val halWakeRunnable = Runnable {
         if (isDestroyed.get() || shouldBypassGlobal()) return@Runnable
@@ -865,14 +867,21 @@ class SystemDolbyService : Service() {
 
         val toggleLabel = if (isProcessingEnabled) "Turn Off" else "Turn On"
         val themeSpec = com.example.LiquidThemePalette.forContext(this)
-        val badgeArt = try {
-            com.example.LiquidThemePalette.createRoundedBitmap(
-                com.example.LiquidThemePalette.createFallbackArtwork(this, themeSpec),
-                128,
-                26f
-            )
-        } catch (_: Throwable) {
-            null
+        val badgeArt = if (cachedNotifBadgeArt != null && cachedNotifBadgeAccent == themeSpec.accentColor) {
+            cachedNotifBadgeArt
+        } else {
+            try {
+                com.example.LiquidThemePalette.createRoundedBitmap(
+                    com.example.LiquidThemePalette.createFallbackArtwork(this, themeSpec),
+                    128,
+                    26f
+                ).also {
+                    cachedNotifBadgeArt = it
+                    cachedNotifBadgeAccent = themeSpec.accentColor
+                }
+            } catch (_: Throwable) {
+                null
+            }
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
