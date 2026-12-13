@@ -1375,6 +1375,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun registerFirebaseAuthListener() {
         if (firebaseAuthStateListener != null) return
+        if (!FirebaseAuthManager.isFirebaseReady(applicationContext)) return
         try {
             val listener = FirebaseAuth.AuthStateListener { auth ->
                 val user = auth.currentUser
@@ -1387,8 +1388,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 pushGoogleUserToWebView(showToast = false)
             }
-            firebaseAuthStateListener = listener
             Firebase.auth.addAuthStateListener(listener)
+            firebaseAuthStateListener = listener
         } catch (_: Exception) {}
     }
 
@@ -1441,19 +1442,19 @@ class MainActivity : AppCompatActivity() {
     private fun buildMergedGoogleUserJson(firebaseUser: FirebaseUser?): String {
         val signedIn = firebaseUser != null
         val driveCached = if (signedIn) GoogleDriveBackupManager.getCachedAccount(this) else GoogleDriveBackupManager.AccountSnapshot(signedIn = false)
-        val name = if (signedIn) {
-            firebaseUser?.displayName?.takeIf { it.isNotBlank() }
+        val name = if (firebaseUser != null) {
+            firebaseUser.displayName?.takeIf { it.isNotBlank() }
                 ?: driveCached.name.ifBlank { "Studio Producer" }
         } else {
             ""
         }
-        val email = if (signedIn) {
-            firebaseUser?.email?.takeIf { it.isNotBlank() } ?: driveCached.email
+        val email = if (firebaseUser != null) {
+            firebaseUser.email?.takeIf { it.isNotBlank() } ?: driveCached.email
         } else {
             ""
         }
-        val photoUrl = if (signedIn) {
-            firebaseUser?.photoUrl?.toString().orEmpty().ifBlank { driveCached.photoUrl }
+        val photoUrl = if (firebaseUser != null) {
+            firebaseUser.photoUrl?.toString().orEmpty().ifBlank { driveCached.photoUrl }
         } else {
             ""
         }
@@ -2457,7 +2458,16 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openGoogleSignInScreen() {
-            runOnUiThread { showOptionalGoogleLoginOverlay() }
+            runOnUiThread {
+                if (!FirebaseAuthManager.isFirebaseReady(applicationContext)) {
+                    notifyGoogleError(
+                        "Firebase is not configured in this build (google-services.json missing).",
+                        PendingGoogleAction.SIGN_IN
+                    )
+                } else {
+                    showOptionalGoogleLoginOverlay()
+                }
+            }
         }
 
         @JavascriptInterface

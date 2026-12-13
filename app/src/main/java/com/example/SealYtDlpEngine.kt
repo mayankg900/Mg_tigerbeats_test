@@ -708,7 +708,7 @@ object SealYtDlpEngine {
         // Reuse any cached or manual token right away; only mint on-demand mid-cascade if YouTube requests it.
         var activeTokenBundle = tokenBundle
         val hasFreshPoToken = activeTokenBundle?.isFresh() == true
-        val hasManualPoToken = hasFreshPoToken && activeTokenBundle?.isManual == true
+        val hasManualPoToken = hasFreshPoToken && activeTokenBundle.isManual
         val hasAuthCookies = isYouTube && cookiesFile != null && PoTokenManager.hasAuthenticatedYouTubeCookies()
         val potTag = if (hasFreshPoToken) " + PO Token" else ""
         val ytdlpBucket = when {

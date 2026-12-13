@@ -355,9 +355,12 @@ class ConversionService : Service() {
                 )
 
                 // Fetch YouTube cover artwork asynchronously IN PARALLEL with the media download so it adds 0ms startup delay.
-                val wantArtwork = videoId != null && !wantVideo && (format == "mp3" || format == "m4a")
-                val artworkExecutor = if (wantArtwork) Executors.newSingleThreadExecutor() else null
-                val coverArtworkFuture = if (wantArtwork && artworkExecutor != null && videoId != null) {
+                val artworkExecutor = if (videoId != null && !wantVideo && (format == "mp3" || format == "m4a")) {
+                    Executors.newSingleThreadExecutor()
+                } else {
+                    null
+                }
+                val coverArtworkFuture = if (artworkExecutor != null && videoId != null) {
                     artworkExecutor.submit(Callable {
                         try {
                             fetchYoutubeCoverArtwork(videoId, proxyUrl, dir)
@@ -368,9 +371,13 @@ class ConversionService : Service() {
                 } else {
                     null
                 }
+                var coverArtResolved = false
+                var cachedCoverArt: File? = null
                 fun resolveCoverArtworkFast(): File? {
+                    if (coverArtResolved) return cachedCoverArt
+                    coverArtResolved = true
                     if (coverArtworkFuture == null) return null
-                    return try {
+                    cachedCoverArt = try {
                         coverArtworkFuture.get(1_200L, TimeUnit.MILLISECONDS)
                     } catch (_: Exception) {
                         coverArtworkFuture.cancel(true)
@@ -378,6 +385,7 @@ class ConversionService : Service() {
                     } finally {
                         artworkExecutor?.shutdownNow()
                     }
+                    return cachedCoverArt
                 }
                 val hasStudioDsp = SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null ||
                     normalizeLoudness || sampleRateHz > 0 || !artistTag.isNullOrBlank() || trimStartSec > 0.05 || trimEndSec > 0.25
@@ -504,6 +512,9 @@ class ConversionService : Service() {
                             throw IllegalStateException(combined, firstErr)
                         }
                     }
+                } finally {
+                    coverArtworkFuture?.cancel(true)
+                    artworkExecutor?.shutdownNow()
                 }
                 title = downloaded.title
                 outputFile = downloaded.file

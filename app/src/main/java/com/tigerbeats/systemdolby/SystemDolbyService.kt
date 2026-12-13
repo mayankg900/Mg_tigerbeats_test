@@ -751,7 +751,7 @@ class SystemDolbyService : Service() {
             !isProcessingEnabled -> "Standby"
             s0?.isAudiblyActive == true -> s0.activeStageSummary
             else -> activeSessions.values.firstOrNull { it.processor.isAudiblyActive }?.processor?.activeStageSummary
-                ?: if (s0Attached) s0?.activeStageSummary ?: "Attached" else "Waiting for Audio"
+                ?: if (s0Attached) s0.activeStageSummary else "Waiting for Audio"
         }
         val pkgs = activeSessions.values.map { it.packageName }.distinct().sorted()
 

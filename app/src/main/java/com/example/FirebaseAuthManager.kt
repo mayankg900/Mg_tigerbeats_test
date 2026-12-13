@@ -1,5 +1,6 @@
 package com.example
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -33,7 +34,8 @@ import kotlinx.coroutines.withContext
  * - Interactive sign-in uses `GetSignInWithGoogleOption` (single option per `GetCredentialRequest`).
  * - Silent startup sign-in uses `GetGoogleIdOption` (single option per `GetCredentialRequest`).
  * - Unwraps `ContextWrapper` recursively via `Context?.findActivity()` so Compose dialogs/sheets work safely.
- * - Resolves `R.string.default_web_client_id` directly from generated Google Services resources.
+ * - Resolves `default_web_client_id` dynamically from generated Google Services resources so builds
+ *   without `app/google-services.json` (e.g., CI forks) compile cleanly and degrade gracefully.
  * - Syncs the single authenticated Google user into `GoogleDriveBackupManager` and clears everything
  *   inside `withContext(NonCancellable)` on sign-out.
  */
@@ -54,8 +56,15 @@ object FirebaseAuthManager {
         false
     }
 
+    @SuppressLint("DiscouragedApi")
     internal fun resolveDefaultWebClientId(context: Context): String = try {
-        context.getString(R.string.default_web_client_id).trim()
+        val appCtx = context.applicationContext
+        val resId = appCtx.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            appCtx.packageName
+        )
+        if (resId != 0) appCtx.getString(resId).trim() else ""
     } catch (_: Exception) {
         ""
     }

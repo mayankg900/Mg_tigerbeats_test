@@ -35,8 +35,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BluetoothAudio
-import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -59,7 +60,6 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SurroundSound
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -621,7 +621,7 @@ private fun DolbyHeaderSection(
                             .testTag("dolby_ab_compare_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CompareArrows,
+                            imageVector = Icons.AutoMirrored.Rounded.CompareArrows,
                             contentDescription = "A/B Compare Original vs MGarmac-o",
                             modifier = Modifier.size(16.dp)
                         )
@@ -1256,7 +1256,7 @@ private fun DolbySlidersCard(
             HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
 
             ToggleableSliderControlRow(
-                icon = Icons.Rounded.VolumeUp,
+                icon = Icons.AutoMirrored.Rounded.VolumeUp,
                 title = "Volume Leveler",
                 subtitle = "3-band upward MBC leveling with -0.4 dBFS zero-clip safety",
                 enabled = volumeLevelerEnabled,

@@ -453,8 +453,22 @@ class FirebaseCloudRepository(
         const val DEFAULT_BACKUP_DOC_ID = "primary"
         const val MAX_BACKUP_CHARS = 400_000
 
-        internal fun resolveFirestoreDatabaseId(context: Context): String =
-            context.applicationContext.getString(R.string.firestore_database_id).trim()
+        @SuppressLint("DiscouragedApi")
+        internal fun resolveFirestoreDatabaseId(context: Context): String = try {
+            val appCtx = context.applicationContext
+            val resId = appCtx.resources.getIdentifier(
+                "firestore_database_id",
+                "string",
+                appCtx.packageName
+            )
+            if (resId != 0) {
+                appCtx.getString(resId).trim().ifBlank { "(default)" }
+            } else {
+                "(default)"
+            }
+        } catch (_: Exception) {
+            "(default)"
+        }
 
         fun presetsToJson(presets: List<StudioPreset>): String {
             val arr = JSONArray()
