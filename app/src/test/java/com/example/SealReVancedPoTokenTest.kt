@@ -577,4 +577,27 @@ class SealReVancedPoTokenTest {
             outMp3.delete(); outM4a.delete(); outOpus.delete(); outFlac.delete(); outMp4.delete()
         }
     }
+
+    @Test
+    fun `SealYtDlpEngine uses mobile-safe timeouts, IPv6-safe default, and detects yt-dlp update triggers`() {
+        val spec = SealYtDlpEngine.buildCommandSpec(
+            url = "https://www.youtube.com/watch?v=K4DyBUG242c",
+            wantVideo = false,
+            quality = 320,
+            outputTemplate = "/tmp/tb_media.%(ext)s",
+            tokenBundle = null,
+            ffmpegAvailable = true,
+            rawExtractOnly = true
+        )
+        assertTrue(spec.options.contains("--socket-timeout" to "20"))
+        assertTrue(spec.options.contains("--retries" to "3"))
+        assertFalse(spec.options.any { it.first == "--force-ipv4" })
+        assertFalse(spec.options.any { it.first == "--downloader" })
+
+        assertTrue(SealYtDlpEngine.needsYtDlpBinaryUpdate("ERROR: Signature extraction failed"))
+        assertTrue(SealYtDlpEngine.needsYtDlpBinaryUpdate("This page needs to be reloaded"))
+        assertTrue(SealYtDlpEngine.needsYtDlpBinaryUpdate("Precondition check failed"))
+        assertTrue(SealYtDlpEngine.needsYtDlpBinaryUpdate("Unable to extract video data"))
+        assertFalse(SealYtDlpEngine.needsYtDlpBinaryUpdate("Private video"))
+    }
 }

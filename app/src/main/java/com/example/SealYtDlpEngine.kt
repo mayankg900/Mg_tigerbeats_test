@@ -514,16 +514,16 @@ object SealYtDlpEngine {
         rawExtractOnly: Boolean = false,
         enableRemoteEjs: Boolean = false,
         titleOutputFile: File? = null,
-        forceIpv4: Boolean = true
+        forceIpv4: Boolean = false
     ): BuiltCommandSpec {
         val opts = ArrayList<Pair<String, String?>>()
         opts.add("--no-playlist" to null)
         opts.add("--no-warnings" to null)
         opts.add("--newline" to null)
         opts.add("--no-mtime" to null)
-        opts.add("--socket-timeout" to "10")
-        opts.add("--retries" to "2")
-        opts.add("--extractor-retries" to "1")
+        opts.add("--socket-timeout" to "20")
+        opts.add("--retries" to "3")
+        opts.add("--extractor-retries" to "2")
         opts.add("--fragment-retries" to "3")
         opts.add("--file-access-retries" to "2")
         opts.add("--retry-sleep" to "1")
@@ -647,6 +647,16 @@ object SealYtDlpEngine {
         return true
     }
 
+    /** Returns true when yt-dlp failed due to an outdated YouTube extractor/signature parser that a live update can fix. */
+    internal fun needsYtDlpBinaryUpdate(errMessage: String?): Boolean {
+        val msg = errMessage.orEmpty().lowercase(Locale.ROOT)
+        return msg.contains("page needs to be reloaded") ||
+            msg.contains("precondition check failed") ||
+            msg.contains("unable to extract") ||
+            msg.contains("signature extraction failed") ||
+            msg.contains("nsig extraction failed")
+    }
+
     /**
      * Executes a 2-stage Seal-grade yt-dlp + PO Token download into [workDir]:
      * - For Audio (MP3/M4A/WAV/FLAC): extracts clean raw audio (`rawExtractOnly = true`, 2–72%) so yt-dlp never fails inside
@@ -690,14 +700,15 @@ object SealYtDlpEngine {
             val useCookies: Boolean,
             val useFfmpeg: Boolean,
             val enableRemoteEjs: Boolean = false,
-            val forceIpv4: Boolean = true
+            val forceIpv4: Boolean = false
         )
 
         val ytVideoId = if (isYouTube) MediaLink.extractVideoId(url) else null
-        // Never block 8.5s upfront minting a Web BotGuard PO Token when cookieless android_vr/ios works immediately.
-        // Reuse any fresh cached token right away; only mint on-demand mid-cascade if YouTube actually requests it.
+        // Never block 8.5s upfront minting a Web BotGuard PO Token when cookieless android_vr/web_safari works immediately.
+        // Reuse any cached or manual token right away; only mint on-demand mid-cascade if YouTube requests it.
         var activeTokenBundle = tokenBundle
         val hasFreshPoToken = activeTokenBundle?.isFresh() == true
+        val hasManualPoToken = hasFreshPoToken && activeTokenBundle?.isManual == true
         val hasAuthCookies = isYouTube && cookiesFile != null && PoTokenManager.hasAuthenticatedYouTubeCookies()
         val potTag = if (hasFreshPoToken) " + PO Token" else ""
         val ytdlpBucket = when {
@@ -706,24 +717,30 @@ object SealYtDlpEngine {
             else -> ConversionPriorityMemory.BUCKET_YTDLP_YT_AUDIO
         }
         // CRITICAL: Never send --cookies with cookieless android_vr/android_sdkless/ios clients;
-        // yt-dlp skips android_vr whenever --cookies is present. Avoid --remote-components ejs:github
-        // on primary fast attempts so yt-dlp doesn't waste 3-8s fetching GitHub JS on every download.
+        // yt-dlp skips android_vr whenever --cookies is present. Prioritize manual/fresh PO Tokens
+        // and the proven `android_vr,web_safari,default` chain on IPv6-safe sockets.
         val defaultPlans = if (isYouTube) {
             when {
+                hasManualPoToken -> listOf(
+                    AttemptPlan("pot_default", "ARMAC-O Fast Engine$potTag", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = hasAuthCookies, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
+                    AttemptPlan("android_vr_ios", "ARMAC-O Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
+                    AttemptPlan("native_default_ejs", "ARMAC-O Native EJS", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = hasAuthCookies, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false),
+                    AttemptPlan("web_safari_mweb", "ARMAC-O Safari / TV", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_simply,web_safari,mweb,web_embedded", omitExtractorArgs = false, omitFormatSelector = true, useCookies = hasAuthCookies, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
+                )
                 hasAuthCookies -> listOf(
-                    AttemptPlan("android_vr_ios", "ARMAC-O Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("android_vr_safari", "ARMAC-O Android VR / Safari", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
                     AttemptPlan("auth_native_default", "ARMAC-O Authenticated Fast", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
                     AttemptPlan("auth_web_safari", "ARMAC-O Authenticated Web", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=web_safari,mweb,tv_simply,web", omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
                 )
                 hasFreshPoToken -> listOf(
-                    AttemptPlan("android_vr_ios", "ARMAC-O Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
                     AttemptPlan("pot_default", "ARMAC-O Fast Engine$potTag", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
+                    AttemptPlan("android_vr_ios", "ARMAC-O Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
                     AttemptPlan("native_default_ejs", "ARMAC-O Native EJS", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false),
                     AttemptPlan("web_safari_mweb", "ARMAC-O Safari / TV", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_simply,web_safari,mweb,web_embedded", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
                 )
                 else -> listOf(
-                    AttemptPlan("android_vr_ios", "ARMAC-O Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
-                    AttemptPlan("tv_safari_fast", "ARMAC-O TV / Safari", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=tv_simply,web_safari,android_vr", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
+                    AttemptPlan("android_vr_safari", "ARMAC-O Android VR / Safari", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
+                    AttemptPlan("android_vr_ios", "ARMAC-O Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
                     AttemptPlan("native_default", "ARMAC-O Native Fast", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
                     AttemptPlan("web_safari_mweb", "ARMAC-O Safari / MWeb", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=web_safari,mweb,web_embedded", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
                 )
@@ -734,7 +751,11 @@ object SealYtDlpEngine {
                 AttemptPlan("generic_auto", "ARMAC-O Auto-Quality", relaxedFormat = true, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = true, useCookies = false, useFfmpeg = false, forceIpv4 = false)
             )
         }
-        val plans = ConversionPriorityMemory.prioritize(context, ytdlpBucket, defaultPlans) { it.id }
+        val plans = if (hasManualPoToken) {
+            defaultPlans
+        } else {
+            ConversionPriorityMemory.prioritize(context, ytdlpBucket, defaultPlans) { it.id }
+        }
 
         val maxStagePct = if (rawAudioStage) 72 else 92
         val spanFactor = if (rawAudioStage) 0.62f else 0.82f
@@ -928,6 +949,20 @@ object SealYtDlpEngine {
                         }
                     }
                 }
+                if (isYouTube && !updateRetried && needsYtDlpBinaryUpdate(errDetail.message)) {
+                    updateRetried = true
+                    onProgress(11, "Updating yt-dlp binary to latest stable release…")
+                    val upd = updateYtDlp(context, preferNightly = false)
+                    if (upd.updated) {
+                        try {
+                            return runSingleAttempt("post_stable_update", plan)
+                        } catch (updErr: Exception) {
+                            if (isCancelled()) throw updErr
+                            lastError = updErr
+                            Log.w(TAG, "Post-stable-update retry failed: ${updErr.message}")
+                        }
+                    }
+                }
                 if (!isRetryableFormatOrClientError(errDetail)) {
                     throw errDetail
                 }
@@ -942,7 +977,7 @@ object SealYtDlpEngine {
         if (isYouTube && terminalError != null && !updateRetried && isRetryableFormatOrClientError(terminalError)) {
             updateRetried = true
             onProgress(11, "Updating yt-dlp for final recovery attempt…")
-            val upd = updateYtDlp(context, preferNightly = true)
+            val upd = updateYtDlp(context, preferNightly = false)
             if (upd.updated) {
                 return runSingleAttempt("post_update", plans.first())
             }

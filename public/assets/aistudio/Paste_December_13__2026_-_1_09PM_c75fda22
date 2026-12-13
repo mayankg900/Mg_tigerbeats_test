@@ -1,0 +1,950 @@
+1. app/src/main/java/com/mg/tigerbeats/studio/ConversionService.java
+package com.mg.tigerbeats.studio;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.media.MediaMetadataRetriever;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.provider.DocumentsContract;
+import android.provider.MediaStore;
+import android.util.Log;
+
+import androidx.core.app.NotificationCompat;
+
+import com.arthenica.ffmpegkit.FFmpegKit;
+import com.arthenica.ffmpegkit.FFmpegSession;
+import com.arthenica.ffmpegkit.ReturnCode;
+import com.yausername.ffmpeg.FFmpeg;
+import com.yausername.youtubedl_android.YoutubeDL;
+import com.yausername.youtubedl_android.YoutubeDLException;
+import com.yausername.youtubedl_android.YoutubeDLRequest;
+import com.yausername.youtubedl_android.YoutubeDLResponse;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * TigerBeats Studio — On-Device Conversion Engine (yt-dlp + FFmpegKit + PO Token)
+ * Supports:
+ *  - YouTube -> MP3 (128 / 192 / 320 kbps CBR via libmp3lame + optional 3-band EQ)
+ *  - YouTube -> MP4 (360p / 480p / 720p / 1080p with -movflags +faststart)
+ *  - Local Audio/Video -> MP3 / MP4 transcoding
+ *  - YouTube Proof-of-Origin (PO Token: mweb.gvs + mweb.player) & visitor_data injection
+ */
+public class ConversionService extends Service {
+    public static final String ACTION_START = "com.mg.tigerbeats.studio.ACTION_START_CONVERSION";
+    public static final String ACTION_CANCEL = "com.mg.tigerbeats.studio.ACTION_CANCEL_CONVERSION";
+    public static final String ACTION_SAVE_PO_TOKEN = "com.mg.tigerbeats.studio.ACTION_SAVE_PO_TOKEN";
+    public static final String ACTION_BROADCAST_UPDATE = "com.mg.tigerbeats.studio.CONVERSION_UPDATE";
+    public static final String PREFS_NAME = "conversion_service_prefs";
+
+    private static final String TAG = "TigerBeatsConverter";
+    private static final String CHANNEL_ID = "conversion_channel";
+    private static final int NOTIFICATION_ID = 9403;
+    private static volatile boolean active;
+
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final AtomicBoolean cancelled = new AtomicBoolean(false);
+    private volatile boolean running;
+    private volatile String ytProcessId;
+    private volatile File workingDirectory;
+    private PowerManager.WakeLock wakeLock;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        createChannel();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) return START_NOT_STICKY;
+
+        String action = intent.getAction();
+        if (ACTION_CANCEL.equals(action)) {
+            cancelCurrent();
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_SAVE_PO_TOKEN.equals(action)) {
+            savePoTokenConfig(
+                    intent.getStringExtra("gvs_po_token"),
+                    intent.getStringExtra("player_po_token"),
+                    intent.getStringExtra("visitor_data")
+            );
+            return START_NOT_STICKY;
+        }
+
+        if (!ACTION_START.equals(action)) return START_NOT_STICKY;
+
+        if (running) {
+            update("A conversion is already running.", 0, "error", null, null);
+            return START_NOT_STICKY;
+        }
+
+        running = true;
+        active = true;
+        cancelled.set(false);
+
+        PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
+        if (power != null) {
+            wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TigerBeats:Conversion");
+            wakeLock.acquire(TimeUnit.HOURS.toMillis(5));
+        }
+
+        startForeground(NOTIFICATION_ID, createNotification("Initializing yt-dlp & FFmpeg..."));
+
+        final String url = intent.getStringExtra("input");
+        final String source = intent.getStringExtra("source");
+        final String mode = intent.getStringExtra("mode");
+        final int bitrate = intent.getIntExtra("bitrate", 320);
+        final int height = intent.getIntExtra("quality", 720);
+        final String outputName = intent.getStringExtra("outName");
+
+        // Optional per-request PO Token override + EQ gains
+        final String reqGvsPoToken = intent.getStringExtra("poToken");
+        final String reqPlayerPoToken = intent.getStringExtra("playerPoToken");
+        final String reqVisitorData = intent.getStringExtra("visitorData");
+        final float eqLow = intent.getFloatExtra("eqLow", 0f);
+        final float eqMid = intent.getFloatExtra("eqMid", 0f);
+        final float eqHigh = intent.getFloatExtra("eqHigh", 0f);
+
+        executor.execute(() -> process(
+                url, source, mode, bitrate, height, outputName,
+                reqGvsPoToken, reqPlayerPoToken, reqVisitorData,
+                eqLow, eqMid, eqHigh
+        ));
+        return START_NOT_STICKY;
+    }
+
+    private void process(
+            String url, String source, String mode, int bitrate, int height, String outputName,
+            String reqGvsPoToken, String reqPlayerPoToken, String reqVisitorData,
+            float eqLow, float eqMid, float eqHigh
+    ) {
+        try {
+            if (mode == null) mode = "mp3";
+            String actualMode = mode.replace("yt-", "").replace("audio-", "").replace("video-", "");
+            if (!("mp3".equals(actualMode) || "mp4".equals(actualMode))) {
+                throw new IllegalArgumentException("Choose MP3 or MP4 output.");
+            }
+
+            workingDirectory = new File(getCacheDir(), "tigerbeats-" + System.currentTimeMillis());
+            if (!workingDirectory.mkdirs()) {
+                throw new IllegalStateException("Temporary storage is unavailable. Free up device space.");
+            }
+
+            File input;
+            String title;
+
+            if (source != null && !source.trim().isEmpty()) {
+                Uri uri = Uri.parse(source);
+                title = displayName(uri);
+                input = new File(workingDirectory, "input" + extension(title));
+                copyInput(uri, input);
+            } else {
+                String cleanUrl = normalizeYouTubeUrl(url);
+                validateYouTubeUrl(cleanUrl);
+                title = fetchVideoTitleOrFallback(cleanUrl, reqGvsPoToken, reqPlayerPoToken, reqVisitorData);
+                runYtDlp(cleanUrl, actualMode, height, reqGvsPoToken, reqPlayerPoToken, reqVisitorData);
+                input = downloadedSource("source.");
+                if (input == null) {
+                    throw new IllegalStateException("yt-dlp did not produce a media file.");
+                }
+            }
+
+            checkCancelled();
+
+            String requestedTitle = (outputName == null || outputName.trim().isEmpty()) ? title : outputName.trim();
+            String safeTitle = safeName(stripExtension(requestedTitle));
+            File output = new File(workingDirectory, safeTitle + "." + actualMode);
+
+            runFfmpeg(input, output, actualMode, bitrate, height, eqLow, eqMid, eqHigh);
+            checkCancelled();
+
+            if (!output.isFile() || output.length() <= 0) {
+                throw new IllegalStateException("FFmpeg produced an empty output file.");
+            }
+
+            update("Saving to Downloads/TigerBeatsStudio...", 98, "running", null, null);
+            String finalOutputName = safeTitle + "." + actualMode;
+            String mime = "mp3".equals(actualMode) ? "audio/mpeg" : "video/mp4";
+            Uri saved = saveToDownloads(output, finalOutputName, mime);
+            if (saved == null) {
+                throw new IllegalStateException("Android could not save the file to Downloads.");
+            }
+
+            remember(saved, finalOutputName, actualMode);
+            String folder = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString("download_tree_uri", "");
+            String location = (folder == null || folder.isEmpty()) ? "Downloads/TigerBeatsStudio" : "selected Android folder";
+            update("Completed · " + location + "/" + finalOutputName, 100, "complete", saved.toString(), finalOutputName);
+
+        } catch (CancelledException e) {
+            update("Conversion cancelled.", 0, "cancelled", null, null);
+        } catch (Exception e) {
+            Log.e(TAG, "On-device conversion failed", e);
+            update(friendlyError(e), 0, "error", null, null);
+        } finally {
+            deleteTree(workingDirectory);
+            workingDirectory = null;
+            ytProcessId = null;
+            running = false;
+            active = false;
+            releaseWakeLock();
+            stopForeground(true);
+            stopSelf();
+        }
+    }
+
+    private void initEngines() {
+        try {
+            YoutubeDL.getInstance().init(getApplicationContext());
+            FFmpeg.getInstance().init(getApplicationContext());
+        } catch (YoutubeDLException e) {
+            throw new IllegalStateException("yt-dlp / FFmpeg native binaries could not initialize.", e);
+        }
+    }
+
+    private String fetchVideoTitleOrFallback(
+            String url, String reqGvsPoToken, String reqPlayerPoToken, String reqVisitorData
+    ) {
+        try {
+            initEngines();
+            YoutubeDLRequest infoReq = new YoutubeDLRequest(url);
+            infoReq.addOption("--no-playlist");
+            infoReq.addOption("--no-warnings");
+            infoReq.addOption("--skip-download");
+            infoReq.addOption("--get-title");
+            applyPoTokenAndClientArgs(infoReq, reqGvsPoToken, reqPlayerPoToken, reqVisitorData);
+            YoutubeDLResponse resp = YoutubeDL.getInstance().execute(infoReq);
+            String outTitle = resp != null && resp.getOut() != null ? resp.getOut().trim() : "";
+            if (!outTitle.isEmpty()) {
+                return outTitle.split("\\r?\\n")[0].trim();
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Title fetch fallback used: " + e.getMessage());
+        }
+        return titleFromUrl(url);
+    }
+
+    private void runYtDlp(
+            String url, String mode, int height,
+            String reqGvsPoToken, String reqPlayerPoToken, String reqVisitorData
+    ) throws Exception {
+        initEngines();
+        update("Starting yt-dlp extraction...", 2, "running", null, null);
+
+        try {
+            if ("mp3".equals(mode)) {
+                YoutubeDLRequest audioReq = makeYtDlpRequest(
+                        url,
+                        new File(workingDirectory, "source.%(ext)s"),
+                        "bestaudio[ext=m4a]/bestaudio/best",
+                        reqGvsPoToken, reqPlayerPoToken, reqVisitorData
+                );
+                if (executeYtDlp(audioReq, 2, 72, "Extracting audio stream with yt-dlp") == null) {
+                    throw new IllegalStateException("yt-dlp returned no audio result.");
+                }
+            } else {
+                int maxHeight = Math.min(Math.max(height, 360), 1080);
+                String fmt = "bestvideo[height<=" + maxHeight + "][ext=mp4]+bestaudio[ext=m4a]/"
+                        + "bestvideo[height<=" + maxHeight + "]+bestaudio/"
+                        + "best[height<=" + maxHeight + "]/best";
+                YoutubeDLRequest videoReq = makeYtDlpRequest(
+                        url,
+                        new File(workingDirectory, "source.%(ext)s"),
+                        fmt,
+                        reqGvsPoToken, reqPlayerPoToken, reqVisitorData
+                );
+                if (executeYtDlp(videoReq, 2, 72, "Downloading video & audio (" + maxHeight + "p)") == null) {
+                    throw new IllegalStateException("yt-dlp returned no video stream.");
+                }
+            }
+            checkCancelled();
+            update("Stream acquired; starting FFmpeg conversion...", 75, "running", null, null);
+        } catch (Exception e) {
+            if (cancelled.get()) throw new CancelledException();
+            String msg = e.getMessage() == null ? "" : e.getMessage().toLowerCase(Locale.ROOT);
+            if (msg.contains("403") || msg.contains("po_token") || msg.contains("sign in to confirm")) {
+                throw new IllegalStateException(
+                        "YouTube blocked request (HTTP 403 / PO Token check). Set a fresh PO Token in Settings or update yt-dlp.", e
+                );
+            }
+            if (msg.contains("private video") || msg.contains("members-only")) {
+                throw new IllegalStateException("This video is private or members-only.", e);
+            }
+            throw new IllegalStateException("yt-dlp extraction failed: " + e.getMessage(), e);
+        }
+    }
+
+    private YoutubeDLRequest makeYtDlpRequest(
+            String url, File template, String format,
+            String reqGvsPoToken, String reqPlayerPoToken, String reqVisitorData
+    ) {
+        YoutubeDLRequest request = new YoutubeDLRequest(url);
+        request.addOption("--no-playlist");
+        request.addOption("--no-warnings");
+        request.addOption("--newline");
+        request.addOption("--no-mtime");
+        request.addOption("--socket-timeout", "20");
+        request.addOption("--retries", "3");
+        request.addOption("-o", template.getAbsolutePath());
+        request.addOption("-f", format);
+
+        applyPoTokenAndClientArgs(request, reqGvsPoToken, reqPlayerPoToken, reqVisitorData);
+        return request;
+    }
+
+    /**
+     * Injects YouTube Proof-of-Origin (PO Token) for GVS & Player requests alongside
+     * visitor_data and optimal player_client fallback chain (mweb / android_vr / web_safari).
+     */
+    private void applyPoTokenAndClientArgs(
+            YoutubeDLRequest request,
+            String reqGvsPoToken,
+            String reqPlayerPoToken,
+            String reqVisitorData
+    ) {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        String gvsToken = (reqGvsPoToken != null && !reqGvsPoToken.trim().isEmpty())
+                ? reqGvsPoToken.trim()
+                : prefs.getString("gvs_po_token", "").trim();
+        String playerToken = (reqPlayerPoToken != null && !reqPlayerPoToken.trim().isEmpty())
+                ? reqPlayerPoToken.trim()
+                : prefs.getString("player_po_token", "").trim();
+        String visitorData = (reqVisitorData != null && !reqVisitorData.trim().isEmpty())
+                ? reqVisitorData.trim()
+                : prefs.getString("visitor_data", "").trim();
+
+        StringBuilder extractorArgs = new StringBuilder();
+        if (!gvsToken.isEmpty() || !playerToken.isEmpty()) {
+            extractorArgs.append("youtube:player_client=default,mweb,android_vr");
+            StringBuilder potList = new StringBuilder();
+            if (!gvsToken.isEmpty()) {
+                potList.append("mweb.gvs+").append(gvsToken);
+            }
+            if (!playerToken.isEmpty()) {
+                if (potList.length() > 0) potList.append(",");
+                potList.append("mweb.player+").append(playerToken);
+            }
+            extractorArgs.append(";po_token=").append(potList);
+            if (!visitorData.isEmpty()) {
+                extractorArgs.append(";visitor_data=").append(visitorData);
+            }
+        } else {
+            extractorArgs.append("youtube:player_client=android_vr,web_safari,default");
+            if (!visitorData.isEmpty()) {
+                extractorArgs.append(";visitor_data=").append(visitorData);
+            }
+        }
+        request.addOption("--extractor-args", extractorArgs.toString());
+
+        File cookiesFile = new File(getFilesDir(), "youtube_cookies.txt");
+        if (cookiesFile.isFile() && cookiesFile.length() > 0) {
+            request.addOption("--cookies", cookiesFile.getAbsolutePath());
+        }
+    }
+
+    private YoutubeDLResponse executeYtDlp(
+            YoutubeDLRequest request, int progressBase, int progressSpan, String progressMessage
+    ) throws Exception {
+        ytProcessId = "tigerbeats-" + System.currentTimeMillis();
+        try {
+            return executeYtDlpOnce(request, progressBase, progressSpan, progressMessage);
+        } catch (Exception e) {
+            if (cancelled.get()) throw new CancelledException();
+            String message = e.getMessage() == null ? "" : e.getMessage().toLowerCase(Locale.ROOT);
+            if (!message.contains("page needs to be reloaded")
+                    && !message.contains("precondition check failed")
+                    && !message.contains("unable to extract")
+                    && !message.contains("signature extraction failed")) {
+                throw e;
+            }
+            update("Updating yt-dlp binary to latest stable release...", progressBase, "running", null, null);
+            YoutubeDL.getInstance().updateYoutubeDL(getApplicationContext(), YoutubeDL.UpdateChannel._STABLE);
+            checkCancelled();
+            update("Retrying extraction with updated yt-dlp...", progressBase, "running", null, null);
+            ytProcessId = "tigerbeats-retry-" + System.currentTimeMillis();
+            return executeYtDlpOnce(request, progressBase, progressSpan, progressMessage);
+        } finally {
+            ytProcessId = null;
+        }
+    }
+
+    private YoutubeDLResponse executeYtDlpOnce(
+            YoutubeDLRequest request, int progressBase, int progressSpan, String progressMessage
+    ) throws Exception {
+        return YoutubeDL.getInstance().execute(request, ytProcessId, (progress, etaInSeconds, line) -> {
+            float value = progress != null ? progress.floatValue() : 0f;
+            if (!cancelled.get()) {
+                int pct = Math.max(2, Math.min(74, progressBase + Math.round(value * progressSpan / 100f)));
+                update(progressMessage + " (" + Math.round(value) + "%)", pct, "running", null, null);
+            }
+            return kotlin.Unit.INSTANCE;
+        });
+    }
+
+    /**
+     * Transcodes extracted stream via FFmpegKit:
+     *  - MP3: libmp3lame CBR (128k / 192k / 320k) + optional 3-Band EQ filter chain
+     *  - MP4: H.264/MPEG4 + AAC 192k with +faststart atom
+     */
+    private void runFfmpeg(
+            File input, File output, String mode, int bitrate, int height,
+            float eqLow, float eqMid, float eqHigh
+    ) throws Exception {
+        int safeBitrate = (bitrate == 128 || bitrate == 192 || bitrate == 320) ? bitrate : 320;
+        long totalDurationMs = durationMs(input);
+
+        String cmd;
+        if ("mp3".equals(mode)) {
+            update("Encoding " + safeBitrate + "kbps MP3 with FFmpeg...", 78, "running", null, null);
+            StringBuilder af = new StringBuilder();
+            if (Math.abs(eqLow) > 0.05f || Math.abs(eqMid) > 0.05f || Math.abs(eqHigh) > 0.05f) {
+                af.append(String.format(
+                        Locale.US,
+                        "-af \"equalizer=f=80:t=q:w=1:g=%.1f,equalizer=f=2500:t=q:w=1:g=%.1f,equalizer=f=12000:t=q:w=1:g=%.1f\" ",
+                        eqLow, eqMid, eqHigh
+                ));
+            }
+            cmd = String.format(
+                    Locale.US,
+                    "-y -i %s -vn %s-c:a libmp3lame -b:a %dk -ar 48000 -id3v2_version 3 %s",
+                    quote(input.getAbsolutePath()),
+                    af.toString(),
+                    safeBitrate,
+                    quote(output.getAbsolutePath())
+            );
+        } else {
+            int safeHeight = Math.min(Math.max(height, 360), 1080);
+            update("Muxing " + safeHeight + "p MP4 with FFmpeg...", 78, "running", null, null);
+            if (input.getName().toLowerCase(Locale.ROOT).endsWith(".mp4")) {
+                cmd = String.format(
+                        Locale.US,
+                        "-y -i %s -c copy -movflags +faststart %s",
+                        quote(input.getAbsolutePath()),
+                        quote(output.getAbsolutePath())
+                );
+            } else {
+                cmd = String.format(
+                        Locale.US,
+                        "-y -i %s -vf \"scale=-2:min(ih\\,%d)\" -c:v mpeg4 -q:v 3 -c:a aac -b:a 192k -movflags +faststart %s",
+                        quote(input.getAbsolutePath()),
+                        safeHeight,
+                        quote(output.getAbsolutePath())
+                );
+            }
+        }
+
+        FFmpegSession session = FFmpegKit.executeAsync(cmd, completeSession -> {}, log -> {}, statistics -> {
+            if (!cancelled.get() && totalDurationMs > 0 && statistics != null) {
+                double timeMs = statistics.getTime();
+                int ratio = (int) Math.min(96, 78 + Math.round((timeMs / totalDurationMs) * 18.0));
+                update("FFmpeg encoding (" + ratio + "%)", ratio, "running", null, null);
+            }
+        });
+
+        while (session.getReturnCode() == null) {
+            if (cancelled.get()) {
+                FFmpegKit.cancel(session.getSessionId());
+                throw new CancelledException();
+            }
+            Thread.sleep(150);
+        }
+
+        if (!ReturnCode.isSuccess(session.getReturnCode())) {
+            throw new IllegalStateException("FFmpeg encoding failed (code " + session.getReturnCode() + ").");
+        }
+    }
+
+    private void savePoTokenConfig(String gvsToken, String playerToken, String visitorData) {
+        SharedPreferences.Editor ed = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit();
+        if (gvsToken != null) ed.putString("gvs_po_token", gvsToken.trim());
+        if (playerToken != null) ed.putString("player_po_token", playerToken.trim());
+        if (visitorData != null) ed.putString("visitor_data", visitorData.trim());
+        ed.apply();
+    }
+
+    private File downloadedSource(String prefix) {
+        File[] files = workingDirectory.listFiles((dir, name) -> name.startsWith(prefix) && !name.endsWith(".part"));
+        if (files != null) {
+            for (File file : files) {
+                if (file.isFile() && file.length() > 0) return file;
+            }
+        }
+        return null;
+    }
+
+    private Uri saveToDownloads(File file, String name, String mime) throws Exception {
+        String selectedTree = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString("download_tree_uri", "");
+        if (selectedTree != null && !selectedTree.isEmpty()) {
+            return saveToTree(Uri.parse(selectedTree), file, name, mime);
+        }
+        if (Build.VERSION.SDK_INT < 29) {
+            return saveToLegacyDownloads(file, name, mime);
+        }
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/TigerBeatsStudio");
+        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+        Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+        if (uri == null) return null;
+
+        boolean done = false;
+        try (InputStream in = new FileInputStream(file);
+             OutputStream out = getContentResolver().openOutputStream(uri, "w")) {
+            if (out == null) throw new IllegalStateException("Could not open Downloads output stream.");
+            byte[] buffer = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buffer)) >= 0) {
+                checkCancelled();
+                out.write(buffer, 0, n);
+            }
+            out.flush();
+            ContentValues ready = new ContentValues();
+            ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            getContentResolver().update(uri, ready, null, null);
+            done = true;
+            return uri;
+        } finally {
+            if (!done) getContentResolver().delete(uri, null, null);
+        }
+    }
+
+    private Uri saveToTree(Uri treeUri, File file, String name, String mime) throws Exception {
+        String documentId = DocumentsContract.getTreeDocumentId(treeUri);
+        Uri parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId);
+        Uri destination = DocumentsContract.createDocument(getContentResolver(), parent, mime, name);
+        if (destination == null) throw new IllegalStateException("Could not create document in selected folder.");
+        boolean done = false;
+        try (InputStream in = new FileInputStream(file);
+             OutputStream out = getContentResolver().openOutputStream(destination, "w")) {
+            if (out == null) throw new IllegalStateException("Could not open selected folder.");
+            byte[] buffer = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buffer)) >= 0) {
+                checkCancelled();
+                out.write(buffer, 0, n);
+            }
+            out.flush();
+            done = true;
+            return destination;
+        } finally {
+            if (!done) {
+                try { DocumentsContract.deleteDocument(getContentResolver(), destination); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private Uri saveToLegacyDownloads(File file, String name, String mime) throws Exception {
+        File directory = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "TigerBeatsStudio");
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw new IllegalStateException("Could not create Downloads/TigerBeatsStudio.");
+        }
+        File destination = new File(directory, name);
+        try (InputStream in = new FileInputStream(file); OutputStream out = new FileOutputStream(destination)) {
+            byte[] buffer = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buffer)) >= 0) {
+                checkCancelled();
+                out.write(buffer, 0, n);
+            }
+        }
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DATA, destination.getAbsolutePath());
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        values.put(MediaStore.MediaColumns.TITLE, stripExtension(name));
+        values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+        values.put(MediaStore.MediaColumns.SIZE, destination.length());
+        values.put(MediaStore.MediaColumns.DATE_ADDED, System.currentTimeMillis() / 1000L);
+        Uri collection = mime.startsWith("video/")
+                ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                : MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+        return getContentResolver().insert(collection, values);
+    }
+
+    private void copyInput(Uri uri, File destination) throws Exception {
+        long size = -1;
+        try (Cursor cursor = getContentResolver().query(uri, new String[]{MediaStore.MediaColumns.SIZE}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) size = cursor.getLong(0);
+        }
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             OutputStream out = new FileOutputStream(destination)) {
+            if (in == null) throw new IllegalStateException("Could not open selected local media.");
+            byte[] buffer = new byte[64 * 1024];
+            int n;
+            long copied = 0;
+            while ((n = in.read(buffer)) >= 0) {
+                checkCancelled();
+                out.write(buffer, 0, n);
+                copied += n;
+                if (size > 0) {
+                    update("Reading selected file", (int) Math.min(10, 1 + copied * 9 / size), "running", null, null);
+                }
+            }
+        }
+    }
+
+    private String displayName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri, new String[]{MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) return cursor.getString(0);
+        } catch (Exception ignored) {}
+        return uri.getLastPathSegment() == null ? "Local_Media" : uri.getLastPathSegment();
+    }
+
+    private static String normalizeYouTubeUrl(String raw) {
+        if (raw == null) return "";
+        String trimmed = raw.trim();
+        if (trimmed.matches("^[A-Za-z0-9_-]{11}$")) {
+            return "https://www.youtube.com/watch?v=" + trimmed;
+        }
+        return trimmed;
+    }
+
+    private static String titleFromUrl(String value) {
+        Uri uri = Uri.parse(value);
+        String id = uri.getQueryParameter("v");
+        if (id == null || id.isEmpty()) id = uri.getLastPathSegment();
+        return (id == null || id.isEmpty()) ? "YouTube_Audio" : "YouTube_" + id;
+    }
+
+    private static String extension(String name) {
+        int dot = name.lastIndexOf('.');
+        return (dot > 0 && name.length() - dot < 10)
+                ? name.substring(dot).replaceAll("[^.A-Za-z0-9]", "")
+                : ".media";
+    }
+
+    private static String stripExtension(String name) {
+        int dot = name.lastIndexOf('.');
+        return dot > 0 ? name.substring(0, dot) : name;
+    }
+
+    private static String safeName(String name) {
+        String safe = (name == null ? "TigerBeats_Export" : name)
+                .replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_")
+                .trim();
+        if (safe.isEmpty()) safe = "TigerBeats_Export";
+        return safe.substring(0, Math.min(100, safe.length()));
+    }
+
+    private static String quote(String value) {
+        return "\"" + value.replace("\"", "\\\"") + "\"";
+    }
+
+    private static void validateYouTubeUrl(String value) {
+        if (value == null || value.isEmpty()) {
+            throw new IllegalArgumentException("Enter a YouTube video URL.");
+        }
+        Uri uri = Uri.parse(value);
+        String host = uri.getHost();
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null
+                || !(host.equalsIgnoreCase("youtu.be")
+                || host.equalsIgnoreCase("youtube.com")
+                || host.endsWith(".youtube.com"))) {
+            throw new IllegalArgumentException("Use a valid https YouTube video link.");
+        }
+        if (uri.getQueryParameter("list") != null || (uri.getPath() != null && uri.getPath().contains("playlist"))) {
+            throw new IllegalArgumentException("Playlists are not supported. Paste a single video URL.");
+        }
+    }
+
+    private static long durationMs(File file) {
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(file.getAbsolutePath());
+            String value = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            return value == null ? 0 : Long.parseLong(value);
+        } catch (Exception ignored) {
+            return 0;
+        } finally {
+            try { retriever.release(); } catch (Exception ignored) {}
+        }
+    }
+
+    private static String friendlyError(Exception e) {
+        String message = e.getMessage();
+        if (message == null || message.trim().isEmpty()) {
+            return "Conversion failed. Try another link or quality setting.";
+        }
+        String lower = message.toLowerCase(Locale.ROOT);
+        if (lower.contains("no space") || lower.contains("enospc")) {
+            return "Not enough free storage on device.";
+        }
+        if (lower.contains("permission") || lower.contains("denied")) {
+            return "Android could not access this file.";
+        }
+        return message;
+    }
+
+    private void checkCancelled() throws CancelledException {
+        if (cancelled.get()) throw new CancelledException();
+    }
+
+    private void remember(Uri uri, String name, String mode) {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        JSONArray old;
+        try {
+            old = new JSONArray(prefs.getString("conversion_history", "[]"));
+        } catch (Exception e) {
+            old = new JSONArray();
+        }
+        JSONArray rows = new JSONArray();
+        JSONObject item = new JSONObject();
+        try {
+            item.put("uri", uri.toString());
+            item.put("name", name);
+            item.put("mode", mode);
+            item.put("date", System.currentTimeMillis());
+            rows.put(item);
+            for (int i = 0; i < old.length() && i < 39; i++) {
+                rows.put(old.getJSONObject(i));
+            }
+            prefs.edit().putString("conversion_history", rows.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    private void update(String message, int value, String state, String uri, String name) {
+        SharedPreferences.Editor snapshot = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit();
+        snapshot.putString("message", message == null ? "" : message)
+                .putInt("progress", value)
+                .putString("state", state == null ? "" : state)
+                .putString("uri", "complete".equals(state) && uri != null ? uri : "")
+                .putString("name", "complete".equals(state) && name != null ? name : "")
+                .apply();
+
+        Intent event = new Intent(ACTION_BROADCAST_UPDATE)
+                .setPackage(getPackageName())
+                .putExtra("message", message)
+                .putExtra("progress", value)
+                .putExtra("state", state);
+        if (uri != null) event.putExtra("uri", uri);
+        if (name != null) event.putExtra("name", name);
+        sendBroadcast(event);
+
+        if ("running".equals(state)) {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) manager.notify(NOTIFICATION_ID, createNotification(message));
+        }
+    }
+
+    private Notification createNotification(String text) {
+        Intent cancelIntent = new Intent(this, ConversionService.class).setAction(ACTION_CANCEL);
+        PendingIntent cancelPi = PendingIntent.getService(
+                this, 9404, cancelIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        return new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setContentTitle("TigerBeats Studio Converter")
+                .setContentText(text)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setOngoing(true)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelPi)
+                .build();
+    }
+
+    private void createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) {
+                manager.createNotificationChannel(
+                        new NotificationChannel(CHANNEL_ID, "TigerBeats Conversion", NotificationManager.IMPORTANCE_LOW)
+                );
+            }
+        }
+    }
+
+    static boolean isConversionRunning() {
+        return active;
+    }
+
+    private void cancelCurrent() {
+        cancelled.set(true);
+        String id = ytProcessId;
+        if (id != null) {
+            try { YoutubeDL.getInstance().destroyProcessById(id); } catch (Exception ignored) {}
+        }
+    }
+
+    private void releaseWakeLock() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        } catch (Exception ignored) {}
+        wakeLock = null;
+    }
+
+    private static void deleteTree(File dir) {
+        if (dir == null || !dir.exists()) return;
+        File[] list = dir.listFiles();
+        if (list != null) {
+            for (File file : list) {
+                if (file.isDirectory()) deleteTree(file);
+                else try { file.delete(); } catch (Exception ignored) {}
+            }
+        }
+        try { dir.delete(); } catch (Exception ignored) {}
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public void onDestroy() {
+        if (!running) active = false;
+        releaseWakeLock();
+        executor.shutdownNow();
+        super.onDestroy();
+    }
+
+    private static final class CancelledException extends Exception {}
+}
+
+2. MainActivity.java — Add Inside AndroidDawBridge
+        @JavascriptInterface
+        public void setYouTubePoToken(String gvsPoToken, String playerPoToken, String visitorData) {
+            Intent svc = new Intent(MainActivity.this, ConversionService.class);
+            svc.setAction(ConversionService.ACTION_SAVE_PO_TOKEN);
+            svc.putExtra("gvs_po_token", gvsPoToken != null ? gvsPoToken : "");
+            svc.putExtra("player_po_token", playerPoToken != null ? playerPoToken : "");
+            svc.putExtra("visitor_data", visitorData != null ? visitorData : "");
+            startService(svc);
+        }
+
+        @JavascriptInterface
+        public String getYouTubePoTokenConfig() {
+            SharedPreferences prefs = getSharedPreferences(ConversionService.PREFS_NAME, MODE_PRIVATE);
+            try {
+                JSONObject obj = new JSONObject();
+                obj.put("gvs_po_token", prefs.getString("gvs_po_token", ""));
+                obj.put("player_po_token", prefs.getString("player_po_token", ""));
+                obj.put("visitor_data", prefs.getString("visitor_data", ""));
+                return obj.toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean startNativeConversionWithPoToken(
+                String input, String mode, int bitrate, int quality, String outName,
+                String gvsPoToken, String playerPoToken, String visitorData,
+                float eqLow, float eqMid, float eqHigh
+        ) {
+            if (input == null || input.trim().isEmpty()) return false;
+            Intent svc = new Intent(MainActivity.this, ConversionService.class);
+            svc.setAction(ConversionService.ACTION_START);
+            svc.putExtra("input", input.trim());
+            svc.putExtra("mode", mode != null ? mode : "yt-mp3");
+            svc.putExtra("bitrate", bitrate);
+            svc.putExtra("quality", quality);
+            svc.putExtra("outName", outName != null ? outName : "");
+            svc.putExtra("poToken", gvsPoToken != null ? gvsPoToken : "");
+            svc.putExtra("playerPoToken", playerPoToken != null ? playerPoToken : "");
+            svc.putExtra("visitorData", visitorData != null ? visitorData : "");
+            svc.putExtra("eqLow", eqLow);
+            svc.putExtra("eqMid", eqMid);
+            svc.putExtra("eqHigh", eqHigh);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(svc);
+            } else {
+                startService(svc);
+            }
+            return true;
+        }
+
+        @JavascriptInterface
+        public void updateYtDlpEngineAsync() {
+            bgExecutor.submit(() -> {
+                try {
+                    com.yausername.youtubedl_android.YoutubeDL.getInstance().init(getApplicationContext());
+                    Object status = com.yausername.youtubedl_android.YoutubeDL.getInstance().updateYoutubeDL(
+                            getApplicationContext(),
+                            com.yausername.youtubedl_android.YoutubeDL.UpdateChannel._STABLE
+                    );
+                    String msg = "yt-dlp engine status: " + (status != null ? status.toString() : "UP_TO_DATE");
+                    String js = "if(window.onNativeConversionUpdate){window.onNativeConversionUpdate("
+                            + JSONObject.quote(msg) + ",'info',100,'','');}";
+                    webView.post(() -> webView.evaluateJavascript(js, null));
+                } catch (Exception e) {
+                    String js = "if(window.onNativeConversionUpdate){window.onNativeConversionUpdate("
+                            + JSONObject.quote("yt-dlp update error: " + e.getMessage()) + ",'error',0,'','');}";
+                    webView.post(() -> webView.evaluateJavascript(js, null));
+                }
+            });
+        }
+
+3. app/build.gradle
+android {
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+}
+
+dependencies {
+    def ytdlpVersion = "0.18.0"
+    implementation "io.github.junkfood02.youtubedl-android:library:${ytdlpVersion}"
+    implementation "io.github.junkfood02.youtubedl-android:ffmpeg:${ytdlpVersion}"
+    implementation "com.arthenica:ffmpeg-kit-full-gpl:6.0-2"
+}
+
+4. AndroidManifest.xml (Inside <application android:extractNativeLibs="true" ...>)
+        <service
+            android:name=".ConversionService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|mediaPlayback" />
+
+5. assets/index.html — JS Bridge Helpers (PO Token + Conversion Dispatcher)
+function saveAndroidPoToken(gvsPoToken, playerPoToken, visitorData) {
+  localStorage.setItem('tb_gvs_po_token', gvsPoToken || '');
+  localStorage.setItem('tb_player_po_token', playerPoToken || '');
+  localStorage.setItem('tb_visitor_data', visitorData || '');
+  if (window.AndroidBridge && typeof window.AndroidBridge.setYouTubePoToken === 'function') {
+    window.AndroidBridge.setYouTubePoToken(gvsPoToken || '', playerPoToken || '', visitorData || '');
+  }
+}
+
+function startTigerBeatsOnDeviceConversion(url, mode = 'yt-mp3', bitrate = 320, quality = 720, outName = '', eq = { low: 0, mid: 0, high: 0 }) {
+  const gvsToken = localStorage.getItem('tb_gvs_po_token') || '';
+  const playerToken = localStorage.getItem('tb_player_po_token') || '';
+  const visitorData = localStorage.getItem('tb_visitor_data') || '';
+
+  if (window.AndroidBridge && typeof window.AndroidBridge.startNativeConversionWithPoToken === 'function') {
+    return window.AndroidBridge.startNativeConversionWithPoToken(
+      url, mode, bitrate, quality, outName,
+      gvsToken, playerToken, visitorData,
+      eq.low || 0, eq.mid || 0, eq.high || 0
+    );
+  }
+  if (window.AndroidBridge && typeof window.AndroidBridge.startNativeConversion === 'function') {
+    return window.AndroidBridge.startNativeConversion(url, mode, bitrate, quality, outName);
+  }
+  return false;
+}

@@ -1781,6 +1781,115 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun setYouTubePoToken(gvsPoToken: String?, playerPoToken: String?, visitorData: String?) {
+            PoTokenManager.save(
+                context = this@MainActivity,
+                poToken = gvsPoToken,
+                visitorData = visitorData,
+                source = "manual_override",
+                isManual = true,
+                playerPoToken = playerPoToken
+            )
+        }
+
+        @JavascriptInterface
+        fun getYouTubePoTokenConfig(): String {
+            val cached = PoTokenManager.getCached(this@MainActivity)
+            return JSONObject()
+                .put("gvs_po_token", cached.poToken.orEmpty())
+                .put("player_po_token", cached.playerPoToken.orEmpty())
+                .put("visitor_data", cached.visitorData.orEmpty())
+                .toString()
+        }
+
+        @JavascriptInterface
+        fun startNativeConversionWithPoToken(
+            input: String?,
+            mode: String?,
+            bitrate: Int,
+            quality: Int,
+            outName: String?,
+            gvsPoToken: String?,
+            playerPoToken: String?,
+            visitorData: String?,
+            eqLow: Float,
+            eqMid: Float,
+            eqHigh: Float
+        ): Boolean {
+            lastConversionStartError = ""
+            val trimmedInput = input?.trim().orEmpty()
+            if (trimmedInput.isEmpty()) {
+                lastConversionStartError = "Enter a YouTube link first."
+                return false
+            }
+            val link = MediaLink.canonicalOrDirectMedia(trimmedInput)
+            if (link == null) {
+                lastConversionStartError = "Unsupported URL. Paste a valid YouTube link or direct HTTPS media URL."
+                return false
+            }
+            if (!hasLegacyWritePermission()) {
+                lastConversionStartError = "Storage permission is required on Android 7–9. Allow permission and retry."
+                runOnUiThread { requestLegacyWritePermissionForExport() }
+                return false
+            }
+            if (ConversionService.isConversionRunning()) {
+                lastConversionStartError = "Another conversion is currently running. Wait for it to finish or tap Cancel."
+                return false
+            }
+            val svc = Intent(this@MainActivity, ConversionService::class.java)
+                .setAction(ConversionService.ACTION_START)
+                .putExtra("input", link)
+                .putExtra("mode", mode?.trim()?.lowercase(Locale.ROOT).takeIf { !it.isNullOrEmpty() } ?: "yt-mp3")
+                .putExtra("bitrate", bitrate)
+                .putExtra("quality", quality)
+                .putExtra("outName", outName.orEmpty().take(200))
+                .putExtra("poToken", gvsPoToken.orEmpty().trim())
+                .putExtra("playerPoToken", playerPoToken.orEmpty().trim())
+                .putExtra("visitorData", visitorData.orEmpty().trim())
+                .putExtra("eqLow", eqLow)
+                .putExtra("eqMid", eqMid)
+                .putExtra("eqHigh", eqHigh)
+            return try {
+                ContextCompat.startForegroundService(this@MainActivity, svc)
+                true
+            } catch (_: Exception) {
+                try {
+                    startService(svc)
+                    true
+                } catch (fallbackErr: Exception) {
+                    lastConversionStartError = "Android blocked converter launch (${fallbackErr.javaClass.simpleName})."
+                    false
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun updateYtDlpEngineAsync() {
+            bgExecutor.submit {
+                try {
+                    val upd = SealYtDlpEngine.updateYtDlp(applicationContext, preferNightly = false)
+                    val statusJson = SealYtDlpEngine.statusJson(applicationContext)
+                    val msg = upd.message
+                    webView?.post {
+                        webView?.evaluateJavascript(
+                            "if(window.onSealEngineStatus){window.onSealEngineStatus($statusJson);}" +
+                                "if(window.onNativeConversionUpdate){window.onNativeConversionUpdate(${JSONObject.quote(msg)},'info',100,'','');}",
+                            null
+                        )
+                    }
+                } catch (e: Exception) {
+                    val errMsg = "yt-dlp update error: ${e.message ?: e.javaClass.simpleName}"
+                    webView?.post {
+                        webView?.evaluateJavascript(
+                            "if(window.onNativeConversionUpdate){window.onNativeConversionUpdate(${JSONObject.quote(errMsg)},'error',0,'','');}",
+                            null
+                        )
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun probeLocalMediaAsync(uriStr: String?) {
             val trimmed = uriStr?.trim().orEmpty()
             if (trimmed.isEmpty() || !contentUri(trimmed)) return
