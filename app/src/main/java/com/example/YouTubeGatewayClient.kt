@@ -1166,7 +1166,49 @@ object YouTubeGatewayClient {
         return out
     }
 
-    /** Pure JSON parser for Cobalt v10 API stream responses (`status == "tunnel" | "redirect"`). */
+    /**
+     * Builds an official Cobalt v10/v11 API `POST /` JSON request payload supporting
+     * 360p–2160p/max video quality, automatic H.264 (<=1080p) / VP9 (>1080p) codec selection,
+     * `youtubeBetterAudio`, and `localProcessing: "preferred"` so HD streams can be muxed on-device.
+     */
+    fun buildCobaltRequestPayload(
+        url: String,
+        wantVideo: Boolean,
+        maxHeight: Int
+    ): JSONObject {
+        val payload = JSONObject()
+            .put("url", url)
+            .put("downloadMode", if (wantVideo) "auto" else "audio")
+            .put("filenameStyle", "pretty")
+            .put("localProcessing", "preferred")
+        if (!wantVideo) {
+            payload.put("audioFormat", "best")
+            payload.put("audioBitrate", "320")
+            payload.put("youtubeBetterAudio", true)
+        } else {
+            val q = when {
+                maxHeight <= 0 -> "max"
+                maxHeight <= 360 -> "360"
+                maxHeight <= 480 -> "480"
+                maxHeight <= 720 -> "720"
+                maxHeight <= 1080 -> "1080"
+                maxHeight <= 1440 -> "1440"
+                else -> "2160"
+            }
+            payload.put("videoQuality", q)
+            payload.put("youtubeVideoCodec", if (maxHeight > 1080) "vp9" else "h264")
+            payload.put("youtubeVideoContainer", "mp4")
+        }
+        return payload
+    }
+
+    /**
+     * Pure JSON parser for Cobalt v10/v11 API stream responses:
+     * - `tunnel` / `redirect`: direct media stream URL
+     * - `local-processing` (`merge` / `remux` / `audio` / `proxy` / `mute`): single or paired
+     *   video+audio tunnel URLs ready for on-device FFmpeg stream-copy muxing
+     * - `picker`: selects audio stream or first playable video item
+     */
     fun parseCobaltStreamResponse(
         body: String,
         fallbackTitle: String,
@@ -1174,34 +1216,140 @@ object YouTubeGatewayClient {
     ): ResolvedStream? {
         return try {
             val json = JSONObject(body)
-            val status = json.optString("status").lowercase()
-            if (status != "tunnel" && status != "redirect") return null
-            val url = json.optString("url").trim()
-            if (!url.startsWith("https://")) return null
-            val rawFilename = json.optString("filename").trim()
-            val cleanTitle = rawFilename
-                .substringBeforeLast('.')
-                .replace('_', ' ')
-                .trim()
-                .ifBlank { fallbackTitle }
-            val ext = rawFilename.substringAfterLast('.', "").lowercase()
-            val mime = when {
-                wantVideo -> "video/mp4"
-                ext == "mp3" -> "audio/mpeg"
-                ext == "opus" || ext == "ogg" -> "audio/ogg"
-                ext == "webm" -> "audio/webm"
-                ext == "wav" -> "audio/wav"
-                else -> "audio/mp4"
+            val status = json.optString("status").trim().lowercase()
+            when (status) {
+                "tunnel", "redirect" -> {
+                    val url = json.optString("url").trim()
+                    if (!url.startsWith("https://")) return null
+                    val rawFilename = json.optString("filename").trim()
+                    val cleanTitle = rawFilename
+                        .substringBeforeLast('.')
+                        .replace('_', ' ')
+                        .trim()
+                        .ifBlank { fallbackTitle }
+                    val ext = rawFilename.substringAfterLast('.', "").lowercase()
+                    val mime = when {
+                        wantVideo -> "video/mp4"
+                        ext == "mp3" -> "audio/mpeg"
+                        ext == "opus" || ext == "ogg" -> "audio/ogg"
+                        ext == "webm" -> "audio/webm"
+                        ext == "wav" -> "audio/wav"
+                        else -> "audio/mp4"
+                    }
+                    ResolvedStream(
+                        streamUrl = url,
+                        title = cleanTitle,
+                        author = "YouTube",
+                        mimeType = mime,
+                        gatewayName = "Cobalt Zero-Login Tunnel",
+                        userAgent = UA_CHROME_MOBILE,
+                        contentLength = -1L
+                    )
+                }
+                "local-processing" -> {
+                    val tunnelsArr = json.optJSONArray("tunnel") ?: return null
+                    val tunnels = ArrayList<String>()
+                    for (i in 0 until tunnelsArr.length()) {
+                        val u = tunnelsArr.optString(i).trim()
+                        if (u.startsWith("https://")) tunnels.add(u)
+                    }
+                    if (tunnels.isEmpty()) return null
+                    val lpType = json.optString("type").trim().lowercase()
+                    val outputObj = json.optJSONObject("output")
+                    val metaObj = outputObj?.optJSONObject("metadata")
+                    val rawFilename = outputObj?.optString("filename").orEmpty().trim()
+                    val metaTitle = metaObj?.optString("title").orEmpty().trim()
+                    val metaAuthor = metaObj?.optString("artist").orEmpty()
+                        .ifBlank { metaObj?.optString("author").orEmpty() }
+                        .trim()
+                        .ifBlank { "YouTube" }
+                    val cleanTitle = metaTitle.ifBlank {
+                        rawFilename.substringBeforeLast('.').replace('_', ' ').trim()
+                    }.ifBlank { fallbackTitle }
+                    val outputMime = outputObj?.optString("type").orEmpty().trim().lowercase()
+
+                    if (wantVideo && lpType == "merge" && tunnels.size >= 2) {
+                        ResolvedStream(
+                            streamUrl = tunnels[0],
+                            title = cleanTitle,
+                            author = metaAuthor,
+                            mimeType = outputMime.ifBlank { "video/mp4" },
+                            gatewayName = "Cobalt Local-Merge Tunnel",
+                            userAgent = UA_CHROME_MOBILE,
+                            contentLength = -1L,
+                            pairedAudioUrl = tunnels[1]
+                        )
+                    } else {
+                        val chosenUrl = if (!wantVideo && lpType == "merge" && tunnels.size >= 2) {
+                            tunnels[1]
+                        } else {
+                            tunnels[0]
+                        }
+                        val ext = rawFilename.substringAfterLast('.', "").lowercase()
+                        val mime = when {
+                            outputMime.isNotBlank() && (wantVideo == outputMime.startsWith("video/")) -> outputMime
+                            wantVideo -> "video/mp4"
+                            ext == "mp3" -> "audio/mpeg"
+                            ext == "opus" || ext == "ogg" -> "audio/ogg"
+                            ext == "webm" -> "audio/webm"
+                            ext == "wav" -> "audio/wav"
+                            else -> "audio/mp4"
+                        }
+                        ResolvedStream(
+                            streamUrl = chosenUrl,
+                            title = cleanTitle,
+                            author = metaAuthor,
+                            mimeType = mime,
+                            gatewayName = "Cobalt Local-Processing Tunnel",
+                            userAgent = UA_CHROME_MOBILE,
+                            contentLength = -1L
+                        )
+                    }
+                }
+                "picker" -> {
+                    if (!wantVideo) {
+                        val pickerAudio = json.optString("audio").trim()
+                        if (pickerAudio.startsWith("https://")) {
+                            val rawName = json.optString("audioFilename").trim()
+                            val cleanTitle = rawName.substringBeforeLast('.').replace('_', ' ').trim().ifBlank { fallbackTitle }
+                            return ResolvedStream(
+                                streamUrl = pickerAudio,
+                                title = cleanTitle,
+                                author = "YouTube",
+                                mimeType = "audio/mp4",
+                                gatewayName = "Cobalt Zero-Login Picker",
+                                userAgent = UA_CHROME_MOBILE,
+                                contentLength = -1L
+                            )
+                        }
+                    }
+                    val items = json.optJSONArray("picker") ?: return null
+                    var pickedUrl: String? = null
+                    for (i in 0 until items.length()) {
+                        val item = items.optJSONObject(i) ?: continue
+                        val u = item.optString("url").trim()
+                        if (!u.startsWith("https://")) continue
+                        val itemType = item.optString("type").lowercase()
+                        if (wantVideo && itemType == "video") {
+                            pickedUrl = u
+                            break
+                        }
+                        if (pickedUrl == null) pickedUrl = u
+                    }
+                    pickedUrl?.let { u ->
+                        ResolvedStream(
+                            streamUrl = u,
+                            title = fallbackTitle,
+                            author = "YouTube",
+                            mimeType = if (wantVideo) "video/mp4" else "audio/mp4",
+                            gatewayName = "Cobalt Zero-Login Picker",
+                            userAgent = UA_CHROME_MOBILE,
+                            contentLength = -1L
+                        )
+                    }
+                }
+                else -> null
             }
-            ResolvedStream(
-                streamUrl = url,
-                title = cleanTitle,
-                author = "YouTube",
-                mimeType = mime,
-                gatewayName = "Cobalt Zero-Login Tunnel",
-                userAgent = UA_CHROME_MOBILE,
-                contentLength = -1L
-            )
         } catch (_: Exception) {
             null
         }
@@ -1215,23 +1363,11 @@ object YouTubeGatewayClient {
         maxHeight: Int
     ): ResolvedStream? {
         return try {
-            val payload = JSONObject()
-                .put("url", "https://www.youtube.com/watch?v=$videoId")
-                .put("downloadMode", if (wantVideo) "auto" else "audio")
-            if (!wantVideo) {
-                payload.put("audioFormat", "best")
-                payload.put("audioBitrate", "320")
-            } else {
-                val q = when {
-                    maxHeight in 1..360 -> "360"
-                    maxHeight in 361..480 -> "480"
-                    maxHeight in 481..720 -> "720"
-                    maxHeight >= 1080 -> "1080"
-                    else -> "720"
-                }
-                payload.put("videoQuality", q)
-                payload.put("youtubeVideoCodec", "h264")
-            }
+            val payload = buildCobaltRequestPayload(
+                url = "https://www.youtube.com/watch?v=$videoId",
+                wantVideo = wantVideo,
+                maxHeight = maxHeight
+            )
             val req = Request.Builder()
                 .url("${gateway.removeSuffix("/")}/")
                 .header("Accept", "application/json")
@@ -1241,7 +1377,7 @@ object YouTubeGatewayClient {
                 .build()
             val probeClient = client.newBuilder()
                 .connectTimeout(2500, TimeUnit.MILLISECONDS)
-                .readTimeout(4000, TimeUnit.MILLISECONDS)
+                .readTimeout(4500, TimeUnit.MILLISECONDS)
                 .build()
             probeClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
@@ -1713,10 +1849,11 @@ object YouTubeGatewayClient {
                             val height = fmt.optInt("height", 0)
                             if (height <= 0) continue
                             val mp4Bonus = if (mime.contains("mp4")) 25_000L else 0L
+                            val avcBonus = if (mime.contains("avc1")) 15_000L else 0L
                             val score = if (height <= cap) {
-                                1_000_000L + height * 100L + mp4Bonus
+                                1_000_000L + height * 100L + mp4Bonus + avcBonus
                             } else {
-                                500_000L - (height - cap) * 100L + mp4Bonus
+                                500_000L - (height - cap) * 100L + mp4Bonus + avcBonus
                             }
                             if (score > bestAdaptiveVidScore) {
                                 bestAdaptiveVidScore = score

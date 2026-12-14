@@ -245,7 +245,8 @@ class SealReVancedPoTokenTest {
         assertTrue(args.contains("visitor_data=CgtTESTVISITOR"))
 
         val noPotArgs = PoTokenManager.buildYtDlpExtractorArgs(null)
-        assertTrue(noPotArgs.contains("player_client=android_vr,web_safari,default"))
+        assertTrue(noPotArgs.contains("player_client=android_vr,tv,default"))
+        assertFalse(noPotArgs.contains("web_safari"))
     }
 
     @Test
@@ -599,5 +600,324 @@ class SealReVancedPoTokenTest {
         assertTrue(SealYtDlpEngine.needsYtDlpBinaryUpdate("Precondition check failed"))
         assertTrue(SealYtDlpEngine.needsYtDlpBinaryUpdate("Unable to extract video data"))
         assertFalse(SealYtDlpEngine.needsYtDlpBinaryUpdate("Private video"))
+    }
+
+    @Test
+    fun `Fast YouTube MP4 downloader avoids Safari HLS, uses 10M chunks, H264 faststart, and recovers unmerged fragments`() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val videoSpec = SealYtDlpEngine.buildCommandSpec(
+            url = "https://www.youtube.com/watch?v=K4DyBUG242c",
+            wantVideo = true,
+            quality = 1080,
+            outputTemplate = "/tmp/tb_media.%(ext)s",
+            tokenBundle = null,
+            ffmpegAvailable = true,
+            clearCache = true
+        )
+        assertTrue(videoSpec.options.contains("--http-chunk-size" to "10M"))
+        assertTrue(videoSpec.options.contains("--concurrent-fragments" to "4"))
+        assertTrue(videoSpec.options.contains("--rm-cache-dir" to null))
+        assertTrue(videoSpec.options.contains("--merge-output-format" to "mp4"))
+        assertTrue(videoSpec.options.contains("--postprocessor-args" to "Merger+ffmpeg_o:-movflags +faststart"))
+        assertTrue(videoSpec.options.contains("--format-sort" to "res:1080,proto:https,vcodec:h264,acodec:mp4a,ext:mp4:m4a"))
+        assertTrue(videoSpec.formatSelector.contains("vcodec^=avc1"))
+        assertTrue(videoSpec.formatSelector.contains("protocol!=m3u8_native"))
+        assertFalse(videoSpec.extractorArgs.orEmpty().contains("web_safari"))
+
+        // Unmerged yt-dlp fragment pair detection (tb_media.f137.mp4 + tb_media.f140.m4a)
+        val tmpDir = java.io.File(ctx.cacheDir, "test_unmerged_frags").apply { mkdirs() }
+        val vidFrag = java.io.File(tmpDir, "tb_media.f137.mp4")
+        val audFrag = java.io.File(tmpDir, "tb_media.f140.m4a")
+        val mergedMp4 = java.io.File(tmpDir, "tb_media.mp4")
+        try {
+            vidFrag.writeBytes(ByteArray(64_000) { 0x11 })
+            audFrag.writeBytes(ByteArray(24_000) { 0x22 })
+            assertTrue(SealYtDlpEngine.isUnmergedYtDlpFragment(vidFrag))
+            assertTrue(SealYtDlpEngine.isUnmergedYtDlpFragment(audFrag))
+            val pair = SealYtDlpEngine.findUnmergedVideoAudioPair(listOf(vidFrag, audFrag), probeTracks = false)
+            assertNotNull(pair)
+            assertEquals(vidFrag, pair!!.first)
+            assertEquals(audFrag, pair.second)
+
+            // When final merged tb_media.mp4 exists, no fragment recovery is triggered
+            mergedMp4.writeBytes(ByteArray(80_000) { 0x33 })
+            assertNull(SealYtDlpEngine.findUnmergedVideoAudioPair(listOf(vidFrag, audFrag, mergedMp4), probeTracks = false))
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+
+        // VideoIntegrityVerifier validates ISO BMFF ftyp header, rejects HTML/corrupt data, and formats specs
+        val validMp4Header = byteArrayOf(
+            0x00, 0x00, 0x00, 0x20,
+            'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte(),
+            'i'.code.toByte(), 's'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte()
+        )
+        assertTrue(VideoIntegrityVerifier.isValidVideoContainerHeader(validMp4Header, "mp4"))
+        assertFalse(VideoIntegrityVerifier.isValidVideoContainerHeader("<html>403 Forbidden</html>".toByteArray(), "mp4"))
+        assertFalse(VideoIntegrityVerifier.isValidVideoContainerHeader(ByteArray(16) { 0x00 }, "mp4"))
+        assertEquals("H.264", VideoIntegrityVerifier.friendlyCodecLabel("video/avc"))
+        assertEquals("AAC", VideoIntegrityVerifier.friendlyCodecLabel("audio/mp4a-latm"))
+
+        val sampleReport = VideoIntegrityVerifier.VerifiedVideoReport(
+            valid = true,
+            containerValid = true,
+            hasVideoTrack = true,
+            hasAudioTrack = true,
+            width = 1920,
+            height = 1080,
+            durationMs = 222_000L,
+            videoCodec = "H.264",
+            audioCodec = "AAC"
+        )
+        assertEquals("1080p · H.264+AAC · 3:42", sampleReport.formatBadge())
+
+        // Adaptive InnerTube selection prefers H.264 (avc1) over AV1 (av01) at equal 1080p height for fast stream-copy mux
+        val dualCodecJson = """
+            {
+              "playabilityStatus": { "status": "OK" },
+              "videoDetails": { "title": "Dual Codec 1080p", "author": "Artist" },
+              "streamingData": {
+                "formats": [],
+                "adaptiveFormats": [
+                  { "mimeType": "video/mp4; codecs=\"av01.0.08M.08\"", "height": 1080, "url": "https://rr1.googlevideo.com/videoplayback?itag=399&clen=18000000" },
+                  { "mimeType": "video/mp4; codecs=\"avc1.640028\"", "height": 1080, "url": "https://rr1.googlevideo.com/videoplayback?itag=137&clen=22000000" },
+                  { "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 130000, "url": "https://rr1.googlevideo.com/videoplayback?itag=140&clen=3500000" }
+                ]
+              }
+            }
+        """.trimIndent()
+        val picked = YouTubeGatewayClient.parseInnerTubePlayerResponse(
+            body = dualCodecJson,
+            gatewayLabel = "InnerTube VR",
+            userAgent = YouTubeGatewayClient.UA_CHROME_MOBILE,
+            wantVideo = true,
+            maxHeight = 1080
+        )
+        assertNotNull(picked)
+        assertTrue(picked!!.streamUrl.contains("itag=137"))
+    }
+
+    @Test
+    fun `yt-dlp 2K 4K format spec, JS runtime arg, --fixup, and 2026 challenge update triggers work cleanly`() {
+        assertEquals(1440, ConversionFormats.validateHeight(1440))
+        assertEquals(2160, ConversionFormats.validateHeight(2160))
+
+        val spec4k = SealYtDlpEngine.buildCommandSpec(
+            url = "https://www.youtube.com/watch?v=K4DyBUG242c",
+            wantVideo = true,
+            quality = 2160,
+            outputTemplate = "/tmp/tb_media.%(ext)s",
+            tokenBundle = null,
+            ffmpegAvailable = true,
+            enableRemoteEjs = true,
+            jsRuntimeArg = "quickjs:/data/app/libqjs.so"
+        )
+        assertTrue(spec4k.formatSelector.contains("height<=2160"))
+        // 4K/2K must NOT force H.264/avc1 (YouTube serves 1440p/2160p in VP9/AV1)
+        assertFalse(spec4k.formatSelector.contains("vcodec^=avc1"))
+        assertTrue(spec4k.options.contains("--fixup" to "detect_or_warn"))
+        assertTrue(spec4k.options.contains("--remote-components" to "ejs:github"))
+        assertTrue(spec4k.options.contains("--js-runtimes" to "quickjs:/data/app/libqjs.so"))
+        assertTrue(spec4k.options.contains("--format-sort" to "res:2160,proto:https,acodec:mp4a,ext:mp4:m4a"))
+
+        // Modern 2025/2026 yt-dlp YouTube breakage triggers
+        assertTrue(SealYtDlpEngine.needsYtDlpBinaryUpdate("ERROR: [youtube] n challenge solving failed"))
+        assertTrue(SealYtDlpEngine.needsYtDlpBinaryUpdate("WARNING: Only images are available for download"))
+        assertTrue(SealYtDlpEngine.needsYtDlpBinaryUpdate("YouTube is forcing SABR streaming for this client"))
+        assertTrue(SealYtDlpEngine.needsYtDlpBinaryUpdate("Failed to extract any player response"))
+    }
+
+    @Test
+    fun `FFmpeg Probe-Edit-Verify skips bad stream copies, builds 2-pass linear EBU R128 loudnorm, and adds HD mux resilience`() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val inMp4 = java.io.File(ctx.cacheDir, "probe_test.mp4")
+        val inAac = java.io.File(ctx.cacheDir, "probe_test.aac")
+        val inWebm = java.io.File(ctx.cacheDir, "probe_test.webm")
+        val outM4a = java.io.File(ctx.cacheDir, "probe_out.m4a")
+        val outMp4 = java.io.File(ctx.cacheDir, "probe_out.mp4")
+        val outOpus = java.io.File(ctx.cacheDir, "probe_out.opus")
+        try {
+            inMp4.writeBytes(ByteArray(128) { 0x11 })
+            inAac.writeBytes(ByteArray(128) { 0x22 })
+            inWebm.writeBytes(ByteArray(128) { 0x33 })
+
+            // 1. Probed MP4 containing Opus audio MUST NOT blindly run mp4_copy_all or m4a_copy
+            val opusInMp4Probe = VideoIntegrityVerifier.MediaProbeResult(
+                hasVideo = true, hasAudio = true,
+                videoCodec = "H.264", audioCodec = "OPUS",
+                videoMime = "video/avc", audioMime = "audio/opus",
+                width = 1920, height = 1080, sampleRate = 48000, channels = 2, durationMs = 120_000L
+            )
+            val (_, mp4Passes) = SealYtDlpEngine.buildTranscodePasses(
+                ffmpegPath = "/bin/ffmpeg",
+                inputFile = inMp4,
+                outputFile = outMp4,
+                targetFormat = "mp4",
+                probe = opusInMp4Probe
+            )
+            assertFalse(mp4Passes.any { it.id == "mp4_copy_all" })
+            assertEquals("mp4_copy_aac", mp4Passes.first().id)
+
+            val (_, m4aFromOpusPasses) = SealYtDlpEngine.buildTranscodePasses(
+                ffmpegPath = "/bin/ffmpeg",
+                inputFile = inMp4,
+                outputFile = outM4a,
+                targetFormat = "m4a",
+                probe = opusInMp4Probe
+            )
+            assertFalse(m4aFromOpusPasses.any { it.id == "m4a_copy" })
+
+            // 2. Raw ADTS .aac copied into .m4a automatically injects -bsf:a aac_adtstoasc
+            val aacProbe = VideoIntegrityVerifier.MediaProbeResult(
+                hasVideo = false, hasAudio = true,
+                videoCodec = "", audioCodec = "AAC",
+                videoMime = "", audioMime = "audio/mp4a-latm",
+                width = 0, height = 0, sampleRate = 44100, channels = 2, durationMs = 90_000L
+            )
+            val (_, m4aFromAacPasses) = SealYtDlpEngine.buildTranscodePasses(
+                ffmpegPath = "/bin/ffmpeg",
+                inputFile = inAac,
+                outputFile = outM4a,
+                targetFormat = "m4a",
+                probe = aacProbe
+            )
+            assertEquals("m4a_copy", m4aFromAacPasses.first().id)
+            assertTrue(m4aFromAacPasses.first().args.contains("-bsf:a"))
+            assertTrue(m4aFromAacPasses.first().args.contains("aac_adtstoasc"))
+
+            // 3. Probed Vorbis WebM MUST NOT blindly stream-copy to .opus
+            val vorbisProbe = VideoIntegrityVerifier.MediaProbeResult(
+                hasVideo = false, hasAudio = true,
+                videoCodec = "", audioCodec = "Vorbis",
+                videoMime = "", audioMime = "audio/vorbis",
+                width = 0, height = 0, sampleRate = 44100, channels = 2, durationMs = 90_000L
+            )
+            val (_, opusFromVorbis) = SealYtDlpEngine.buildTranscodePasses(
+                ffmpegPath = "/bin/ffmpeg",
+                inputFile = inWebm,
+                outputFile = outOpus,
+                targetFormat = "opus",
+                probe = vorbisProbe
+            )
+            assertFalse(opusFromVorbis.any { it.id == "opus_copy" })
+
+            // 4. 2-pass EBU R128 loudnorm JSON parser + linear filter + trim -avoid_negative_ts make_zero
+            val sampleLoudnormStderr = """
+                [Parsed_loudnorm_0 @ 0x1234]
+                {
+                    "input_i" : "-18.42",
+                    "input_tp" : "-2.15",
+                    "input_lra" : "7.30",
+                    "input_thresh" : "-28.91",
+                    "output_i" : "-14.01",
+                    "target_offset" : "0.38"
+                }
+            """.trimIndent()
+            val stats = SealYtDlpEngine.parseLoudnormStats(sampleLoudnormStderr)
+            assertNotNull(stats)
+            val linearFilter = SealYtDlpEngine.buildTwoPassLoudnormFilter(stats!!)
+            assertTrue(linearFilter.contains("linear=true"))
+            assertTrue(linearFilter.contains("measured_I=-18.42"))
+            assertTrue(linearFilter.contains("offset=0.38"))
+
+            val (_, trimmedNormPasses) = SealYtDlpEngine.buildTranscodePasses(
+                ffmpegPath = "/bin/ffmpeg",
+                inputFile = inMp4,
+                outputFile = outM4a,
+                targetFormat = "m4a",
+                normalizeLoudness = true,
+                trimStartSec = 10.0,
+                trimEndSec = 45.0,
+                measuredLoudnormFilter = linearFilter
+            )
+            val firstArgs = trimmedNormPasses.first().args
+            assertTrue(firstArgs.contains(linearFilter))
+            assertTrue(firstArgs.contains("-avoid_negative_ts"))
+            assertTrue(firstArgs.contains("make_zero"))
+
+            // 5. Resilient HD mux args include +genpts, max_muxing_queue_size 1024, make_zero, and ADTS fixup
+            val muxArgs = SealYtDlpEngine.buildMuxCommandArgs(
+                ffmpegPath = "/bin/ffmpeg",
+                strategyId = ConversionPriorityMemory.MUX_FFMPEG_COPY,
+                videoFile = inMp4,
+                audioFile = inAac,
+                outputFile = outMp4,
+                title = "4K Track"
+            )
+            assertTrue(muxArgs.contains("-fflags") && muxArgs.contains("+genpts"))
+            assertTrue(muxArgs.contains("-max_muxing_queue_size") && muxArgs.contains("1024"))
+            assertTrue(muxArgs.contains("-avoid_negative_ts") && muxArgs.contains("make_zero"))
+            assertTrue(muxArgs.contains("-bsf:a") && muxArgs.contains("aac_adtstoasc"))
+
+            // 6. Post-edit audio container magic-byte verification
+            assertTrue(VideoIntegrityVerifier.isValidAudioContainerHeader("ID3\u0003\u0000\u0000\u0000\u0000".toByteArray(), "mp3"))
+            assertTrue(VideoIntegrityVerifier.isValidAudioContainerHeader(byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x90.toByte(), 0x00), "mp3"))
+            assertTrue(VideoIntegrityVerifier.isValidAudioContainerHeader("RIFF\u0024\u0000\u0000\u0000WAVE".toByteArray(), "wav"))
+            assertTrue(VideoIntegrityVerifier.isValidAudioContainerHeader("fLaC\u0000\u0000\u0000\u0022".toByteArray(), "flac"))
+            assertTrue(VideoIntegrityVerifier.isValidAudioContainerHeader("OggS\u0000\u0002\u0000\u0000".toByteArray(), "opus"))
+            assertFalse(VideoIntegrityVerifier.isValidAudioContainerHeader("<html>error</html>".toByteArray(), "mp3"))
+            assertFalse(VideoIntegrityVerifier.isValidAudioContainerHeader(ByteArray(16) { 0x00 }, "wav"))
+        } finally {
+            inMp4.delete(); inAac.delete(); inWebm.delete()
+            outM4a.delete(); outMp4.delete(); outOpus.delete()
+        }
+    }
+
+    @Test
+    fun `Cobalt v11 request builder and local-processing merge + picker response parser work cleanly`() {
+        val req4k = YouTubeGatewayClient.buildCobaltRequestPayload(
+            url = "https://www.youtube.com/watch?v=K4DyBUG242c",
+            wantVideo = true,
+            maxHeight = 2160
+        )
+        assertEquals("2160", req4k.getString("videoQuality"))
+        assertEquals("vp9", req4k.getString("youtubeVideoCodec"))
+        assertEquals("preferred", req4k.getString("localProcessing"))
+
+        val reqAuto = YouTubeGatewayClient.buildCobaltRequestPayload(
+            url = "https://www.youtube.com/watch?v=K4DyBUG242c",
+            wantVideo = true,
+            maxHeight = 0
+        )
+        assertEquals("max", reqAuto.getString("videoQuality"))
+        assertEquals("h264", reqAuto.getString("youtubeVideoCodec"))
+
+        // Cobalt v11 local-processing merge response -> paired video + audio tunnels for on-device FFmpeg muxing
+        val localMergeJson = """
+            {
+              "status": "local-processing",
+              "type": "merge",
+              "service": "youtube",
+              "tunnel": [
+                "https://cobalt.example/tunnel?id=vid1080",
+                "https://cobalt.example/tunnel?id=aud140"
+              ],
+              "output": {
+                "type": "video/mp4",
+                "filename": "NCS_Track.mp4",
+                "metadata": { "title": "On & On", "artist": "Cartoon" }
+              }
+            }
+        """.trimIndent()
+        val merged = YouTubeGatewayClient.parseCobaltStreamResponse(localMergeJson, "Fallback", wantVideo = true)
+        assertNotNull(merged)
+        assertEquals("https://cobalt.example/tunnel?id=vid1080", merged!!.streamUrl)
+        assertEquals("https://cobalt.example/tunnel?id=aud140", merged.pairedAudioUrl)
+        assertEquals("On & On", merged.title)
+        assertEquals("Cartoon", merged.author)
+
+        // Cobalt v11 picker response selects audio track when wantVideo = false
+        val pickerJson = """
+            {
+              "status": "picker",
+              "audio": "https://cobalt.example/tunnel?id=audio_pick",
+              "audioFilename": "Picked_Audio.m4a",
+              "picker": [{ "type": "video", "url": "https://cobalt.example/tunnel?id=vid_pick" }]
+            }
+        """.trimIndent()
+        val pickedAudio = YouTubeGatewayClient.parseCobaltStreamResponse(pickerJson, "Fallback", wantVideo = false)
+        assertNotNull(pickedAudio)
+        assertEquals("https://cobalt.example/tunnel?id=audio_pick", pickedAudio!!.streamUrl)
+        assertEquals("Picked Audio", pickedAudio.title)
     }
 }

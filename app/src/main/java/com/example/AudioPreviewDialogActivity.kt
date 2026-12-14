@@ -231,7 +231,9 @@ class AudioPreviewDialogActivity : Activity() {
         }
 
         btnOpenDaw.setOnClickListener {
-            val dawIntent = Intent(this, MainActivity::class.java)
+            val dawIntent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
             audioUri?.let { uri ->
                 dawIntent.data = uri
                 dawIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

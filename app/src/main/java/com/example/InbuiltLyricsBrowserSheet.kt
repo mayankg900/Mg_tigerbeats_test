@@ -201,6 +201,7 @@ object InbuiltLyricsBrowserSheet {
             }
         }
 
+        var btnExtractRef: Button? = null
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val u = request?.url ?: return true
@@ -215,6 +216,18 @@ object InbuiltLyricsBrowserSheet {
                     return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 }
                 return null
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                view?.evaluateJavascript(DOM_LYRICS_EXTRACTOR_JS) { rawJson ->
+                    val found = parseEvaluatedJsString(rawJson)
+                    if (found.length >= 90) {
+                        btnExtractRef?.text = "⚡ Lyrics Ready — Tap to Import to Player"
+                    } else {
+                        btnExtractRef?.text = "⚡ Extract & Show Lyrics in Player"
+                    }
+                }
             }
         }
 
@@ -269,6 +282,7 @@ object InbuiltLyricsBrowserSheet {
                 }
             }
         }
+        btnExtractRef = btnExtract
         bottomBar.addView(btnExtract, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
         root.addView(bottomBar)
 
@@ -306,6 +320,17 @@ object InbuiltLyricsBrowserSheet {
             var sel = (window.getSelection && window.getSelection().toString() || '').trim();
             if (sel.length >= 25) return sel;
 
+            function readCleanNode(node) {
+              var clone = node.cloneNode(true);
+              var junk = clone.querySelectorAll(
+                '[data-exclude-from-selection="true"], script, style, button, svg, nav, header, footer, [class*="LyricsHeader"], [class*="Sidebar"], [class*="Ad"]'
+              );
+              for (var z = 0; z < junk.length; z++) {
+                if (junk[z] && junk[z].parentNode) junk[z].parentNode.removeChild(junk[z]);
+              }
+              return (clone.innerText || clone.textContent || '').replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+            }
+
             var selectors = [
               '[data-lyrics-container="true"]',
               '[data-lyricid]',
@@ -315,6 +340,8 @@ object InbuiltLyricsBrowserSheet {
               '.lyricbox',
               '.lyrics-body',
               '.lyrics_text',
+              '.lyrics-content',
+              '.song-lyrics',
               '.entry-content',
               '#lyrics-body-text',
               '[class*="lyrics"]',
@@ -326,7 +353,7 @@ object InbuiltLyricsBrowserSheet {
               if (!nodes || !nodes.length) continue;
               var chunks = [];
               for (var j = 0; j < nodes.length; j++) {
-                var txt = (nodes[j].innerText || '').trim();
+                var txt = readCleanNode(nodes[j]);
                 if (txt.length >= 30) chunks.push(txt);
               }
               var joined = chunks.join('\n\n').trim();
@@ -335,7 +362,6 @@ object InbuiltLyricsBrowserSheet {
               }
             }
 
-            // Fallback: pick the longest readable text block with multiple lines
             var best = '';
             var blocks = document.querySelectorAll('div, p, pre');
             for (var k = 0; k < blocks.length; k++) {

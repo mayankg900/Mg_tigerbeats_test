@@ -239,14 +239,18 @@ object GoogleDriveBackupManager {
     fun parseAuthorizationResult(
         context: Context,
         data: Intent?,
-        includeDriveScope: Boolean = true
+        includeDriveScope: Boolean = true,
+        resultCode: Int = Activity.RESULT_OK
     ): Result<String> {
+        if (resultCode == Activity.RESULT_CANCELED && data == null) {
+            return Result.failure(IllegalStateException("Google Drive authorization was cancelled."))
+        }
         return try {
             val authResult = Identity.getAuthorizationClient(context)
                 .getAuthorizationResultFromIntent(data)
             val token = authResult.accessToken
             if (token.isNullOrBlank()) {
-                Result.failure(IllegalStateException("Google sign-in was cancelled or blocked (add your Google email as a Test User in Google Cloud Console OAuth Consent Screen, or use Local Backup)."))
+                Result.failure(IllegalStateException("Google Drive authorization was cancelled or blocked (add your Google email as a Test User in Google Cloud Console OAuth Consent Screen, or use Firebase Cloud Sync / Local Backup)."))
             } else {
                 storeMemoryToken(token, includeDriveScope)
                 Result.success(token)

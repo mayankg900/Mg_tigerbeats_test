@@ -869,27 +869,37 @@
 
     function collectActiveTrackLyricsContext() {
       const titleEl = document.getElementById('v7PlayerTitle');
-      const artistEl = document.getElementById('v7PlayerArtist');
+      const artistEl = document.getElementById('v7PlayerArtist') || document.getElementById('v7MiniArtist');
       const durEl = document.getElementById('v7TimeDur');
       const rawTitle = (titleEl ? titleEl.textContent : '').trim();
       let rawArtist = (artistEl ? artistEl.textContent : '').trim();
-      if (/^(TigerBeats Studio|Local Audio|Unknown|ARMaco|ARMAC-O|No Track)/i.test(rawArtist)) {
+      if (/^(TigerBeats Studio|Local Audio|Unknown|ARMaco|ARMAC-O|No Track|Ready|Round YouTube)/i.test(rawArtist)) {
         rawArtist = '';
       }
-      const durationSec = Math.round(parseTimeToSec(durEl ? durEl.textContent : '0:00')) || 0;
+      let durationSec = Math.round(parseTimeToSec(durEl ? durEl.textContent : '0:00')) || 0;
       let videoId = '';
       let trackUri = '';
       try {
+        const ytSt = window.__armacoRoundYt && typeof window.__armacoRoundYt.getState === 'function'
+          ? window.__armacoRoundYt.getState()
+          : null;
+        if (ytSt && ytSt.active && ytSt.videoId) {
+          videoId = String(ytSt.videoId);
+          if (!rawArtist && ytSt.author) rawArtist = String(ytSt.author);
+          if (!durationSec && ytSt.duration > 0) durationSec = Math.round(ytSt.duration);
+        }
         const s = window.S;
         if (s) {
-          if (s.currentYtId) videoId = String(s.currentYtId);
-          if (s.currentTrackUri) trackUri = String(s.currentTrackUri);
+          if (!videoId && s.currentYtId) videoId = String(s.currentYtId);
+          if (!rawArtist && s.nativeArtist) rawArtist = String(s.nativeArtist);
+          if (!trackUri && (s.currentTrackUri || s.nativeTrackUri)) trackUri = String(s.currentTrackUri || s.nativeTrackUri);
+          if (!durationSec && s.nativeDuration > 0) durationSec = Math.round(s.nativeDuration);
           if (typeof window.getV7LibraryItems === 'function' && s.currentCrateId) {
             const curItem = window.getV7LibraryItems().find((it) => it && it.id === s.currentCrateId);
             if (curItem) {
               if (!rawArtist && curItem.artist) rawArtist = String(curItem.artist);
               if (!videoId && curItem.ytId) videoId = String(curItem.ytId);
-              if (!trackUri && curItem.uri) trackUri = String(curItem.uri);
+              if (!trackUri && (curItem.androidUri || curItem.uri)) trackUri = String(curItem.androidUri || curItem.uri);
             }
           }
         }
@@ -1059,7 +1069,7 @@
       }
 
       lyricsMeta.textContent = `${cleaned} · Scanning sources…`;
-      lyricsBody.innerHTML = '<p class="tb-lyric-empty mono">Scanning local tags, LRCLIB, Captions, Genius &amp; Lyrist…</p>';
+      lyricsBody.innerHTML = '<p class="tb-lyric-empty mono">Scanning local tags, LRCLIB, NetEase, JioSaavn, Captions &amp; Genius…</p>';
 
       // 3) Native Harsh-Condition Multi-Tier Engine (Offline Cache + Embedded ID3/MP4 + 5 Parallel Providers)
       if (window.AndroidBridge && typeof window.AndroidBridge.fetchHarshLyricsAsync === 'function') {
@@ -1231,6 +1241,9 @@
         if (editorPane) editorPane.classList.add('hidden');
       }
       if (next === 'queue') renderUpNextStage();
+      if (window.__armacoRoundYt && typeof window.__armacoRoundYt.syncBounds === 'function') {
+        requestAnimationFrame(() => window.__armacoRoundYt.syncBounds());
+      }
     }
     window.__tbSetPlayerStage = setPlayerStage;
 
@@ -2174,6 +2187,363 @@
     refreshStatus();
   }
 
+  function mountRoundDiscYouTubeFlipPortal() {
+    const deck = document.getElementById('v7Deck');
+    const slot = document.getElementById('v7RoundYtSlot');
+    const controls = document.getElementById('v7DiscYtControls');
+    const btnFlip = document.getElementById('btnV7DiscFlip');
+    const btnPower = document.getElementById('btnV7DiscYtPower');
+    const canvas = document.getElementById('v7DiscCanvas');
+    const mgSpin = document.getElementById('v7CenterMgSpin');
+    const playBadge = document.getElementById('v7DiscPlayBadge');
+    const tonearm = document.getElementById('v7Tonearm');
+    const tonearmRest = document.getElementById('v7TonearmRest');
+    if (!deck || !slot || !controls) return;
+
+    if (!document.getElementById('tb-round-yt-flip-css')) {
+      const style = document.createElement('style');
+      style.id = 'tb-round-yt-flip-css';
+      style.textContent =
+        '#v7Deck{transition:transform 360ms cubic-bezier(.22,1,.36,1);transform-style:preserve-3d;}' +
+        '#v7Deck.tb-yt-flip-anim{transform:perspective(800px) rotateY(90deg) scale(0.95);}' +
+        '#v7Deck.is-yt-backside #v7DiscCanvas,#v7Deck.is-yt-backside #v7CenterMgSpin,#v7Deck.is-yt-backside #v7DiscPlayBadge,#v7Deck.is-yt-backside #v7Tonearm,#v7Deck.is-yt-backside #v7TonearmRest{opacity:0!important;pointer-events:none!important;}' +
+        '#v7Deck.is-yt-backside #v7RoundYtSlot{display:flex!important;}' +
+        '#btnV7DiscFlip,#btnV7DiscYtPower{min-height:32px;backdrop-filter:blur(10px);}';
+      document.head.appendChild(style);
+    }
+
+    const state = {
+      active: false,
+      playing: false,
+      showingBack: false,
+      videoId: '',
+      title: '',
+      author: '',
+      currentTime: 0,
+      duration: 0
+    };
+
+    function formatClock(sec) {
+      const s = Math.max(0, Math.floor(Number(sec) || 0));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${m}:${String(r).padStart(2, '0')}`;
+    }
+
+    function isDeckScreenVisible() {
+      const playerScreen = document.getElementById('v7ScreenPlayer');
+      if (!playerScreen || playerScreen.classList.contains('hidden') || playerScreen.style.display === 'none') {
+        return false;
+      }
+      if (deck.classList.contains('hidden')) return false;
+      const r = deck.getBoundingClientRect();
+      return r.width > 40 && r.height > 40 && r.bottom > 0 && r.top < window.innerHeight;
+    }
+
+    function measureCircularSlot() {
+      const target = (!slot.classList.contains('hidden') && slot.getBoundingClientRect().width > 40) ? slot : deck;
+      const r = target.getBoundingClientRect();
+      const inset = target === deck ? 14 : 2;
+      const size = Math.max(64, Math.min(r.width, r.height) - inset * 2);
+      const left = r.left + (r.width - size) / 2;
+      const top = r.top + (r.height - size) / 2;
+      return { left, top, size };
+    }
+
+    function refreshControlsUi() {
+      const hasSession = state.active || Boolean(state.videoId);
+      controls.classList.toggle('hidden', !hasSession);
+      deck.classList.toggle('is-yt-backside', state.active && state.showingBack);
+      slot.classList.toggle('hidden', !(state.active && state.showingBack));
+
+      if (btnFlip) {
+        btnFlip.textContent = (state.active && state.showingBack) ? '↻ MG' : '↻ YT';
+      }
+      if (btnPower) {
+        btnPower.textContent = state.active ? '⏻ ON' : '⏻ OFF';
+        btnPower.classList.toggle('text-emerald-300', state.active);
+        btnPower.classList.toggle('border-emerald-400/60', state.active);
+        btnPower.classList.toggle('text-rose-300', !state.active);
+        btnPower.classList.toggle('border-rose-400/60', !state.active);
+      }
+
+      if (state.active) {
+        const icon = state.playing ? '⏸' : '▶';
+        const playBtn = document.getElementById('btnV7PlayPause');
+        const miniPlay = document.getElementById('btnV7MiniPlay');
+        if (playBtn) playBtn.textContent = icon;
+        if (miniPlay) miniPlay.textContent = icon;
+        if (playBadge) playBadge.textContent = icon;
+        const liveTxt = document.getElementById('v10DeckLiveText');
+        if (liveTxt) liveTxt.textContent = state.playing ? 'YT DISC LIVE' : 'YT PAUSED';
+        deck.classList.toggle('is-playing-deck', state.playing);
+        const curEl = document.getElementById('v7TimeCur');
+        const durEl = document.getElementById('v7TimeDur');
+        if (curEl && state.currentTime >= 0) curEl.textContent = formatClock(state.currentTime);
+        if (durEl && state.duration > 0) durEl.textContent = formatClock(state.duration);
+        if (typeof window.__setTonearmState === 'function' && !state.showingBack) {
+          window.__setTonearmState(state.playing ? 'playing' : 'parked');
+        }
+      }
+    }
+
+    function syncBounds() {
+      if (!state.active) return;
+      if (!window.AndroidBridge || typeof window.AndroidBridge.updateRoundDiscYouTubeBounds !== 'function') return;
+      const shouldShow = state.showingBack && isDeckScreenVisible();
+      const box = measureCircularSlot();
+      try {
+        window.AndroidBridge.updateRoundDiscYouTubeBounds(box.left, box.top, box.size, shouldShow);
+      } catch (_) {}
+    }
+
+    function animateFlipTo(showBack) {
+      deck.classList.add('tb-yt-flip-anim');
+      setTimeout(() => {
+        state.showingBack = showBack;
+        refreshControlsUi();
+        deck.classList.remove('tb-yt-flip-anim');
+        requestAnimationFrame(() => syncBounds());
+        setTimeout(() => syncBounds(), 260);
+      }, 170);
+    }
+
+    function openOnBackSide(videoId, title, author) {
+      const cleanId = String(videoId || '').trim();
+      if (!cleanId) return;
+      state.videoId = cleanId;
+      state.title = title || 'YouTube Mini Disc';
+      state.author = author || 'YouTube · ARMAC-O Shield';
+      state.active = true;
+      state.showingBack = true;
+      refreshControlsUi();
+
+      if (window.AndroidBridge && typeof window.AndroidBridge.openRoundDiscYouTube === 'function') {
+        const showNow = isDeckScreenVisible();
+        const box = measureCircularSlot();
+        try {
+          window.AndroidBridge.openRoundDiscYouTube(
+            cleanId,
+            state.title,
+            state.author,
+            box.left,
+            box.top,
+            box.size,
+            showNow
+          );
+        } catch (_) {}
+        setTimeout(() => syncBounds(), 220);
+        setTimeout(() => syncBounds(), 650);
+      }
+    }
+
+    function close(keepLastVideoMeta = false) {
+      const wasActive = state.active;
+      state.active = false;
+      state.playing = false;
+      state.showingBack = false;
+      state.currentTime = 0;
+      state.duration = 0;
+      if (!keepLastVideoMeta) {
+        state.videoId = '';
+      }
+      if (wasActive && window.AndroidBridge && typeof window.AndroidBridge.closeRoundDiscYouTube === 'function') {
+        try { window.AndroidBridge.closeRoundDiscYouTube(); } catch (_) {}
+      }
+      refreshControlsUi();
+    }
+
+    btnFlip?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!state.active && state.videoId) {
+        openOnBackSide(state.videoId, state.title, state.author);
+        return;
+      }
+      if (state.active) {
+        animateFlipTo(!state.showingBack);
+      }
+    });
+
+    btnPower?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.active) {
+        close(true);
+        if (typeof window.toast === 'function') window.toast('⏻ Round YouTube Mini-Browser turned OFF (MG Logo restored)');
+      } else if (state.videoId) {
+        openOnBackSide(state.videoId, state.title, state.author);
+        if (typeof window.toast === 'function') window.toast('⏻ Round YouTube Mini-Browser turned ON');
+      }
+    });
+
+    window.__onRoundDiscYtState = (incoming) => {
+      if (!incoming || typeof incoming !== 'object') return;
+      state.active = Boolean(incoming.active);
+      state.playing = Boolean(incoming.playing);
+      if (incoming.videoId) state.videoId = String(incoming.videoId);
+      if (incoming.title) state.title = String(incoming.title);
+      if (incoming.author) state.author = String(incoming.author);
+      if (typeof incoming.currentTime === 'number' && Number.isFinite(incoming.currentTime)) {
+        state.currentTime = incoming.currentTime;
+      }
+      if (typeof incoming.duration === 'number' && Number.isFinite(incoming.duration)) {
+        state.duration = incoming.duration;
+      }
+      if (!state.active) {
+        state.showingBack = false;
+      }
+      refreshControlsUi();
+    };
+
+    window.__armacoRoundYt = {
+      openOnBackSide,
+      close: () => close(false),
+      isActive: () => state.active,
+      getState: () => ({ ...state }),
+      syncBounds,
+      togglePlayPause: () => {
+        if (!state.active) return;
+        try { window.AndroidBridge?.toggleRoundDiscYouTubePlayPause?.(); } catch (_) {}
+      },
+      setPlaying: (wantPlay) => {
+        if (!state.active) return;
+        try { window.AndroidBridge?.setRoundDiscYouTubePlaying?.(Boolean(wantPlay)); } catch (_) {}
+      },
+      seekTo: (sec) => {
+        if (!state.active) return;
+        try { window.AndroidBridge?.seekRoundDiscYouTube?.(Number(sec) || 0); } catch (_) {}
+      }
+    };
+
+    const throttledSync = () => requestAnimationFrame(syncBounds);
+    window.addEventListener('scroll', throttledSync, { passive: true, capture: true });
+    window.addEventListener('resize', throttledSync, { passive: true });
+    window.addEventListener('orientationchange', () => setTimeout(syncBounds, 240), { passive: true });
+    if (typeof ResizeObserver === 'function') {
+      try {
+        new ResizeObserver(throttledSync).observe(deck);
+      } catch (_) {}
+    }
+  }
+
+  function initTHubModeSwitcher() {
+    // Re-sync circular YouTube mini-browser whenever the player upper bar collapses or expands
+    const upperToggleBtn = document.getElementById('btnV7ToggleUpperBar');
+    if (upperToggleBtn && upperToggleBtn.dataset.tbSyncWired !== '1') {
+      upperToggleBtn.dataset.tbSyncWired = '1';
+      upperToggleBtn.addEventListener('click', () => {
+        try {
+          requestAnimationFrame(() => window.__armacoRoundYt?.syncBounds?.());
+          setTimeout(() => window.__armacoRoundYt?.syncBounds?.(), 110);
+        } catch (_) {}
+      });
+    }
+
+    // T-Hub 2-Mode Switcher (Search & Stream vs Format Converter) + Auto-Sync
+    const modeSearchBtn = document.getElementById('btnTbYtModeSearch');
+    const modeConvertBtn = document.getElementById('btnTbYtModeConvert');
+    const searchPane = document.getElementById('tbYtSearchPane');
+    const convertPane = document.getElementById('v9NativeConverter');
+    const ytInput = document.getElementById('v7YtInput');
+    const convUrlInput = document.getElementById('v9YtUrl');
+    const ytBitrateSel = document.getElementById('v7YtBitrateSel');
+    const ytBackHubBtn = document.getElementById('btnTbYtBackToLanding');
+    const ytChooseToolsBtn = document.getElementById('ytChooseTools');
+    const v9JobPanel = document.getElementById('v9JobPanel');
+
+    function setYtHubMode(mode, { scrollIntoView = false, focusInput = false } = {}) {
+      const isConvert = mode === 'convert';
+      if (modeSearchBtn) {
+        modeSearchBtn.classList.toggle('is-active', !isConvert);
+        modeSearchBtn.setAttribute('aria-selected', isConvert ? 'false' : 'true');
+      }
+      if (modeConvertBtn) {
+        modeConvertBtn.classList.toggle('is-active', isConvert);
+        modeConvertBtn.setAttribute('aria-selected', isConvert ? 'true' : 'false');
+      }
+      if (searchPane) searchPane.classList.toggle('hidden', isConvert);
+      if (convertPane) convertPane.classList.toggle('hidden', !isConvert);
+
+      const suggestList = document.getElementById('v7YtSuggestList');
+      if (isConvert && suggestList) suggestList.classList.add('hidden');
+
+      // Sync YouTube URL cleanly between Search & Converter
+      if (isConvert && ytInput && convUrlInput) {
+        const raw = ytInput.value.trim();
+        if (/^https?:\/\//i.test(raw) || /youtu\.be|youtube\.com/i.test(raw)) {
+          if (convUrlInput.value.trim() !== raw) {
+            convUrlInput.value = raw;
+            convUrlInput.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        }
+      }
+
+      if (scrollIntoView) {
+        const anchor = document.getElementById('tbYtHubModeTabs') || convertPane || searchPane;
+        if (anchor) {
+          try { anchor.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) {}
+        }
+      }
+      if (focusInput) {
+        const targetInput = isConvert ? convUrlInput : ytInput;
+        if (targetInput) {
+          setTimeout(() => {
+            try { targetInput.focus({ preventScroll: true }); } catch (_) {}
+          }, 80);
+        }
+      }
+    }
+
+    if (modeSearchBtn && modeSearchBtn.dataset.tbWired !== '1') {
+      modeSearchBtn.dataset.tbWired = '1';
+      modeSearchBtn.addEventListener('click', () => setYtHubMode('search'));
+    }
+    if (modeConvertBtn && modeConvertBtn.dataset.tbWired !== '1') {
+      modeConvertBtn.dataset.tbWired = '1';
+      modeConvertBtn.addEventListener('click', () => setYtHubMode('convert'));
+    }
+
+    // Keep top bitrate dropdown in sync with converter bitrate pills
+    if (ytBitrateSel && ytBitrateSel.dataset.tbWired !== '1') {
+      ytBitrateSel.dataset.tbWired = '1';
+      ytBitrateSel.addEventListener('change', () => {
+        const val = ytBitrateSel.value;
+        const pill = document.querySelector(`#v9BitratePills button[data-bitrate="${val}"]`);
+        if (pill) pill.click();
+      });
+    }
+
+    if (ytBackHubBtn && ytBackHubBtn.dataset.tbWired !== '1') {
+      ytBackHubBtn.dataset.tbWired = '1';
+      ytBackHubBtn.addEventListener('click', () => {
+        const landing = document.getElementById('ytDestinations');
+        if (landing) {
+          try { landing.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) {}
+        }
+      });
+    }
+
+    if (ytChooseToolsBtn && ytChooseToolsBtn.dataset.tbWired !== '1') {
+      ytChooseToolsBtn.dataset.tbWired = '1';
+      ytChooseToolsBtn.addEventListener('click', () => {
+        setTimeout(() => setYtHubMode('convert', { scrollIntoView: true, focusInput: true }), 40);
+      });
+    }
+
+    // Auto-switch to Converter mode if a background conversion job panel activates
+    if (v9JobPanel && typeof MutationObserver === 'function') {
+      try {
+        const jobObs = new MutationObserver(() => {
+          if (!v9JobPanel.classList.contains('hidden') && convertPane && convertPane.classList.contains('hidden')) {
+            setYtHubMode('convert');
+          }
+        });
+        jobObs.observe(v9JobPanel, { attributes: true, attributeFilter: ['class'] });
+      } catch (_) {}
+    }
+
+    window.__tbSetYtHubMode = setYtHubMode;
+  }
+
   const boot = () => {
     initUpperBarCollapseArrow();
     initMgArmacoSystemAudioButton();
@@ -2186,6 +2556,8 @@
     mountGeminiDawCoProducerCard();
     mountPlayerListeningEnhancements();
     mountYouTubeHubEnhancements();
+    mountRoundDiscYouTubeFlipPortal();
+    initTHubModeSwitcher();
   };
 
   if (document.readyState === 'loading') {
@@ -2194,3 +2566,4 @@
     boot();
   }
 })();
+

@@ -1239,5 +1239,20 @@ html.obsidian-fury-armaco .obsidian-rose-hero {
   color: #f9a8d4;
 }
 
+/* ============================================================================
+   10. T-HUB MODE SWITCHER THEME OVERRIDES
+   ============================================================================ */
+html.light-theme .v13-seg-wrap {
+  background: rgba(14, 24, 52, 0.90);
+  border-color: rgba(255, 114, 182, 0.42);
+}
+
+html.light-theme .v13-seg-btn.is-active {
+  background: linear-gradient(145deg, #FF5C9A, #E11D74);
+  border-color: rgba(255, 198, 226, 0.88);
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(255, 92, 154, 0.46);
+}
+
 
 

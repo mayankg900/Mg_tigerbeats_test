@@ -351,7 +351,7 @@ object PoTokenManager {
             }
             parts.add("po_token=${potList.joinToString(",")}")
         } else {
-            parts.add("player_client=android_vr,web_safari,default")
+            parts.add("player_client=android_vr,tv,default")
         }
         if (vis != null) {
             parts.add("visitor_data=$vis")
@@ -361,9 +361,9 @@ object PoTokenManager {
 
     /** Secondary client-only extractor-args cascade used when a primary PO Token or client yields 403/no formats. */
     fun buildFallbackYtDlpExtractorArgs(stage: Int): String? = when (stage) {
-        1 -> "youtube:player_client=web_safari,tv,web_embedded"
-        2 -> "youtube:player_client=android_vr,ios,android"
-        3 -> "youtube:player_client=tv,mweb,web"
+        1 -> "youtube:player_client=android_vr,ios,android_sdkless"
+        2 -> "youtube:player_client=tv,tv_simply,web_embedded"
+        3 -> "youtube:player_client=web_safari,mweb,web"
         else -> null
     }
 

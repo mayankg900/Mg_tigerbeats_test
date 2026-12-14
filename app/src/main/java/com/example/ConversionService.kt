@@ -387,14 +387,15 @@ class ConversionService : Service() {
                     }
                     return cachedCoverArt
                 }
-                val hasStudioDsp = SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null ||
+                val hasAudioDsp = SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null ||
                     normalizeLoudness || sampleRateHz > 0 || !artistTag.isNullOrBlank() || trimStartSec > 0.05 || trimEndSec > 0.25
+                val hasVideoDsp = normalizeLoudness || !artistTag.isNullOrBlank() || trimStartSec > 0.05 || trimEndSec > 0.25
                 val needsVideoTranscode: (DownloadedMedia) -> Boolean = { media ->
-                    wantVideo && (!media.extension.equals("mp4", ignoreCase = true) || hasStudioDsp)
+                    wantVideo && (!media.extension.equals("mp4", ignoreCase = true) || hasVideoDsp)
                 }
                 val finalizeMedia: (DownloadedMedia) -> DownloadedMedia = { media ->
                     val coverArt = if (!wantVideo) resolveCoverArtworkFast() else null
-                    val needsAudioTranscode = !wantVideo && (!media.extension.equals(format, ignoreCase = true) || hasStudioDsp || coverArt != null)
+                    val needsAudioTranscode = !wantVideo && (!media.extension.equals(format, ignoreCase = true) || hasAudioDsp || coverArt != null)
                     when {
                         needsAudioTranscode -> maybeTranscodeAudioFormat(
                             media, format, quality, dir, eqLow, eqMid, eqHigh,
@@ -527,16 +528,32 @@ class ConversionService : Service() {
                 throw IllegalStateException("The site did not provide a compatible ${format.uppercase(Locale.ROOT)} stream (incomplete response).")
             }
 
+            var verifiedBadge = ""
+            if (format == "mp4") {
+                update("Verifying MP4 video & audio tracks…", 94, "running", null, null)
+                val videoReport = VideoIntegrityVerifier.verifyVideoFile(
+                    file = outputFile,
+                    requireAudio = (source == null)
+                )
+                if (!videoReport.valid) {
+                    throw IllegalStateException(
+                        "YouTube MP4 verification failed: ${videoReport.errorReason ?: "corrupt or incomplete video"}"
+                    )
+                }
+                verifiedBadge = videoReport.formatBadge()
+            }
+
             val requested = outputName?.trim().takeIf { !it.isNullOrEmpty() } ?: title
             val finalName = "${safeName(stripExtension(requested))}.$outExt"
             val sizeBytes = outputFile.length()
             val sizeLabel = CorsRangeWebViewInterceptor.formatBytes(sizeBytes)
             val folderLabel = DownloadFolderStore.getLabel(this)
-            update("Saving $sizeLabel to $folderLabel…", 95, "running", null, null)
+            val badgePart = if (verifiedBadge.isNotEmpty()) "$verifiedBadge · " else ""
+            update("Saving $badgePart$sizeLabel to $folderLabel…", 96, "running", null, null)
             val saved = saveToDownloads(outputFile, finalName, outMime)
                 ?: throw IllegalStateException("Android could not save the file to Downloads.")
             remember(saved, finalName, format, sizeBytes)
-            update("Completed · $sizeLabel · $folderLabel/$finalName", 100, "complete", saved.toString(), finalName)
+            update("Completed · $badgePart$sizeLabel · $folderLabel/$finalName", 100, "complete", saved.toString(), finalName)
         } catch (_: CancelledException) {
             update("Download cancelled.", 0, "cancelled", null, null)
         } catch (e: Exception) {
@@ -930,12 +947,19 @@ class ConversionService : Service() {
                                             isCancelled = { cancelled.get() }
                                         )
                                 }
-                                if (worked) {
+                                val verifiedOk = worked && VideoIntegrityVerifier.verifyVideoFile(
+                                    file = muxedFile,
+                                    requireAudio = true
+                                ).valid
+                                if (verifiedOk) {
                                     ConversionPriorityMemory.recordSuccess(this, ConversionPriorityMemory.BUCKET_HD_MUX, muxId)
                                     ok = true
                                     break
-                                } else if (!cancelled.get()) {
-                                    ConversionPriorityMemory.recordFailure(this, ConversionPriorityMemory.BUCKET_HD_MUX, muxId)
+                                } else {
+                                    muxedFile.delete()
+                                    if (!cancelled.get()) {
+                                        ConversionPriorityMemory.recordFailure(this, ConversionPriorityMemory.BUCKET_HD_MUX, muxId)
+                                    }
                                 }
                             }
                             if (ok) {
@@ -975,6 +999,15 @@ class ConversionService : Service() {
                     if (!candidateFile.renameTo(finalFile)) {
                         candidateFile.copyTo(finalFile, overwrite = true)
                         candidateFile.delete()
+                    }
+                    if (wantVideo) {
+                        val report = VideoIntegrityVerifier.verifyVideoFile(finalFile, requireAudio = true)
+                        if (!report.valid) {
+                            finalFile.delete()
+                            throw IllegalStateException(
+                                "Candidate ${candidate.gatewayName} failed video verification (${report.errorReason ?: "invalid stream"})"
+                            )
+                        }
                     }
                     val mime = if (wantVideo) "video/mp4" else candidate.mimeType
                     if (profileId != null) {
@@ -1929,7 +1962,9 @@ class ConversionService : Service() {
         val openPi = PendingIntent.getActivity(
             this,
             9405,
-            Intent(this, MainActivity::class.java).putExtra("open_converter_tab", true),
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("open_converter_tab", true),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val title = if (clampedProgress > 0) {
@@ -2001,7 +2036,9 @@ class ConversionService : Service() {
         val openPi = PendingIntent.getActivity(
             this,
             TIMEOUT_NOTIFICATION_ID,
-            Intent(this, MainActivity::class.java).putExtra("open_converter_tab", true),
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("open_converter_tab", true),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val timeoutNotif = NotificationCompat.Builder(this, CHANNEL_ID)

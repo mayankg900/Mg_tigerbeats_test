@@ -125,7 +125,7 @@ class TigerBeatsMiniWidgetProvider : AppWidgetProvider() {
             views.setImageViewBitmap(R.id.mini_widget_art, roundedArt)
 
             val openIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
             val openPi = PendingIntent.getActivity(
                 context, 221, openIntent,

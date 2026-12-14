@@ -1,6 +1,5 @@
 package com.example
 
-import android.annotation.SuppressLint
 import android.content.Context
 import androidx.annotation.Keep
 import com.google.firebase.Firebase
@@ -453,19 +452,10 @@ class FirebaseCloudRepository(
         const val DEFAULT_BACKUP_DOC_ID = "primary"
         const val MAX_BACKUP_CHARS = 400_000
 
-        @SuppressLint("DiscouragedApi")
         internal fun resolveFirestoreDatabaseId(context: Context): String = try {
-            val appCtx = context.applicationContext
-            val resId = appCtx.resources.getIdentifier(
-                "firestore_database_id",
-                "string",
-                appCtx.packageName
-            )
-            if (resId != 0) {
-                appCtx.getString(resId).trim().ifBlank { "(default)" }
-            } else {
-                "(default)"
-            }
+            context.applicationContext.getString(R.string.firestore_database_id)
+                .trim()
+                .ifBlank { "(default)" }
         } catch (_: Exception) {
             "(default)"
         }

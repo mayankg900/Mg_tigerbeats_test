@@ -153,6 +153,7 @@ class MainActivity : AppCompatActivity() {
     private var cloudBackupObserverJob: Job? = null
     private var firebaseAuthStateListener: FirebaseAuth.AuthStateListener? = null
     private var googleLoginGateView: ComposeView? = null
+    private var roundDiscYouTube: RoundDiscYouTubeController? = null
     @Volatile private var lastFirebaseCloudSyncMs: Long = 0L
     @Volatile private var hasFirebaseCloudBackup: Boolean = false
     @Volatile private var autoSignInAttempted: Boolean = false
@@ -165,7 +166,12 @@ class MainActivity : AppCompatActivity() {
         pendingGoogleAction = PendingGoogleAction.NONE
         pendingDriveBackupPayload = null
         val needsDrive = action == PendingGoogleAction.DRIVE_BACKUP || action == PendingGoogleAction.DRIVE_RESTORE
-        val parsed = GoogleDriveBackupManager.parseAuthorizationResult(this, result.data, includeDriveScope = needsDrive)
+        val parsed = GoogleDriveBackupManager.parseAuthorizationResult(
+            context = this,
+            data = result.data,
+            includeDriveScope = needsDrive,
+            resultCode = result.resultCode
+        )
         parsed.onSuccess { accessToken ->
             executeAuthorizedGoogleAction(accessToken, action, payload)
         }.onFailure { err ->
@@ -240,6 +246,18 @@ class MainActivity : AppCompatActivity() {
         }
         WebViewRenderGuard.pruneInvalidVariationSeeds(applicationContext)
         val wv = createAndAttachStudioWebView(container, themeSpec.windowBgColor)
+        roundDiscYouTube = RoundDiscYouTubeController(
+            activity = this,
+            rootContainer = container,
+            anchorStudioWebViewProvider = { webView }
+        ) { stateJson ->
+            webView?.post {
+                webView?.evaluateJavascript(
+                    "if(typeof window.__onRoundDiscYtState==='function'){window.__onRoundDiscYtState($stateJson);}",
+                    null
+                )
+            }
+        }
         val splash = buildLaunchSplashOverlay(themeSpec)
         container.addView(splash)
         setContentView(container)
@@ -954,8 +972,9 @@ class MainActivity : AppCompatActivity() {
         try {
             webView?.onResume()
             webView?.resumeTimers()
+            roundDiscYouTube?.onHostResume()
         } catch (_: Throwable) {}
-        updateWebViewRendererPriority(keepAliveInBackground = webAudioActive)
+        updateWebViewRendererPriority(keepAliveInBackground = webAudioActive || (roundDiscYouTube?.isPlaying() == true))
     }
 
     private fun updateWebViewRendererPriority(keepAliveInBackground: Boolean) {
@@ -975,11 +994,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         val inPip = isInPictureInPictureMode
-        // Never pause WebView while WebAudio/Studio Mix OR native playback is active,
+        val roundYtPlaying = roundDiscYouTube?.isPlaying() == true
+        // Never pause WebView while WebAudio/Studio Mix, native playback, OR round YouTube disc is active,
         // otherwise Chromium throttles the audio thread / background callbacks and music cuts out.
-        if (!inPip && !webAudioActive && !ArmacoPlaybackService.isAnyPlaybackActive()) {
+        if (!inPip && !webAudioActive && !roundYtPlaying && !ArmacoPlaybackService.isAnyPlaybackActive()) {
             try { webView?.onPause() } catch (_: Throwable) {}
         }
+        roundDiscYouTube?.onHostPause(allowBackgroundAudio = inPip || roundYtPlaying)
         super.onPause()
     }
 
@@ -1221,6 +1242,8 @@ class MainActivity : AppCompatActivity() {
                 ArmacoPlaybackService.setWebAudioKeepAlive(applicationContext, false, null, null)
             } catch (_: Throwable) {}
         }
+        roundDiscYouTube?.destroy()
+        roundDiscYouTube = null
         webView?.let { wv ->
             wv.removeJavascriptInterface("AndroidBridge")
             wv.destroy()
@@ -2093,6 +2116,7 @@ class MainActivity : AppCompatActivity() {
             ) return 0
             val uri = Uri.parse(uriStr)
             if (!ArmacoPlaybackService.isLocalAudioUri(uri)) return 0
+            roundDiscYouTube?.close()
             return try {
                 ArmacoPlaybackService.openTrack(this@MainActivity, uri, title, artist, queueJson, validatedSpeed)
             } catch (_: RuntimeException) {
@@ -2300,6 +2324,7 @@ class MainActivity : AppCompatActivity() {
                                 "YouTube blocked direct stream on this IP — launching Inbuilt ARMAC-O Ad Shield player."
                             )
                     } else {
+                        roundDiscYouTube?.close()
                         val finalTitle = title?.takeIf { it.isNotBlank() && !it.startsWith("YouTube Video (") } ?: resolved.title
                         val finalAuthor = author?.takeIf { it.isNotBlank() && it != "Direct YouTube Link" } ?: resolved.author
                         val requestId = ArmacoPlaybackService.openTrack(
@@ -3240,11 +3265,65 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
+        /** Opens or updates the small round inbuilt YouTube browser on the flip side of the Player MG logo disc. */
+        @JavascriptInterface
+        fun openRoundDiscYouTube(
+            videoId: String?,
+            title: String?,
+            author: String?,
+            leftCss: Float,
+            topCss: Float,
+            sizeCss: Float,
+            visible: Boolean
+        ) {
+            val cleanId = MediaLink.extractVideoId(videoId) ?: return
+            // Pause native ExoPlayer track cleanly so two audio sources never overlap
+            sendPlaybackCommand(Intent(ArmacoPlaybackService.ACTION_PAUSE))
+            roundDiscYouTube?.open(
+                videoId = cleanId,
+                title = title.orEmpty(),
+                author = author.orEmpty(),
+                leftCss = leftCss,
+                topCss = topCss,
+                sizeCss = sizeCss,
+                visible = visible
+            )
+        }
+
+        @JavascriptInterface
+        fun updateRoundDiscYouTubeBounds(leftCss: Float, topCss: Float, sizeCss: Float, visible: Boolean) {
+            roundDiscYouTube?.updateBounds(leftCss, topCss, sizeCss, visible)
+        }
+
+        @JavascriptInterface
+        fun toggleRoundDiscYouTubePlayPause() {
+            roundDiscYouTube?.togglePlayPause()
+        }
+
+        @JavascriptInterface
+        fun setRoundDiscYouTubePlaying(playing: Boolean) {
+            roundDiscYouTube?.setPlaying(playing)
+        }
+
+        @JavascriptInterface
+        fun seekRoundDiscYouTube(seconds: Double) {
+            roundDiscYouTube?.seekTo(seconds)
+        }
+
+        @JavascriptInterface
+        fun closeRoundDiscYouTube() {
+            roundDiscYouTube?.close()
+        }
     }
 
     private fun exitAppCleanlyOnBack(fromWatchdog: Boolean) {
         if (isFinishing || isDestroyed) return
-        val audioActive = !fromWatchdog && (webAudioActive || ArmacoPlaybackService.isAnyPlaybackActive())
+        val audioActive = !fromWatchdog && (
+            webAudioActive ||
+                (roundDiscYouTube?.isPlaying() == true) ||
+                ArmacoPlaybackService.isAnyPlaybackActive()
+            )
         if (audioActive) {
             if (!moveTaskToBack(true)) {
                 finish()

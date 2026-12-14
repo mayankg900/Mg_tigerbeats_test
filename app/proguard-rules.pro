@@ -68,5 +68,13 @@
 -keep class com.example.LyricsHarshEngine$* { *; }
 -keep class com.example.InbuiltLyricsBrowserSheet { *; }
 -keep class com.example.SmartAdFreeMirrorResolver { *; }
+-keep class com.example.RoundDiscYouTubeController { *; }
+-keep class com.example.RoundDiscYouTubeController$* {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
+# Jetpack Credential Manager & Google Identity (prevent R8 full-mode stripping of reflective credential factories)
+-keep class androidx.credentials.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
 
 
