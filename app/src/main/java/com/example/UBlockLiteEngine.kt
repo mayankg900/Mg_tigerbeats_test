@@ -253,6 +253,85 @@ object UBlockLiteEngine {
         "zendesk.com"
     )
 
+    // 5) Risky Site Shield — Malware, Cryptojackers, Scam Redirectors & Aggressive Popunder/Adware Traps
+    private val RISKY_SITE_HOSTS = setOf(
+        "coinhive.com",
+        "coin-hive.com",
+        "cryptoloot.pro",
+        "authedmine.com",
+        "jsecoin.com",
+        "minero.cc",
+        "webminepool.com",
+        "adf.ly",
+        "bc.vc",
+        "ouo.io",
+        "ouo.press",
+        "linkvertise.com",
+        "shorte.st",
+        "clk.sh",
+        "exe.io",
+        "fc.lc",
+        "gplinks.co",
+        "shrinkme.io",
+        "za.gl",
+        "popads.net",
+        "popcash.net",
+        "propellerads.com",
+        "adsterra.com",
+        "exoclick.com",
+        "trafficjunky.net",
+        "juicyads.com",
+        "hilltopads.net",
+        "clickadu.com",
+        "pushame.com",
+        "onclkds.com",
+        "deloplen.com",
+        "revrtb.com",
+        "syndication.exdynsrv.com",
+        "realsrv.com",
+        "pproops.com"
+    )
+
+    private val DANGEROUS_DOWNLOAD_EXTS = listOf(
+        ".apk", ".xapk", ".apks", ".exe", ".msi", ".bat", ".cmd", ".scr", ".vbs", ".ps1", ".dmg", ".sh"
+    )
+
+    private val RAW_IPV4_HOST_REGEX = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
+
+    /**
+     * Evaluates a main-frame navigation URL for risky sites:
+     * - Malware, cryptojacking, adware/popunder traps, and malicious link-shortener chains
+     * - Punycode homograph/phishing domains (xn--)
+     * - Direct public IP URLs (commonly used for phishing & malware droppers)
+     * - Drive-by executable / APK download URLs
+     * Safe public websites (Wikipedia, GitHub, SoundCloud, news, docs, etc.) are allowed freely.
+     */
+    fun evaluateRiskySite(rawUrl: String?): BlockDecision {
+        if (rawUrl.isNullOrBlank()) return BlockDecision(false)
+        val lower = rawUrl.trim().lowercase(Locale.ROOT)
+        val host = extractRawHost(lower)
+        if (host.isEmpty()) return BlockDecision(false)
+
+        if (matchesHostSet(host, RISKY_SITE_HOSTS)) {
+            return BlockDecision(true, "Risky Site Shield", host)
+        }
+        if (host.contains("xn--")) {
+            return BlockDecision(true, "Phishing Lookalike Shield", "punycode:$host")
+        }
+        if (RAW_IPV4_HOST_REGEX.matches(host)) {
+            return BlockDecision(true, "Risky IP Site Shield", host)
+        }
+        val pathOnly = lower.substringAfter("://").substringAfter('/', "").substringBefore('?').substringBefore('#')
+        if (pathOnly.isNotEmpty()) {
+            for (ext in DANGEROUS_DOWNLOAD_EXTS) {
+                if (pathOnly.endsWith(ext)) {
+                    return BlockDecision(true, "Drive-By Download Shield", ext)
+                }
+            }
+        }
+        return BlockDecision(false)
+    }
+
     fun ensureLoaded(context: Context): Config {
         if (!initialized) {
             synchronized(this) {

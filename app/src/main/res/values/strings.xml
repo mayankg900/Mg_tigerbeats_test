@@ -38,4 +38,5 @@
     <string name="auth_footer_note">Secured by Google Sign-In &amp; Firebase Auth · Optional one login for Cloud Sync &amp; Drive</string>
     <string name="auth_logo_desc">TigerBeats Studio MG emblem</string>
     <string name="auth_skip_for_now">Continue without signing in</string>
+    <string name="cinema_player_label">Liquid Cinema</string>
 </resources>

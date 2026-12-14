@@ -34,7 +34,7 @@
             android:maxLines="1"
             android:text="@string/notif_brand_badge"
             android:textColor="#00F2FE"
-            android:textSize="10sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <TextView

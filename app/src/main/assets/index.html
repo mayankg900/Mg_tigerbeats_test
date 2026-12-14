@@ -1354,6 +1354,29 @@ html.low-ram-guard *::after {
           <span class="tb-yt-sq-chip mono">MP3 · MP4</span>
         </button>
       </div>
+      <button type="button" id="ytChooseCinema" class="tb-yt-cinema-card" aria-label="Open Liquid Cinema Pro Video Player">
+        <span class="tb-cinema-bg-img" aria-hidden="true"></span>
+        <span class="tb-cinema-scrim" aria-hidden="true"></span>
+        <span class="tb-cinema-snow-layer tb-cinema-snow-far" aria-hidden="true"></span>
+        <span class="tb-cinema-snow-layer tb-cinema-snow-near" aria-hidden="true"></span>
+        <span class="tb-cinema-card-content">
+          <span class="tb-cinema-left">
+            <span class="tb-yt-sq-icon tb-cinema-icon" aria-hidden="true">
+              <svg viewBox="0 0 48 48" width="30" height="30" fill="none">
+                <rect x="5" y="10" width="38" height="28" rx="8" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="2.2"/>
+                <path d="M12 10 V38 M36 10 V38 M5 17 H12 M5 24 H12 M5 31 H12 M36 17 H43 M36 24 H43 M36 31 H43" stroke="currentColor" stroke-width="1.6" stroke-opacity="0.65"/>
+                <path d="M20.5 18.5 L30.2 24 L20.5 29.5 Z" fill="currentColor"/>
+              </svg>
+            </span>
+            <span class="tb-cinema-meta">
+              <span class="tb-cinema-kicker mono">CYBERCITY NIGHT · SNOWFALL</span>
+              <span class="tb-yt-sq-title tb-cinema-title">Liquid Cinema</span>
+              <span class="tb-yt-sq-sub tb-cinema-sub">Pro 4K · MX Gestures · Dolby</span>
+            </span>
+          </span>
+          <span class="tb-cinema-cta-pill mono">WATCH ▶</span>
+        </span>
+      </button>
       <div class="tb-yt-pro-row">
         <a id="btnYtStudioProLink" href="https://mayankg900.github.io/MG-armaco-edition/tigerbeats-studio-pro.html" target="_blank" rel="noopener noreferrer" class="tb-yt-pro-rect" aria-label="Open TigerBeats Studio Pro Web Edition">
           <span class="tb-yt-pro-left">
@@ -13891,6 +13914,13 @@ function initV7FlagshipApp() {
   });
   if ($('btnV7LoadLocalStudio')) $('btnV7LoadLocalStudio').addEventListener('click', () => {
     if (S.currentCrateId) selectSongFromCrate(S.currentCrateId, true, false);
+  });
+  if ($('ytChooseCinema')) $('ytChooseCinema').addEventListener('click', () => {
+    if (typeof window.AndroidBridge?.openCinemaPlayer === 'function') {
+      window.AndroidBridge.openCinemaPlayer('', '');
+    } else {
+      showToast('Liquid Cinema Player is available in the Android app');
+    }
   });
   if ($('btnV7YtBackToDaw')) $('btnV7YtBackToDaw').addEventListener('click', () => switchV7Screen('studio'));
   if ($('btnV7YtHubBackToDaw')) $('btnV7YtHubBackToDaw').addEventListener('click', () => switchV7Screen('studio'));

@@ -27,6 +27,7 @@ import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SafeBrowsingResponse
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -545,6 +546,14 @@ class YouTubeActivity : AppCompatActivity() {
                 if (targetUrl.isEmpty() || targetUrl == "about:blank" || targetUrl == "about:srcdoc") {
                     return false
                 }
+                val risky = UBlockLiteEngine.evaluateRiskySite(targetUrl)
+                if (risky.blocked) {
+                    val count = UBlockLiteEngine.recordBlocked(this@YouTubeActivity, 1)
+                    blockedAdsCount.set(count)
+                    refreshAdBlockPill()
+                    showHudMessage("🛡 Blocked risky site (${risky.listName})")
+                    return true
+                }
                 if (isSafeHttpsUrl(targetUrl)) {
                     if (!isGoogleAuthUrl(targetUrl)) {
                         val cleaned = UBlockLiteEngine.stripTrackingParams(targetUrl)
@@ -557,10 +566,10 @@ class YouTubeActivity : AppCompatActivity() {
                     return false
                 }
 
-                // Auto-upgrade public HTTP links (e.g. legacy YouTube/Google redirects) to HTTPS
+                // Auto-upgrade public HTTP links (e.g. legacy redirects) to HTTPS
                 if (targetUrl.startsWith("http://", ignoreCase = true)) {
                     val upgraded = UBlockLiteEngine.stripTrackingParams("https://" + targetUrl.substring(7))
-                    if (isSafeHttpsUrl(upgraded)) {
+                    if (isSafeHttpsUrl(upgraded) && !UBlockLiteEngine.evaluateRiskySite(upgraded).blocked) {
                         view.loadUrl(upgraded, PRIVACY_HEADERS)
                         return true
                     }
@@ -571,12 +580,12 @@ class YouTubeActivity : AppCompatActivity() {
                     try {
                         val parsedIntent = Intent.parseUri(targetUrl, Intent.URI_INTENT_SCHEME)
                         val fallback = parsedIntent.getStringExtra("browser_fallback_url")
-                        if (!fallback.isNullOrBlank() && isSafeHttpsUrl(fallback)) {
+                        if (!fallback.isNullOrBlank() && isSafeHttpsUrl(fallback) && !UBlockLiteEngine.evaluateRiskySite(fallback).blocked) {
                             view.loadUrl(UBlockLiteEngine.stripTrackingParams(fallback), PRIVACY_HEADERS)
                             return true
                         }
                         val dataUrl = parsedIntent.dataString
-                        if (!dataUrl.isNullOrBlank() && isSafeHttpsUrl(dataUrl)) {
+                        if (!dataUrl.isNullOrBlank() && isSafeHttpsUrl(dataUrl) && !UBlockLiteEngine.evaluateRiskySite(dataUrl).blocked) {
                             view.loadUrl(UBlockLiteEngine.stripTrackingParams(dataUrl), PRIVACY_HEADERS)
                             return true
                         }
@@ -586,6 +595,21 @@ class YouTubeActivity : AppCompatActivity() {
 
                 Toast.makeText(this@YouTubeActivity, "Blocked non-HTTPS or private link.", Toast.LENGTH_SHORT).show()
                 return true
+            }
+
+            override fun onSafeBrowsingHit(
+                view: WebView,
+                request: WebResourceRequest,
+                threatType: Int,
+                callback: SafeBrowsingResponse
+            ) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    callback.backToSafety(true)
+                }
+                val count = UBlockLiteEngine.recordBlocked(this@YouTubeActivity, 1)
+                blockedAdsCount.set(count)
+                refreshAdBlockPill()
+                showHudMessage("🛡 Safe Browsing blocked a dangerous site")
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
@@ -1145,17 +1169,37 @@ class YouTubeActivity : AppCompatActivity() {
                 downloadBanner.visibility = View.VISIBLE
                 downloadBannerText.text = "✓ ${message.ifBlank { "Download saved." }}"
                 downloadBannerProgress.visibility = View.GONE
-                downloadBannerAction.text = "Open Studio DAW"
-                downloadBannerAction.setOnClickListener {
-                    val i = Intent(this, MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    i.putExtra("open_in_studio_daw", true)
-                    if (savedUri.startsWith("content://")) {
-                        i.data = Uri.parse(savedUri)
-                        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val isVideoDownload = message.contains("mp4", true) ||
+                    message.contains("video", true) ||
+                    message.contains("mkv", true) ||
+                    message.contains("webm", true) ||
+                    message.contains("2160p", true) ||
+                    message.contains("1440p", true) ||
+                    message.contains("1080p", true) ||
+                    message.contains("720p", true)
+                if (isVideoDownload && savedUri.isNotBlank()) {
+                    downloadBannerAction.text = "▶ Liquid Cinema"
+                    downloadBannerAction.setOnClickListener {
+                        com.example.cinema.CinemaPlayerActivity.launch(
+                            context = this,
+                            videoUri = savedUri,
+                            title = message.removePrefix("Saved ").substringBefore(" (").trim().ifBlank { null },
+                            sourceTag = "YouTube"
+                        )
                     }
-                    startActivity(i)
-                    finish()
+                } else {
+                    downloadBannerAction.text = "Open Studio DAW"
+                    downloadBannerAction.setOnClickListener {
+                        val i = Intent(this, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        i.putExtra("open_in_studio_daw", true)
+                        if (savedUri.startsWith("content://")) {
+                            i.data = Uri.parse(savedUri)
+                            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(i)
+                        finish()
+                    }
                 }
             }
             "error", "cancelled" -> {
@@ -1217,6 +1261,10 @@ class YouTubeActivity : AppCompatActivity() {
         }
         menu.menu.add("🎛️ Back to Studio DAW").setOnMenuItemClickListener {
             openStudioDawDirectly()
+            true
+        }
+        menu.menu.add("🎬 Open Liquid Cinema Player").setOnMenuItemClickListener {
+            com.example.cinema.CinemaPlayerActivity.launch(this, sourceTag = "YouTube")
             true
         }
         menu.menu.add("Forward →").setEnabled(webView.canGoForward()).setOnMenuItemClickListener {
@@ -1720,6 +1768,14 @@ class YouTubeActivity : AppCompatActivity() {
         }
         if (!isSafeHttpsUrl(url)) {
             Toast.makeText(this, "Enter a valid public HTTPS URL or search query.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val risky = UBlockLiteEngine.evaluateRiskySite(url)
+        if (risky.blocked) {
+            val count = UBlockLiteEngine.recordBlocked(this, 1)
+            blockedAdsCount.set(count)
+            refreshAdBlockPill()
+            showHudMessage("🛡 Blocked risky site (${risky.listName})")
             return
         }
         synchronized(detected) { detected.clear() }

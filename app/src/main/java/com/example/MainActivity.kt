@@ -1588,6 +1588,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun openCinemaPlayer(uri: String? = null, title: String? = null) {
+            runOnUiThread {
+                if (!isFinishing && trustedPage(webView?.url)) {
+                    com.example.cinema.CinemaPlayerActivity.launch(
+                        context = this@MainActivity,
+                        videoUri = uri?.trim()?.takeIf { it.isNotEmpty() },
+                        title = title?.trim()?.takeIf { it.isNotEmpty() },
+                        sourceTag = "Studio"
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun openSystemDolbyPanel() {
             runOnUiThread {
                 if (!isFinishing && trustedPage(webView?.url)) {
