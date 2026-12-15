@@ -593,17 +593,28 @@ class ArmacoPlaybackService : Service() {
                 playUri(uri, intent.getStringExtra("title"), intent.getStringExtra("artist"), artworkUrl)
             }
             ACTION_STOP_CLEAR -> {
-                if (player == null && webAudioKeepAliveActive) {
-                    dispatchWebAudioControl("stop")
-                    stopWebAudioKeepAliveNow()
-                    return START_NOT_STICKY
-                }
                 val expectedUri = intent.getStringExtra("expected_uri")
                 val expectedRequestId = intent.getIntExtra("expected_request_id", 0)
+                val isTargetedNativeHandoff = expectedUri != null || expectedRequestId != 0
+                if (player == null && webAudioKeepAliveActive) {
+                    // Only stop active WebAudio Studio Mix when user explicitly taps Stop (untargeted),
+                    // NEVER when a targeted native-to-Studio handoff arrives after WebAudio already took over.
+                    if (!isTargetedNativeHandoff) {
+                        dispatchWebAudioControl("stop")
+                        stopWebAudioKeepAliveNow()
+                    }
+                    return if (webAudioKeepAliveActive) START_STICKY else START_NOT_STICKY
+                }
                 if ((expectedUri == null || expectedUri == currentUri()) &&
                     (expectedRequestId == 0 || expectedRequestId == currentRequestId)
                 ) {
-                    clearNotificationAndStop()
+                    if (isTargetedNativeHandoff && webAudioKeepAliveActive) {
+                        releasePlayer()
+                        publishSnapshot("stopped", 0, 0, null)
+                        showWebAudioKeepAliveNotification()
+                    } else {
+                        clearNotificationAndStop()
+                    }
                 }
             }
             ACTION_EARGUARD -> {
@@ -717,15 +728,11 @@ class ArmacoPlaybackService : Service() {
                 if (title != null) webAudioTitle = title
                 if (artist != null) webAudioArtist = artist
                 if (active) {
-                    // If a paused native ExoPlayer instance is lingering, release it so WebAudio Mix
-                    // cleanly takes over the Foreground Service, MediaSession, and PARTIAL_WAKE_LOCK.
-                    if (player != null && !isPlaying() && !buffering) {
-                        releasePlayer()
-                    }
+                    // WebAudio Studio Mix is actively playing — cleanly release any lingering native ExoPlayer
+                    // so Studio Mix takes over the Foreground Service, MediaSession, and PARTIAL_WAKE_LOCK
+                    // without double-playback or notification conflicts.
                     if (player != null) {
-                        // Active native ExoPlayer is currently playing; keep its rich notification & do not interrupt it.
-                        updateMediaSessionAndNotification()
-                        return START_STICKY
+                        releasePlayer()
                     }
                     webAudioKeepAliveActive = true
                     webAudioKeepAliveRunning = true

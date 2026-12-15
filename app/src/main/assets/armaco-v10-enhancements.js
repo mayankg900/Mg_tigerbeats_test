@@ -460,14 +460,17 @@
 
     function readDawTrackTelemetry() {
       const txt = (id) => (document.getElementById(id)?.textContent || '').trim();
-      const title = (window.S && (window.S.trackName || window.S.fileName)) || txt('v7TrackTitle') || 'Loaded Studio Track';
-      const bpmRaw = txt('iBpm') || String((window.S && window.S.bpm) || '');
-      const keyRaw = txt('iKey') || String((window.S && window.S.key) || '');
+      const s = window.S;
+      const title = (s && (s.trackTitle || s.nativeTitle || s.trackName || s.fileName)) || txt('v7PlayerTitle') || txt('trackTitleLabel') || 'Loaded Studio Track';
+      const bpmRaw = txt('iBpm') || String((s && s.analysis && s.analysis.bpm) || (s && s.bpm) || '');
+      const keyRaw = txt('iKey') || String((s && s.analysis && s.analysis.key && s.analysis.key.name) || (s && s.key) || '');
       const lufsRaw = txt('iLufs') || '';
       const peakRaw = txt('iPeak') || '';
       const variantRaw = txt('iVariant') || 'LIVE DSP';
-      const durSec = (window.S && window.S.buffer && Number.isFinite(window.S.buffer.duration))
-        ? Math.round(window.S.buffer.duration) : 0;
+      const activeBuf = s && (s.workingBuf || s.playBuf || s.original || s.buffer);
+      const durSec = (activeBuf && Number.isFinite(activeBuf.duration))
+        ? Math.round(activeBuf.duration)
+        : (s && Number.isFinite(s.nativeDuration) && s.nativeDuration > 0 ? Math.round(s.nativeDuration) : 0);
       return {
         title,
         bpm: bpmRaw && bpmRaw !== '—' ? bpmRaw : '120',
@@ -672,17 +675,33 @@
             const stepsTxt = (Array.isArray(adv.upgradeSteps) ? adv.upgradeSteps.slice(0, 2).join(' · ') : '');
             const summary = `${adv.headline || 'Mix Upgrade'} (Score ${adv.hitScore || 86}/100)${stepsTxt ? ' — ' + stepsTxt : ''}`;
             const btnApply = makeStudioBtn('🎛️ Apply to DAW', () => {
-              const dawPreset = presetToDawMap[adv.recommendedPreset] || 'radio_master';
-              const presetBtn = document.querySelector(`.preset-pill[data-preset="${dawPreset}"]`);
-              if (presetBtn) presetBtn.click();
-              const vibeBtn = document.querySelector(`.vibe-version-btn[data-vibe-mode="${adv.recommendedVibe || 'original'}"]`);
-              if (vibeBtn) vibeBtn.click();
-              const revSlider = document.getElementById('playerReverbSlider');
-              if (revSlider && Number.isFinite(Number(adv.reverbWet))) {
-                revSlider.value = String(Math.round(Number(adv.reverbWet) * 100));
-                revSlider.dispatchEvent(new Event('input', { bubbles: true }));
+              const applySettings = () => {
+                const dawPreset = presetToDawMap[adv.recommendedPreset] || 'radio_master';
+                const presetBtn = document.querySelector(`.preset-pill[data-preset="${dawPreset}"]`);
+                if (presetBtn) presetBtn.click();
+                const vibeBtn = document.querySelector(`.vibe-version-btn[data-vibe-mode="${adv.recommendedVibe || 'original'}"]`);
+                if (vibeBtn) vibeBtn.click();
+                if (Number.isFinite(Number(adv.reverbWet))) {
+                  const pct = Math.max(0, Math.min(100, Math.round(Number(adv.reverbWet) * 100)));
+                  if (typeof window.setReverbMixSmooth === 'function') {
+                    window.setReverbMixSmooth(pct);
+                  } else {
+                    ['v7ReverbSlider', 'playerReverbSlider'].forEach((id) => {
+                      const sl = document.getElementById(id);
+                      if (sl) {
+                        sl.value = String(pct);
+                        sl.dispatchEvent(new Event('input', { bubbles: true }));
+                      }
+                    });
+                  }
+                }
+                if (typeof window.toast === 'function') window.toast('🎛️ Applied Studio AI mix settings');
+              };
+              if (window.S && window.S.nativeDevicePlayback && typeof window.ensureStudioTrackReadyForMix === 'function') {
+                window.ensureStudioTrackReadyForMix('Studio AI Mix', applySettings);
+              } else {
+                applySettings();
               }
-              if (typeof window.toast === 'function') window.toast('🎛️ Applied Studio AI mix settings');
             });
             appendChatMsg('ai', summary, [btnApply]);
           } else {

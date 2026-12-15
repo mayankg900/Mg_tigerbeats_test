@@ -3420,10 +3420,10 @@ if (!Promise.any) {
   Promise.any = function(promises) {
     return new Promise((resolve, reject) => {
       let errors = [], count = promises.length;
-      if (!count) return reject(new AggregateError ? new AggregateError(errors, "All promises rejected") : new Error("All promises rejected"));
+      if (!count) return reject(typeof AggregateError === 'function' ? new AggregateError(errors, "All promises rejected") : new Error("All promises rejected"));
       promises.forEach((p, i) => Promise.resolve(p).then(resolve).catch(err => {
         errors[i] = err;
-        if (--count === 0) reject(new AggregateError ? new AggregateError(errors, "All promises rejected") : new Error("All promises rejected"));
+        if (--count === 0) reject(typeof AggregateError === 'function' ? new AggregateError(errors, "All promises rejected") : new Error("All promises rejected"));
       }));
     });
   };
@@ -4322,7 +4322,10 @@ const ArmacoVolumeLeveler = (() => {
     mode = (next === 'balanced' || next === 'drive') ? next : 'off';
     if (mode === 'off') curGain = 1.0;
     try { localStorage.setItem(KEY, mode); } catch (_) {}
-    if (typeof updateDspParams === 'function') updateDspParams();
+    if (typeof syncDspGraph === 'function') syncDspGraph();
+    if (mode !== 'off' && typeof ensureMixerReadyIfNative === 'function') {
+      ensureMixerReadyIfNative('Volume Leveler');
+    }
     updateMeterUi(true);
     return mode;
   }
@@ -6017,12 +6020,19 @@ function applyAiPreset(presetKey) {
   syncDspGraph();
   if (S.showDiffView) refreshDiffPreviewBuffer();
   drawEqResponse();
+  if (S.nativeDevicePlayback && typeof ensureMixerReadyIfNative === 'function') {
+    ensureMixerReadyIfNative(p.name);
+  }
   toast(`🎚️ Applied Curated DSP Preset: ${p.name}`);
 }
 
 /* Loudness & True-Peak Normalization using 4× Oversampled True-Peak Limiter (Zero Math.tanh soft-clip!) */
 function normalizeCurrentTrack() {
-  if (!S.workingBuf) return;
+  if (S.nativeDevicePlayback && typeof ensureStudioTrackReadyForMix === 'function') {
+    ensureStudioTrackReadyForMix('Normalize', () => normalizeCurrentTrack());
+    return;
+  }
+  if (!S.workingBuf) { toast('Load a track first', 'err'); return; }
   const mode = $('normModeSel').value || 'lufs_-14';
   const buf = cloneAudioBuffer(S.workingBuf);
   const sr = buf.sampleRate;
@@ -6353,6 +6363,7 @@ eqCanvas.addEventListener('pointerup', () => {
   if (eqDragBand !== -1) {
     eqDragBand = -1;
     if (S.showDiffView) refreshDiffPreviewBuffer();
+    if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative('5-Band EQ');
   }
 });
 
@@ -6410,18 +6421,21 @@ for (let i = 0; i < 5; i++) {
     syncDspGraph();
     drawEqResponse();
   }));
+  $(`eqGain${i}`).addEventListener('change', () => { if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative('5-Band EQ'); });
   $(`eqFreq${i}`).addEventListener('input', throttle30Fps(e => {
     S.eq[i].freq = parseFloat(e.target.value);
     syncAllControlsFromState();
     syncDspGraph();
     drawEqResponse();
   }));
+  $(`eqFreq${i}`).addEventListener('change', () => { if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative('5-Band EQ'); });
   $(`eqQ${i}`).addEventListener('input', throttle30Fps(e => {
     S.eq[i].q = parseFloat(e.target.value);
     syncAllControlsFromState();
     syncDspGraph();
     drawEqResponse();
   }));
+  $(`eqQ${i}`).addEventListener('change', () => { if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative('5-Band EQ'); });
 }
 $('btnEqReset').addEventListener('click', () => {
   S.eq.forEach(b => { b.gain = 0; });
@@ -6429,6 +6443,7 @@ $('btnEqReset').addEventListener('click', () => {
   syncDspGraph();
   if (S.showDiffView) refreshDiffPreviewBuffer();
   drawEqResponse();
+  if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative('EQ Reset');
   toast('EQ flattened to 0.0 dB');
 });
 
@@ -6439,10 +6454,16 @@ $('compMakeup').addEventListener('input', throttle30Fps(e => { S.comp.makeup = p
 $('compAttack').addEventListener('input', throttle30Fps(e => { S.comp.attack = parseFloat(e.target.value) / 1000; syncAllControlsFromState(); syncDspGraph(); }));
 $('compRelease').addEventListener('input', throttle30Fps(e => { S.comp.release = parseFloat(e.target.value) / 1000; syncAllControlsFromState(); syncDspGraph(); }));
 $('compKnee').addEventListener('input', throttle30Fps(e => { S.comp.knee = parseFloat(e.target.value); syncAllControlsFromState(); syncDspGraph(); }));
+['compThresh','compRatio','compMakeup','compAttack','compRelease','compKnee'].forEach(id => {
+  $(id).addEventListener('change', () => { if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative('Compressor'); });
+});
 
 $('spatialWidth').addEventListener('input', throttle30Fps(e => { S.spatial.width = parseFloat(e.target.value); syncAllControlsFromState(); syncDspGraph(); }));
 $('spatialPan').addEventListener('input', throttle30Fps(e => { S.spatial.pan = parseFloat(e.target.value) / 100; syncAllControlsFromState(); syncDspGraph(); }));
 $('spatialDrive').addEventListener('input', throttle30Fps(e => { S.spatial.drive = parseFloat(e.target.value); syncAllControlsFromState(); syncDspGraph(); }));
+['spatialWidth','spatialPan','spatialDrive'].forEach(id => {
+  $(id).addEventListener('change', () => { if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative('Spatializer'); });
+});
 
 document.querySelectorAll('.preset-pill').forEach(btn => {
   btn.addEventListener('click', () => applyAiPreset(btn.dataset.preset));
@@ -6500,6 +6521,9 @@ for (const k of STEM_KEYS) {
     syncFadersAndMixerUI();
     syncDspGraph();
   });
+  $(fid).addEventListener('change', () => {
+    if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative(`Stem ${k}`);
+  });
 
   // Wire Mixer Console dB Faders (-60 to +12 dB)
   $(`mixFader_${k}`).addEventListener('input', e => {
@@ -6508,6 +6532,9 @@ for (const k of STEM_KEYS) {
     syncFadersAndMixerUI();
     syncDspGraph();
   });
+  $(`mixFader_${k}`).addEventListener('change', () => {
+    if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative(`Mixer ${k}`);
+  });
 
   // Wire Mute Button
   $(`mixMute_${k}`).addEventListener('click', () => {
@@ -6515,6 +6542,7 @@ for (const k of STEM_KEYS) {
     syncFadersAndMixerUI();
     syncDspGraph();
     pushHistory(`Mute ${k}`);
+    if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative(`Mute ${k}`);
   });
 
   // Wire Multi-Solo Button
@@ -6523,6 +6551,7 @@ for (const k of STEM_KEYS) {
     syncFadersAndMixerUI();
     syncDspGraph();
     pushHistory(`Solo ${k}`);
+    if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative(`Solo ${k}`);
   });
 
   // Wire Stem Pan Slider
@@ -6530,6 +6559,9 @@ for (const k of STEM_KEYS) {
     S.mixer[k].pan = parseFloat(e.target.value) / 100;
     syncFadersAndMixerUI();
     syncDspGraph();
+  });
+  $(`mixPan_${k}`).addEventListener('change', () => {
+    if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative(`Pan ${k}`);
   });
 }
 
@@ -6539,12 +6571,16 @@ $('mixFader_master').addEventListener('input', e => {
   syncFadersAndMixerUI();
   syncDspGraph();
 });
+$('mixFader_master').addEventListener('change', () => {
+  if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative('Master Fader');
+});
 
 $('mixMute_master').addEventListener('click', () => {
   S.mixer.master.mute = !S.mixer.master.mute;
   syncFadersAndMixerUI();
   syncDspGraph();
   pushHistory('Master Mute');
+  if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative('Master Mute');
 });
 
 // Reset Mixer Button (P0.2)
@@ -6562,6 +6598,7 @@ $('btnResetMixer').addEventListener('click', () => {
   syncDuckUI();
   syncDspGraph();
   pushHistory('Reset Mixer');
+  if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative('Mixer Reset');
   toast('↺ Mixer reset: All stems & master at 0.0 dB, Center Pan, Mute/Solo cleared');
 });
 
@@ -6569,6 +6606,7 @@ $('btnResetMixer').addEventListener('click', () => {
 $('stemSel').addEventListener('change', e => {
   S.splitEnabled = e.target.value === '4';
   syncDspGraph();
+  if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative('4-Band Split');
   toast(S.splitEnabled ? '4-Band Filter Split Active' : '4-Band Filter Split Bypassed (Direct Sum)');
 });
 
@@ -6581,6 +6619,7 @@ $('duckBtn').addEventListener('click', () => {
   S.duck = !S.duck;
   syncDuckUI();
   syncDspGraph();
+  if (typeof ensureMixerReadyIfNative === 'function') ensureMixerReadyIfNative('Auto-Duck');
   toast(S.duck ? 'Auto-Duck ON (−12 dB on Drums/Bass/Other)' : 'Auto-Duck OFF');
 });
 
@@ -8441,6 +8480,10 @@ function hideProgress() {
 }
 
 async function runPipeline() {
+  if (S.nativeDevicePlayback && typeof ensureStudioTrackReadyForMix === 'function') {
+    const ok = await ensureStudioTrackReadyForMix('Make It Hit');
+    if (!ok) return;
+  }
   if (!S.workingBuf) { toast('Load a track first', 'err'); return; }
   const userPreset = $('presetSel').value || 'tiger';
   const contrastPreset = CONTRAST[userPreset] || 'cinematic';
@@ -8497,7 +8540,7 @@ async function runPipeline() {
       return {
         letter: String.fromCharCode(65 + index), label: item.label, sublabel: item.sublabel,
         presetKey: item.preset, original: false, sourceBuf, durationSec: sourceBuf.duration,
-        target, gains, duck: S.duck || preset.duck, widen: preset.widen, excite: preset.excite,
+        target, gains, duck: !S.duck && Boolean(preset.duck), widen: preset.widen, excite: preset.excite,
         metrics: null, buffer: null
       };
     });
@@ -8955,6 +8998,10 @@ $('btnDownloadTimestamps').addEventListener('click', () => {
 let exportSequence=0, exportJob=null;
 $('cancelMasterExport').onclick=()=>{if(exportJob){exportJob.cancelled=true;exportJob.worker?.terminate();exportJob.abort?.();setProgress(0,'Cancelling…');}};
 async function executeMasterExport(overrideFormat = null, overrideBitrate = null) {
+  if (S.nativeDevicePlayback && typeof ensureStudioTrackReadyForMix === 'function') {
+    const ok = await ensureStudioTrackReadyForMix('Master Export');
+    if (!ok) return false;
+  }
   if (!S.workingBuf) { toast('No audio loaded to export', 'err'); return; }
   if (S.limiterFailed) {
     toast('Export disabled: True-Peak Limiter AudioWorklet failed to initialize', 'err');
@@ -10347,8 +10394,8 @@ $('btnDiagSmokeTest').addEventListener('click', runAutomatedSmokeTest);
 /* File & URL Loading */
 async function loadFile(file) {
   if (!file) return;
-  if (window.AndroidBridge && file.size > 16 * 1024 * 1024) {
-    toast('This file is too large for safe in-memory player decoding. Use the YouTube tab’s on-device converter for larger files.', 'err');
+  if (window.AndroidBridge && file.size > 46 * 1024 * 1024) {
+    toast('This file exceeds 46 MB safe in-memory Studio decode limit. Use instant playback or trim first.', 'err');
     return;
   }
   if (file.size > 400 * 1024 * 1024) {
@@ -11534,23 +11581,31 @@ function setPlaybackRateSmooth(newRate) {
   }
   if (S.nativeDevicePlayback) window.AndroidBridge?.setDeviceSongPlaybackRate?.(clamped);
   else S.playbackRate = clamped;
-  if ($('playerSpeedSlider')) {
-    $('playerSpeedSlider').value = clamped.toFixed(2);
-    $('playerSpeedSlider').setAttribute('aria-valuenow', clamped.toFixed(2));
+  for (const id of ['playerSpeedSlider', 'v7SpeedSlider']) {
+    if ($(id)) {
+      $(id).value = clamped.toFixed(2);
+      $(id).setAttribute('aria-valuenow', clamped.toFixed(2));
+    }
   }
   if ($('playerSpeedVal')) $('playerSpeedVal').textContent = `${clamped.toFixed(2)}×`;
+  if ($('v7SpeedVal')) $('v7SpeedVal').textContent = `${clamped.toFixed(2)}×`;
 }
 
 function setReverbMixSmooth(wetPct) {
   const pct = clamp(wetPct, 0, 100);
   S.reverbWet = (pct / 100) * 0.75;
-  if ($('playerReverbSlider')) {
-    $('playerReverbSlider').value = String(Math.round(pct));
-    $('playerReverbSlider').setAttribute('aria-valuenow', String(Math.round(pct)));
+  for (const id of ['playerReverbSlider', 'v7ReverbSlider']) {
+    if ($(id)) {
+      $(id).value = String(Math.round(pct));
+      $(id).setAttribute('aria-valuenow', String(Math.round(pct)));
+    }
   }
   if ($('playerReverbVal')) $('playerReverbVal').textContent = `${Math.round(pct)}%`;
+  if ($('v7ReverbVal')) $('v7ReverbVal').textContent = `${Math.round(pct)}%`;
   syncDspGraph();
 }
+window.setReverbMixSmooth = setReverbMixSmooth;
+window.syncDspGraph = syncDspGraph;
 
 function activateSongPlayerVersion(modeKey) {
   const ver = SONG_PLAYER_VERSIONS[modeKey];
@@ -11734,6 +11789,9 @@ async function ensureStudioTrackReadyForMix(actionLabel, onReady) {
     if (typeof onReady === 'function') onReady();
     return true;
   }
+  if (!S.currentCrateId && S.nativeDevicePlayback && S.nativeUri && typeof rememberNativeTrack === 'function') {
+    S.currentCrateId = rememberNativeTrack(S.nativeUri, S.nativeTitle || 'Local audio');
+  }
   if (!S.currentCrateId) {
     toast('Select a track from Library first', 'err');
     return false;
@@ -11753,6 +11811,24 @@ async function ensureStudioTrackReadyForMix(actionLabel, onReady) {
   return ok;
 }
 window.ensureStudioTrackReadyForMix = ensureStudioTrackReadyForMix;
+
+function ensureMixerReadyIfNative(actionLabel, onReady) {
+  if (!S.nativeDevicePlayback) {
+    if (typeof onReady === 'function') onReady();
+    return;
+  }
+  if (!S.currentCrateId && S.nativeUri && typeof rememberNativeTrack === 'function') {
+    S.currentCrateId = rememberNativeTrack(S.nativeUri, S.nativeTitle || 'Local audio');
+  }
+  if (!S.currentCrateId) return;
+  S._preserveManualMixOnHandoff = true;
+  ensureStudioTrackReadyForMix(actionLabel || 'Studio Mixer', () => {
+    syncAllControlsFromState();
+    syncDspGraph();
+    if (typeof onReady === 'function') onReady();
+  });
+}
+window.ensureMixerReadyIfNative = ensureMixerReadyIfNative;
 
 async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToStudio = false) {
   if (!val) return false;
@@ -11775,7 +11851,14 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
     if (liveResumePosSec > 0.2 && buf && liveResumePosSec < Math.max(0, buf.duration - 0.5)) {
       S.playPos = liveResumePosSec;
     }
-    if (nativeProfileForMix) {
+    if (S._preserveManualMixOnHandoff) {
+      S._preserveManualMixOnHandoff = false;
+      if (nativeProfileForMix && Number.isFinite(nativeProfileForMix.speed)) {
+        setPlaybackRateSmooth(nativeProfileForMix.speed);
+      }
+      syncAllControlsFromState();
+      syncDspGraph();
+    } else if (nativeProfileForMix) {
       activateSongPlayerVersion(nativeProfileForMix.id);
       setPlaybackRateSmooth(nativeProfileForMix.speed);
     } else setPresetButtonState(S.vibeMode);
@@ -11871,9 +11954,9 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
       return true;
     }
     if (item.androidUri && window.AndroidBridge) {
-      const estimatedBytes = Number(item.duration) * (S.projectSampleRate || 48000) * 2 * 4 * 2;
+      const estimatedBytes = Number(item.duration) * (S.projectSampleRate || 48000) * 2 * 4;
       const knownFileSize = Number(item.size) || 0;
-      const tooBigForWebAudio = (knownFileSize > 46 * 1024 * 1024) || (isLowRamListening() && estimatedBytes > 110 * 1024 * 1024);
+      const tooBigForWebAudio = (knownFileSize > 46 * 1024 * 1024) || (isLowRamListening() && estimatedBytes > 180 * 1024 * 1024);
       if (tooBigForWebAudio) {
         if (!S.nativeDevicePlayback) startInstantNativeDevicePlayback(item);
         toast('Large track playing via instant Android 32-bit DSP (too large for WebView RAM editor).');
@@ -11931,8 +12014,8 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
         clearTimeout(fetchTimer);
         if (activeCrateAbortController === controller) activeCrateAbortController = null;
       }
-      // Safe fallback only for small files (<= 6 MB) so main JS thread never ANRs on large tracks
-      if (!arrayBuf && knownFileSize <= 6 * 1024 * 1024 && typeof window.AndroidBridge.readDeviceSongBase64 === 'function') {
+      // Safe fallback for files <= 12 MB matching native MAX_BASE64_FALLBACK_BYTES
+      if (!arrayBuf && knownFileSize <= 12 * 1024 * 1024 && typeof window.AndroidBridge.readDeviceSongBase64 === 'function') {
         if (showBlockingModal) setProgress(48, `Reading "${item.name}"…`);
         await new Promise(r => setTimeout(r, 16));
         if (!stillCurrent()) { S.studioUpgrading = false; if (showBlockingModal) hideProgress(); syncV7PlayerUI(); return false; }
@@ -11946,12 +12029,13 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
       }
       if (!stillCurrent()) { S.studioUpgrading = false; if (showBlockingModal) hideProgress(); syncV7PlayerUI(); return false; }
       if (!arrayBuf || !arrayBuf.byteLength) throw new Error('Could not read the selected audio.');
+      if (!ctx) throw new Error('Audio engine unavailable');
       if (showBlockingModal) setProgress(74, 'Decoding studio PCM audio…');
       await new Promise(r => requestAnimationFrame(r));
       if (!stillCurrent()) { S.studioUpgrading = false; if (showBlockingModal) hideProgress(); syncV7PlayerUI(); return false; }
       const decoded = await Promise.race([
         ctx.decodeAudioData(arrayBuf),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('DECODE_TIMEOUT')), 12000))
+        new Promise((_, reject) => setTimeout(() => reject(new Error('DECODE_TIMEOUT')), 25000))
       ]);
       if (showBlockingModal) setProgress(98, autoSwitchToStudio ? 'Launching Studio DAW…' : 'Studio Mix Ready…');
       if (!stillCurrent()) { S.studioUpgrading = false; if (showBlockingModal) hideProgress(); syncV7PlayerUI(); return false; }
@@ -12151,15 +12235,16 @@ function initPhase5Systems() {
   if ($('playerReverbSlider')) {
     $('playerReverbSlider').addEventListener('input', e => {
       const v = parseFloat(e.target.value);
-      if (S.nativeDevicePlayback && S.currentCrateId) {
+      if (S.nativeDevicePlayback && (S.currentCrateId || S.nativeUri)) {
         if ($('playerReverbVal')) $('playerReverbVal').textContent = `${Math.round(v)}%`;
+        if ($('v7ReverbVal')) $('v7ReverbVal').textContent = `${Math.round(v)}%`;
         return;
       }
       setReverbMixSmooth(v);
     });
     $('playerReverbSlider').addEventListener('change', e => {
       const v = parseFloat(e.target.value);
-      if (S.nativeDevicePlayback && S.currentCrateId) {
+      if (S.nativeDevicePlayback && (S.currentCrateId || S.nativeUri)) {
         ensureStudioTrackReadyForMix('Reverb Space', () => setReverbMixSmooth(v));
       }
     });
@@ -12654,7 +12739,7 @@ function switchV7Screen(tabName, youtubeMenu = false) {
       if (v7ActiveTab !== 'studio') return;
       try { onResize(); } catch (_) {}
       try { drawWave(); } catch (_) {}
-      try { if (typeof drawEQ === 'function') drawEQ(); } catch (_) {}
+      try { if (typeof drawEqResponse === 'function') drawEqResponse(); } catch (_) {}
       try { updateMeters(); } catch (_) {}
       requestAnimationFrame(() => {
         if (v7ActiveTab !== 'studio') return;
@@ -12663,7 +12748,7 @@ function switchV7Screen(tabName, youtubeMenu = false) {
       });
     });
     // Automatically bridge active Library track into Studio DAW when user opens Studio tab
-    if (S.nativeDevicePlayback && S.currentCrateId && typeof ensureStudioTrackReadyForMix === 'function') {
+    if (S.nativeDevicePlayback && (S.currentCrateId || S.nativeUri) && typeof ensureStudioTrackReadyForMix === 'function') {
       ensureStudioTrackReadyForMix('Studio DAW', () => {
         try { onResize(); } catch (_) {}
         try { drawWave(); } catch (_) {}
@@ -13080,11 +13165,20 @@ function syncV7PlayerUI() {
   }
 
   const quickNative = Boolean(S.nativeDevicePlayback);
-  const hasMixableTrack = Boolean(S.playBuf || (quickNative && S.currentCrateId));
-  const hideLoadStudio = !quickNative || !S.currentCrateId;
+  const hasMixableTrack = Boolean(S.playBuf || (quickNative && (S.currentCrateId || S.nativeUri)));
+  const hideLoadStudio = !quickNative || !(S.currentCrateId || S.nativeUri);
   if (_v7UiCache.hideLoadStudio !== hideLoadStudio) {
     _v7UiCache.hideLoadStudio = hideLoadStudio;
     if ($('btnV7LoadLocalStudio')) $('btnV7LoadLocalStudio').classList.toggle('hidden', hideLoadStudio);
+  }
+  const studioUpgrading = Boolean(S.studioUpgrading);
+  if (_v7UiCache.studioUpgrading !== studioUpgrading) {
+    _v7UiCache.studioUpgrading = studioUpgrading;
+    const mixBtn = $('btnV7LoadLocalStudio');
+    if (mixBtn) {
+      mixBtn.textContent = studioUpgrading ? '⏳ Mixing…' : '🎚 Mix';
+      mixBtn.disabled = studioUpgrading;
+    }
   }
   if (_v7UiCache.quickNative !== quickNative) {
     _v7UiCache.quickNative = quickNative;
@@ -13913,13 +14007,15 @@ function initV7FlagshipApp() {
     else openFilePicker();
   });
   if ($('btnV7LoadLocalStudio')) $('btnV7LoadLocalStudio').addEventListener('click', () => {
-    if (S.currentCrateId) selectSongFromCrate(S.currentCrateId, true, false);
+    ensureStudioTrackReadyForMix('Studio Mix', () => {
+      toast('🎚 Live Studio Mix ready — Mixer, Vocal, Reverb & EQ active!');
+    });
   });
   if ($('ytChooseCinema')) $('ytChooseCinema').addEventListener('click', () => {
     if (typeof window.AndroidBridge?.openCinemaPlayer === 'function') {
       window.AndroidBridge.openCinemaPlayer('', '');
     } else {
-      showToast('Liquid Cinema Player is available in the Android app');
+      toast('Liquid Cinema Player is available in the Android app');
     }
   });
   if ($('btnV7YtBackToDaw')) $('btnV7YtBackToDaw').addEventListener('click', () => switchV7Screen('studio'));
@@ -13993,7 +14089,7 @@ function initV7FlagshipApp() {
     });
     $('v7ReverbSlider').addEventListener('change', e => {
       const v = parseFloat(e.target.value);
-      if (S.nativeDevicePlayback && S.currentCrateId) {
+      if (S.nativeDevicePlayback && (S.currentCrateId || S.nativeUri)) {
         ensureStudioTrackReadyForMix('Reverb Space', () => setReverbMixSmooth(v));
       }
     });
@@ -14955,7 +15051,7 @@ async function v9LoadNativeMp3IntoStudio(targetScreen, customUri, customName) {
     const ctx = S.ctx || await initRealtimeAudioContext(S.projectSampleRate);
     const decoded = await Promise.race([
       ctx.decodeAudioData(arrayBuf),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('DECODE_TIMEOUT')), 12000))
+      new Promise((_, reject) => setTimeout(() => reject(new Error('DECODE_TIMEOUT')), 25000))
     ]);
     if (ctx && ctx.state === 'suspended') { try { await ctx.resume(); } catch (_) {} }
     onAudioReady(decoded, cleanTitle);
@@ -15284,7 +15380,7 @@ function wireV8FullStackConverterFeatures() {
         syncFadersAndMixerUI();
         syncDspGraph();
       };
-      if (S.nativeDevicePlayback && S.currentCrateId) {
+      if (S.nativeDevicePlayback && (S.currentCrateId || S.nativeUri)) {
         ensureStudioTrackReadyForMix('Vocal Isolation', applyVocalCycle);
       } else {
         applyVocalCycle();
@@ -19085,7 +19181,7 @@ else boot();
           let show = false;
           if (st === '1') show = txt.includes('playhead') || txt.includes('drop audio file') || txt.includes('overview map');
           else if (st === '2') show = txt.includes('multi-segment arranger') || txt.includes('split clip') || txt.includes('crossfade');
-          else if (st === '3') show = txt.includes('parametric eq') || txt.includes('stem') || txt.includes('biquad') || txt.includes('preset');
+          else if (st === '3') show = txt.includes('parametric eq') || txt.includes('stem') || txt.includes('biquad') || txt.includes('preset') || txt.includes('mixer');
           else if (st === '4') show = txt.includes('compressor') || txt.includes('limiter') || txt.includes('export') || txt.includes('lufs');
           ch.style.display = show ? '' : 'none';
         });
