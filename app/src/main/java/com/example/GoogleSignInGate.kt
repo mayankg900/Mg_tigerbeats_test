@@ -355,6 +355,41 @@ fun GoogleSignInGateScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     TextButton(
+                        onClick = {
+                            errorMessage = null
+                            isSigningIn = true
+                            FirebaseAuthManager.onGoogleBrowserSignInClicked(
+                                context = context,
+                                scope = scope,
+                                onAuthSuccess = { user ->
+                                    isSigningIn = false
+                                    errorMessage = null
+                                    onAuthenticated(user)
+                                },
+                                onAuthError = { msg ->
+                                    isSigningIn = false
+                                    errorMessage = msg
+                                },
+                                onAuthCancelled = {
+                                    isSigningIn = false
+                                    errorMessage = "Browser sign-in was cancelled. Try again when ready."
+                                }
+                            )
+                        },
+                        enabled = !busy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("google_browser_sign_in_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.auth_browser_sign_in_cta),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.primary
+                        )
+                    }
+
+                    TextButton(
                         onClick = onSkip,
                         modifier = Modifier
                             .fillMaxWidth()

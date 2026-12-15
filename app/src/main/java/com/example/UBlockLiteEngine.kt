@@ -385,6 +385,19 @@ object UBlockLiteEngine {
      */
     fun stripTrackingParams(rawUrl: String, config: Config = cachedConfig): String {
         if (!config.enabled || !config.stripTrackingParams) return rawUrl
+        val lowerUrl = rawUrl.lowercase(Locale.ROOT)
+        val host = extractRawHost(lowerUrl)
+        if (host.startsWith("accounts.google.") ||
+            host.startsWith("myaccount.google.") ||
+            host.startsWith("consent.google.") ||
+            host == "accounts.youtube.com" ||
+            lowerUrl.contains("/signin") ||
+            lowerUrl.contains("/accounts/setsid") ||
+            lowerUrl.contains("/servicelogin") ||
+            lowerUrl.contains("/o/oauth2")
+        ) {
+            return rawUrl
+        }
         val qIdx = rawUrl.indexOf('?')
         if (qIdx < 0) return rawUrl
         val hashIdx = rawUrl.indexOf('#', qIdx)

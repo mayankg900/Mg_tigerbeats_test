@@ -159,4 +159,46 @@ class CinemaPlayerTest {
         assertFalse(YouTubeActivity.isSafeHttpsUrl("javascript:alert(1)"))
         assertFalse(YouTubeActivity.isSafeHttpsUrl("http://127.0.0.1/admin"))
     }
+
+    @Test
+    fun `address bar resolves domains web searches and regional google auth urls cleanly`() {
+        assertEquals("https://wikipedia.org", YouTubeActivity.resolveAddressBarInput("wikipedia.org"))
+        assertEquals("https://github.com/android", YouTubeActivity.resolveAddressBarInput("github.com/android"))
+        assertEquals("https://example.com/news", YouTubeActivity.resolveAddressBarInput("http://example.com/news"))
+        assertEquals(
+            "https://m.youtube.com/results?search_query=lofi%20beats",
+            YouTubeActivity.resolveAddressBarInput("lofi beats", preferYouTubeSearch = true)
+        )
+        assertEquals(
+            "https://www.google.com/search?q=android%20news",
+            YouTubeActivity.resolveAddressBarInput("android news", preferYouTubeSearch = false)
+        )
+        assertEquals(
+            "https://www.google.com/search?q=weather%20today",
+            YouTubeActivity.resolveAddressBarInput("g weather today", preferYouTubeSearch = true)
+        )
+
+        // Regional & YouTube auth domains used on real phones must bypass blockers and preserve OAuth params
+        assertTrue(YouTubeActivity.isGoogleAuthUrl("https://accounts.google.co.in/ServiceLogin?hl=en"))
+        assertTrue(YouTubeActivity.isGoogleAuthUrl("https://accounts.google.co.uk/v3/signin"))
+        assertTrue(YouTubeActivity.isGoogleAuthUrl("https://consent.google.com/m?continue=https://m.youtube.com"))
+        assertTrue(YouTubeActivity.isGoogleAuthUrl("https://m.youtube.com/signin?action_handle_signin=true"))
+        assertTrue(YouTubeActivity.isGoogleAuthUrl("https://accounts.youtube.com/accounts/SetSID?si=abc123"))
+        assertTrue(YouTubeActivity.isYouTubeOrGoogleDomain("https://m.youtube.com/watch?v=abc"))
+        assertTrue(YouTubeActivity.isYouTubeOrGoogleDomain("https://accounts.google.co.in/CheckCookie"))
+
+        val authUrl = "https://accounts.google.co.in/ServiceLogin?si=token123&hl=en"
+        assertEquals(authUrl, UBlockLiteEngine.stripTrackingParams(authUrl))
+
+        val normalUrl = "https://example.org/article?id=42&utm_source=twitter&fbclid=xyz"
+        assertEquals("https://example.org/article?id=42", UBlockLiteEngine.stripTrackingParams(normalUrl))
+
+        // Real-device Credential Manager signature/config aborts trigger browser OAuth fallback,
+        // while ordinary user dismissals stay cancelled.
+        assertTrue(FirebaseAuthManager.shouldFallbackAfterCancellation("[28436] Caller has been temporarily blocked"))
+        assertTrue(FirebaseAuthManager.shouldFallbackAfterCancellation("16: Cannot find a matching credential"))
+        assertTrue(FirebaseAuthManager.shouldFallbackAfterCancellation("DEVELOPER_ERROR [10]"))
+        assertFalse(FirebaseAuthManager.shouldFallbackAfterCancellation("activity is cancelled by the user."))
+        assertFalse(FirebaseAuthManager.shouldFallbackAfterCancellation(null))
+    }
 }

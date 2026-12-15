@@ -17,8 +17,10 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.text.InputType
 import android.util.Rational
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -97,6 +99,7 @@ class YouTubeActivity : AppCompatActivity() {
     private val navTabViews = LinkedHashMap<String, LinearLayout>()
     private var activeNavKey: String = "home"
     private var lastLoadedUrl: String = HOME_URL
+    private var cleanMobileUserAgent: String? = null
     private var fullscreenView: View? = null
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private var activeChromeClient: WebChromeClient? = null
@@ -218,7 +221,7 @@ class YouTubeActivity : AppCompatActivity() {
             marginStart = dp(4)
         }
 
-        // Clean YouTube-App Search Pill (shows friendly query/hint instead of messy raw URLs)
+        // Clean Address & Search Pill (expands full-width when focused, with explicit Go + Clear buttons)
         val addrPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -229,22 +232,43 @@ class YouTubeActivity : AppCompatActivity() {
             setMargins(dp(6), 0, dp(6), 0)
         }
 
+        lateinit var btnGo: Button
+        lateinit var btnMenu: Button
+
+        fun submitAddressBarInput() {
+            // Capture typed text BEFORE hiding keyboard / clearing focus so OnFocusChangeListener cannot wipe it!
+            val rawInput = addressBar.text?.toString()?.trim().orEmpty()
+            hideKeyboard(addressBar)
+            if (rawInput.isNotEmpty()) {
+                loadInput(rawInput)
+            }
+        }
+
         addressBar = EditText(this).apply {
             isSingleLine = true
+            maxLines = 1
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_URI or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setBackgroundColor(Color.TRANSPARENT)
             setTextColor(themeSpec.titleColor)
             setHintTextColor(themeSpec.subtitleColor)
-            hint = "Search YouTube…"
-            textSize = 13f
-            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            hint = "Search or enter URL…"
+            textSize = 13.5f
+            imeOptions = EditorInfo.IME_ACTION_GO
             setOnFocusChangeListener { _, hasFocus ->
+                val chromeVis = if (hasFocus) View.GONE else View.VISIBLE
+                btnHome.visibility = chromeVis
+                btnAdBlock.visibility = chromeVis
+                btnMenu.visibility = chromeVis
+                btnGo.visibility = if (hasFocus) View.VISIBLE else View.GONE
                 if (hasFocus) {
                     val current = lastLoadedUrl
                     val query = extractYouTubeSearchQuery(current)
                     if (!query.isNullOrBlank()) {
                         setText(query)
                         setSelection(text.length)
-                    } else if (text.isNullOrBlank() && current != HOME_URL && !current.startsWith("https://m.youtube.com/feed/")) {
+                    } else if (current != HOME_URL && !current.startsWith("https://m.youtube.com/feed/")) {
                         setText(current)
                         selectAll()
                     }
@@ -252,10 +276,25 @@ class YouTubeActivity : AppCompatActivity() {
                     syncAddressBarDisplay(lastLoadedUrl)
                 }
             }
-            setOnEditorActionListener { v, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
-                    hideKeyboard(v)
-                    loadInput(text.toString().trim())
+            setOnEditorActionListener { _, actionId, event ->
+                val isSubmitAction = actionId == EditorInfo.IME_ACTION_GO ||
+                    actionId == EditorInfo.IME_ACTION_SEARCH ||
+                    actionId == EditorInfo.IME_ACTION_DONE ||
+                    actionId == EditorInfo.IME_ACTION_SEND ||
+                    actionId == EditorInfo.IME_ACTION_NEXT ||
+                    (actionId == EditorInfo.IME_NULL && (event == null || event.action == KeyEvent.ACTION_DOWN))
+                if (isSubmitAction) {
+                    submitAddressBarInput()
+                    true
+                } else {
+                    false
+                }
+            }
+            setOnKeyListener { _, keyCode, event ->
+                if ((keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) &&
+                    event?.action == KeyEvent.ACTION_DOWN
+                ) {
+                    submitAddressBarInput()
                     true
                 } else {
                     false
@@ -265,7 +304,7 @@ class YouTubeActivity : AppCompatActivity() {
 
         val btnClear = Button(this).apply {
             text = "✕"
-            contentDescription = "Clear search"
+            contentDescription = "Clear address bar"
             isAllCaps = false
             textSize = 11.5f
             minWidth = 0
@@ -274,7 +313,7 @@ class YouTubeActivity : AppCompatActivity() {
             minimumHeight = 0
             setTextColor(themeSpec.subtitleColor)
             setBackgroundColor(Color.TRANSPARENT)
-            setPadding(dp(8), 0, dp(8), 0)
+            setPadding(dp(6), 0, dp(6), 0)
             setOnClickListener {
                 addressBar.setText("")
                 addressBar.requestFocus()
@@ -283,8 +322,27 @@ class YouTubeActivity : AppCompatActivity() {
             }
         }
 
+        btnGo = Button(this).apply {
+            text = "Go"
+            contentDescription = "Go to address or search"
+            isAllCaps = false
+            textSize = 11.5f
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
+            setTextColor(themeSpec.playIconTintColor)
+            background = makeThemedBg(accent, LiquidThemePalette.withAlpha(Color.WHITE, 140), dp(14))
+            setPadding(dp(10), 0, dp(10), 0)
+            visibility = View.GONE
+            setOnClickListener { submitAddressBarInput() }
+        }
+
         addrPill.addView(addressBar, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-        addrPill.addView(btnClear, LinearLayout.LayoutParams(dp(34), LinearLayout.LayoutParams.MATCH_PARENT))
+        addrPill.addView(btnClear, LinearLayout.LayoutParams(dp(30), LinearLayout.LayoutParams.MATCH_PARENT))
+        addrPill.addView(btnGo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)).apply {
+            marginStart = dp(2)
+        })
 
         btnAdBlock = makeThemedPillBtn("🛡", accent, btnFill, strokeSoft).apply {
             contentDescription = "ARMAC-O Ad Shield settings"
@@ -292,28 +350,7 @@ class YouTubeActivity : AppCompatActivity() {
         }
         refreshAdBlockPill()
 
-        val btnBgPip = makeThemedPillBtn("🎧", themeSpec.titleColor, btnFill, strokeSoft).apply {
-            contentDescription = "Background play or floating mini-player"
-            setOnClickListener { triggerBackgroundOrPipMiniPlayer() }
-        }
-        val bgPipLp = LinearLayout.LayoutParams(dp(38), dp(40)).apply {
-            marginStart = dp(4)
-        }
-
-        val btnReVanced = makeThemedPillBtn(
-            "⚡",
-            if (themeSpec.isLightSystemBars) Color.parseColor("#92400E") else Color.parseColor("#FDE68A"),
-            if (themeSpec.isLightSystemBars) Color.parseColor("#FEF3C7") else Color.parseColor("#2A200E"),
-            Color.parseColor("#66F59E0B")
-        ).apply {
-            contentDescription = "ARMAC-O Stream Suite settings"
-            setOnClickListener { showReVancedAndSealSheet() }
-        }
-        val rvLp = LinearLayout.LayoutParams(dp(38), dp(40)).apply {
-            marginStart = dp(4)
-        }
-
-        val btnMenu = makeThemedPillBtn("⋮", themeSpec.titleColor, btnFill, strokeSoft).apply {
+        btnMenu = makeThemedPillBtn("⋮", themeSpec.titleColor, btnFill, strokeSoft).apply {
             contentDescription = "Browser options"
             setOnClickListener { showOverflowMenu(this) }
         }
@@ -321,12 +358,10 @@ class YouTubeActivity : AppCompatActivity() {
             marginStart = dp(4)
         }
 
-        top.addView(btnBack, LinearLayout.LayoutParams(dp(38), dp(40)))
+        top.addView(btnBack, LinearLayout.LayoutParams(dp(36), dp(40)))
         top.addView(btnHome, homeLp)
         top.addView(addrPill, pillLp)
         top.addView(btnAdBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)))
-        top.addView(btnBgPip, bgPipLp)
-        top.addView(btnReVanced, rvLp)
         top.addView(btnMenu, menuLp)
 
         // Native YouTube-App Bottom Navigation Bar (Home · Shorts · Subs · Music · Library)
@@ -455,16 +490,52 @@ class YouTubeActivity : AppCompatActivity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             val defaultUa = userAgentString.orEmpty()
             if (defaultUa.isNotBlank()) {
-                userAgentString = defaultUa
+                val cleanedUa = defaultUa
                     .replace("; wv)", ")")
                     .replace("Version/4.0 ", "")
+                cleanMobileUserAgent = cleanedUa
+                userAgentString = cleanedUa
             }
+            javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(true)
         }
 
         webView.addJavascriptInterface(ReadOnlySnifferBridge(), "TbStreamSniffer")
 
         val chromeClient = object : WebChromeClient() {
             override fun getDefaultVideoPoster(): Bitmap = transparentVideoPoster
+
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: android.os.Message?
+            ): Boolean {
+                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                val tempWebView = WebView(this@YouTubeActivity)
+                tempWebView.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(popupView: WebView, request: WebResourceRequest): Boolean {
+                        val popupUrl = request.url?.toString().orEmpty().trim()
+                        if (popupUrl.isNotEmpty()) {
+                            val risky = UBlockLiteEngine.evaluateRiskySite(popupUrl)
+                            if (risky.blocked) {
+                                showHudMessage("🛡 Blocked risky popup (${risky.listName})")
+                            } else if (isSafeHttpsUrl(popupUrl)) {
+                                if (isGoogleAuthUrl(popupUrl)) {
+                                    webView.loadUrl(popupUrl)
+                                } else {
+                                    webView.loadUrl(UBlockLiteEngine.stripTrackingParams(popupUrl), PRIVACY_HEADERS)
+                                }
+                            }
+                        }
+                        try { popupView.destroy() } catch (_: Throwable) {}
+                        return true
+                    }
+                }
+                transport.webView = tempWebView
+                resultMsg.sendToTarget()
+                return true
+            }
 
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 progressBar.progress = newProgress
@@ -526,16 +597,21 @@ class YouTubeActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 if (view == null) return
-                val isAuth = isGoogleAuthUrl(url)
-                val cfg = UBlockLiteEngine.ensureLoaded(this@YouTubeActivity)
-                // Allow 3rd-party cookies ONLY during Google OAuth sign-in; block them everywhere else when privacy toggle is active
-                try {
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(view, isAuth || !cfg.blockThirdPartyCookies)
-                } catch (_: Throwable) {}
-                if (isAuth) return
                 if (!url.isNullOrBlank()) {
                     lastLoadedUrl = url
                 }
+                val isAuth = isGoogleAuthUrl(url)
+                val isGoogleOrYt = isYouTubeOrGoogleDomain(url)
+                val cfg = UBlockLiteEngine.ensureLoaded(this@YouTubeActivity)
+                // Allow 3rd-party cookies on Google Auth & YouTube session handshake (needed on real devices);
+                // block 3rd-party cookies on all other sites when privacy toggle is active.
+                try {
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(
+                        view,
+                        isAuth || isGoogleOrYt || !cfg.blockThirdPartyCookies
+                    )
+                } catch (_: Throwable) {}
+                if (isAuth) return
                 // Inject JSON/property ad-stripper & privacy hardening BEFORE YouTube runs player bootstrap
                 injectReVancedEnhancements(view, url)
             }
@@ -677,6 +753,9 @@ class YouTubeActivity : AppCompatActivity() {
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.setSupportMultipleWindows(true)
+                        cleanMobileUserAgent?.let { settings.userAgentString = it }
                         addJavascriptInterface(ReadOnlySnifferBridge(), "TbStreamSniffer")
                         if (savedChrome != null) webChromeClient = savedChrome
                     }
@@ -924,9 +1003,12 @@ class YouTubeActivity : AppCompatActivity() {
             url.contains("youtube.com", ignoreCase = true) -> {
                 addressBar.setText("")
                 val vid = MediaLink.extractVideoId(url)
-                addressBar.hint = if (vid != null) "Playing video · Tap to search…" else "Search YouTube…"
+                addressBar.hint = if (vid != null) "Playing · Search or enter URL…" else "Search or enter URL…"
             }
-            else -> addressBar.setText(url)
+            else -> {
+                val display = url.removePrefix("https://").removePrefix("www.").trimEnd('/')
+                addressBar.setText(display)
+            }
         }
     }
 
@@ -1259,6 +1341,10 @@ class YouTubeActivity : AppCompatActivity() {
                 true
             }
         }
+        menu.menu.add("🎧 Background Play / PiP Mini-Player").setOnMenuItemClickListener {
+            triggerBackgroundOrPipMiniPlayer()
+            true
+        }
         menu.menu.add("🎛️ Back to Studio DAW").setOnMenuItemClickListener {
             openStudioDawDirectly()
             true
@@ -1280,10 +1366,10 @@ class YouTubeActivity : AppCompatActivity() {
             webView.settings.userAgentString = if (desktopMode) {
                 "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
             } else {
-                null
+                cleanMobileUserAgent
             }
-            webView.settings.useWideViewPort = desktopMode
-            webView.settings.loadWithOverviewMode = desktopMode
+            webView.settings.useWideViewPort = true
+            webView.settings.loadWithOverviewMode = true
             webView.reload()
             true
         }
@@ -1759,13 +1845,11 @@ class YouTubeActivity : AppCompatActivity() {
     }
 
     private fun loadInput(raw: String) {
-        if (raw.isEmpty()) return
-        val url = when {
-            raw.startsWith("https://", ignoreCase = true) -> raw
-            raw.startsWith("http://", ignoreCase = true) -> "https://" + raw.substring(7)
-            raw.contains(".") && !raw.contains(" ") -> "https://$raw"
-            else -> "https://m.youtube.com/results?search_query=${Uri.encode(raw)}"
-        }
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return
+        val onYouTube = lastLoadedUrl.contains("youtube.com", ignoreCase = true) ||
+            lastLoadedUrl.contains("youtu.be", ignoreCase = true)
+        val url = resolveAddressBarInput(trimmed, preferYouTubeSearch = onYouTube)
         if (!isSafeHttpsUrl(url)) {
             Toast.makeText(this, "Enter a valid public HTTPS URL or search query.", Toast.LENGTH_SHORT).show()
             return
@@ -1780,8 +1864,15 @@ class YouTubeActivity : AppCompatActivity() {
         }
         synchronized(detected) { detected.clear() }
         refreshFab()
-        val cleanUrl = if (isGoogleAuthUrl(url)) url else UBlockLiteEngine.stripTrackingParams(url)
-        webView.loadUrl(cleanUrl, PRIVACY_HEADERS)
+        val isAuth = isGoogleAuthUrl(url)
+        val cleanUrl = if (isAuth) url else UBlockLiteEngine.stripTrackingParams(url)
+        lastLoadedUrl = cleanUrl
+        syncAddressBarDisplay(cleanUrl)
+        if (isAuth) {
+            webView.loadUrl(cleanUrl)
+        } else {
+            webView.loadUrl(cleanUrl, PRIVACY_HEADERS)
+        }
     }
 
     private fun refreshFab() {
@@ -2203,7 +2294,16 @@ class YouTubeActivity : AppCompatActivity() {
             "org.mozilla.firefox"
         )
         private val GOOGLE_AUTH_HOST_REGEX = Regex(
-            "(?i)(accounts|myaccount|gds)\\.google\\.com|accounts\\.youtube\\.com"
+            "(?i)^(?:(?:accounts|myaccount|gds|consent|ogs|signin)\\.google(?:\\.co)?\\.[a-z]{2,3}|" +
+                "(?:accounts|myaccount|gds|consent|ogs|signin)\\.google\\.com(?:\\.[a-z]{2})?|" +
+                "apis\\.google\\.com|accounts\\.youtube\\.com|consent\\.youtube\\.com|" +
+                "(?:www\\.)?recaptcha\\.net)$"
+        )
+        private val YOUTUBE_OR_GOOGLE_HOST_REGEX = Regex(
+            "(?i)^(?:[a-z0-9-]+\\.)*(?:youtube\\.com|youtu\\.be|google\\.com|google\\.co\\.[a-z]{2}|google\\.com\\.[a-z]{2}|gstatic\\.com|googleusercontent\\.com)$"
+        )
+        private val DOMAIN_CANDIDATE_REGEX = Regex(
+            "^[a-zA-Z0-9-]+(?:\\.[a-zA-Z0-9-]+)+(?:[:/?#].*)?$"
         )
 
         private const val SNIFF_ONLY_JS =
@@ -2492,7 +2592,26 @@ class YouTubeActivity : AppCompatActivity() {
             return host.contains('.')
         }
 
-        fun isGoogleAuthUrl(address: String?): Boolean {
+        fun resolveAddressBarInput(raw: String, preferYouTubeSearch: Boolean = true): String {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return HOME_URL
+            val lower = trimmed.lowercase(Locale.ROOT)
+            if (lower.startsWith("g ") && trimmed.length > 2) {
+                return "https://www.google.com/search?q=${Uri.encode(trimmed.substring(2).trim())}"
+            }
+            if (lower.startsWith("google ") && trimmed.length > 7) {
+                return "https://www.google.com/search?q=${Uri.encode(trimmed.substring(7).trim())}"
+            }
+            return when {
+                trimmed.startsWith("https://", ignoreCase = true) -> trimmed
+                trimmed.startsWith("http://", ignoreCase = true) -> "https://" + trimmed.substring(7)
+                !trimmed.contains(' ') && DOMAIN_CANDIDATE_REGEX.matches(trimmed) -> "https://$trimmed"
+                preferYouTubeSearch -> "https://m.youtube.com/results?search_query=${Uri.encode(trimmed)}"
+                else -> "https://www.google.com/search?q=${Uri.encode(trimmed)}"
+            }
+        }
+
+        fun isYouTubeOrGoogleDomain(address: String?): Boolean {
             if (address.isNullOrBlank()) return false
             val trimmed = address.trim()
             if (!trimmed.startsWith("https://", ignoreCase = true)) return false
@@ -2502,7 +2621,37 @@ class YouTubeActivity : AppCompatActivity() {
                 .substringBefore('#')
             if (authority.isEmpty() || authority.contains('@')) return false
             val host = authority.substringBefore(':').lowercase(Locale.ROOT).trimEnd('.')
-            return GOOGLE_AUTH_HOST_REGEX.matches(host)
+            return YOUTUBE_OR_GOOGLE_HOST_REGEX.matches(host)
+        }
+
+        fun isGoogleAuthUrl(address: String?): Boolean {
+            if (address.isNullOrBlank()) return false
+            val trimmed = address.trim()
+            if (!trimmed.startsWith("https://", ignoreCase = true)) return false
+            val afterScheme = trimmed.substring(8)
+            val authority = afterScheme
+                .substringBefore('/')
+                .substringBefore('?')
+                .substringBefore('#')
+            if (authority.isEmpty() || authority.contains('@')) return false
+            val host = authority.substringBefore(':').lowercase(Locale.ROOT).trimEnd('.')
+            if (GOOGLE_AUTH_HOST_REGEX.matches(host)) return true
+            val path = afterScheme.substringAfter('/', "").substringBefore('?').lowercase(Locale.ROOT)
+            val isYtOrGoogle = host.endsWith(".youtube.com") || host == "youtube.com" ||
+                host.endsWith(".google.com") || host == "google.com" || host.contains(".google.co.")
+            if (isYtOrGoogle && (
+                    path.startsWith("signin") ||
+                        path.startsWith("accounts/") ||
+                        path.startsWith("servicelogin") ||
+                        path.startsWith("checkcookie") ||
+                        path.startsWith("passivelogin") ||
+                        path.startsWith("o/oauth2") ||
+                        path.startsWith("recaptcha")
+                    )
+            ) {
+                return true
+            }
+            return false
         }
     }
 }
