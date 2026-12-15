@@ -458,10 +458,11 @@ class YouTubeActivity : AppCompatActivity() {
             }
         }
 
-        val ubolInitCfg = UBlockLiteEngine.ensureLoaded(this)
+        UBlockLiteEngine.ensureLoaded(this)
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(webView, !ubolInitCfg.blockThirdPartyCookies)
+        // YouTube & Google Sign-In require 3rd-party session cookies on real devices; onPageStarted tightens for non-Google sites
+        cookieManager.setAcceptThirdPartyCookies(webView, true)
 
         lightweightCompositing = WebViewRenderGuard.configureSafeLayer(webView)
         webView.settings.apply {
@@ -657,12 +658,20 @@ class YouTubeActivity : AppCompatActivity() {
                         val parsedIntent = Intent.parseUri(targetUrl, Intent.URI_INTENT_SCHEME)
                         val fallback = parsedIntent.getStringExtra("browser_fallback_url")
                         if (!fallback.isNullOrBlank() && isSafeHttpsUrl(fallback) && !UBlockLiteEngine.evaluateRiskySite(fallback).blocked) {
-                            view.loadUrl(UBlockLiteEngine.stripTrackingParams(fallback), PRIVACY_HEADERS)
+                            if (isGoogleAuthUrl(fallback)) {
+                                view.loadUrl(fallback)
+                            } else {
+                                view.loadUrl(UBlockLiteEngine.stripTrackingParams(fallback), PRIVACY_HEADERS)
+                            }
                             return true
                         }
                         val dataUrl = parsedIntent.dataString
                         if (!dataUrl.isNullOrBlank() && isSafeHttpsUrl(dataUrl) && !UBlockLiteEngine.evaluateRiskySite(dataUrl).blocked) {
-                            view.loadUrl(UBlockLiteEngine.stripTrackingParams(dataUrl), PRIVACY_HEADERS)
+                            if (isGoogleAuthUrl(dataUrl)) {
+                                view.loadUrl(dataUrl)
+                            } else {
+                                view.loadUrl(UBlockLiteEngine.stripTrackingParams(dataUrl), PRIVACY_HEADERS)
+                            }
                             return true
                         }
                     } catch (_: Exception) {}
@@ -696,8 +705,9 @@ class YouTubeActivity : AppCompatActivity() {
                     syncAddressBarDisplay(url)
                     syncBottomNavSelection(url)
                 }
-                authNoticeBar.visibility = if (isGoogleAuthUrl(url)) View.VISIBLE else View.GONE
-                injectReVancedEnhancements(view, url)
+                val isAuth = isGoogleAuthUrl(url)
+                authNoticeBar.visibility = if (isAuth) View.VISIBLE else View.GONE
+                if (!isAuth) injectReVancedEnhancements(view, url)
                 refreshAdBlockPill()
                 refreshFab()
             }
@@ -709,8 +719,9 @@ class YouTubeActivity : AppCompatActivity() {
                     syncAddressBarDisplay(url)
                     syncBottomNavSelection(url)
                 }
-                authNoticeBar.visibility = if (isGoogleAuthUrl(url)) View.VISIBLE else View.GONE
-                injectReVancedEnhancements(view, url)
+                val isAuth = isGoogleAuthUrl(url)
+                authNoticeBar.visibility = if (isAuth) View.VISIBLE else View.GONE
+                if (!isAuth) injectReVancedEnhancements(view, url)
                 refreshFab()
             }
 

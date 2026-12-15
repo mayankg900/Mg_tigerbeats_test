@@ -73,11 +73,15 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 
-# Jetpack Credential Manager, Google Identity, Firebase Auth & Chrome Custom Tabs (prevent R8 stripping in release APKs)
+# Jetpack Credential Manager, Google Identity, Firebase Auth, App Check & Chrome Custom Tabs (prevent R8 stripping in release APKs)
 -keep class androidx.credentials.** { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
 -keep class com.google.firebase.auth.** { *; }
+-keep class com.google.firebase.appcheck.** { *; }
+-keep class com.google.android.recaptcha.** { *; }
 -keep class com.google.android.gms.auth.** { *; }
 -keep class androidx.browser.customtabs.** { *; }
+-keep class com.example.FirebaseAuthManager { *; }
+
 
 

@@ -55,8 +55,14 @@ jobs:
       - name: Prepare debug keystore and env defaults
         shell: bash
         run: |
-          if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
+          KEYSTORE_SOURCE="existing"
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
+            KEYSTORE_SOURCE="repo:debug.keystore.base64"
+          fi
+          if [ ! -f debug.keystore ] && [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > debug.keystore || rm -f debug.keystore
+            KEYSTORE_SOURCE="secret:DEBUG_KEYSTORE_BASE64"
           fi
           if [ -f debug.keystore ]; then
             if ! keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey > /dev/null 2>&1; then
@@ -68,22 +74,30 @@ jobs:
             keytool -genkeypair -v -keystore debug.keystore -storepass android \
               -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            KEYSTORE_SOURCE="ephemeral-generated"
+            echo "::warning::Generated a temporary debug.keystore! Google Sign-In will fail unless you commit debug.keystore.base64 or set the DEBUG_KEYSTORE_BASE64 repo secret."
           fi
+          echo "KEYSTORE_SOURCE=$KEYSTORE_SOURCE" >> "$GITHUB_ENV"
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
           fi
+          GS_STATUS="present-in-repo"
           if [ ! -f app/google-services.json ] && [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
             TRIMMED_GS="${GOOGLE_SERVICES_JSON#"${GOOGLE_SERVICES_JSON%%[![:space:]]*}"}"
             case "$TRIMMED_GS" in
               \{*) printf '%s' "$TRIMMED_GS" > app/google-services.json ;;
               *) printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\r\n ' | base64 -d > app/google-services.json ;;
             esac
+            GS_STATUS="restored-from-secret"
             echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
           elif [ ! -f app/google-services.json ]; then
-            echo "::notice::app/google-services.json not found and GOOGLE_SERVICES_JSON secret is unset. Building APK in offline-safe mode (add GOOGLE_SERVICES_JSON repo secret to enable Firebase Google Sign-In in CI APKs)."
+            GS_STATUS="missing"
+            echo "::warning::app/google-services.json not found and GOOGLE_SERVICES_JSON secret is unset. Google Sign-In will be disabled in this APK (add GOOGLE_SERVICES_JSON repo secret)."
           fi
+          echo "GS_STATUS=$GS_STATUS" >> "$GITHUB_ENV"
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
 
       - name: Run Unit Tests & Build Debug APK
         shell: bash
@@ -103,6 +117,36 @@ jobs:
             --no-configuration-cache \
             --stacktrace \
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+
+      - name: Print APK Signing SHA-1 & SHA-256
+        shell: bash
+        run: |
+          CERT_INFO="$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android)"
+          SHA1="$(echo "$CERT_INFO" | awk '/SHA1:/ {print $2; exit}')"
+          SHA256="$(echo "$CERT_INFO" | awk '/SHA256:/ {print $2; exit}')"
+          echo "APK Signing Keystore Source: ${KEYSTORE_SOURCE:-unknown}"
+          echo "Firebase google-services.json: ${GS_STATUS:-unknown}"
+          echo "APK Signing SHA-1:   $SHA1"
+          echo "APK Signing SHA-256: $SHA256"
+          {
+            echo "### TigerBeats Studio APK Signing & Firebase Summary"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Package Name | \`com.aistudio.tigerbeats.armaco\` |"
+            echo "| Keystore Source | \`${KEYSTORE_SOURCE:-unknown}\` |"
+            echo "| google-services.json | \`${GS_STATUS:-unknown}\` |"
+            echo "| **APK Signing SHA-1** | \`$SHA1\` |"
+            echo "| **APK Signing SHA-256** | \`$SHA256\` |"
+            if [ "${GS_STATUS:-}" = "missing" ]; then
+              echo ""
+              echo "> **Warning:** \`app/google-services.json\` was missing during this build. Add the \`GOOGLE_SERVICES_JSON\` repository secret in GitHub Settings → Secrets and variables → Actions for Google Sign-In to work."
+            fi
+            if [ "${KEYSTORE_SOURCE:-}" = "ephemeral-generated" ]; then
+              echo ""
+              echo "> **Warning:** This build generated a random temporary keystore. Commit \`debug.keystore.base64\` or add the \`DEBUG_KEYSTORE_BASE64\` GitHub secret so the APK SHA-1 matches Firebase."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v6

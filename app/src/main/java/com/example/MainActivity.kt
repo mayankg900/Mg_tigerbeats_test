@@ -974,6 +974,13 @@ class MainActivity : AppCompatActivity() {
             webView?.resumeTimers()
             roundDiscYouTube?.onHostResume()
         } catch (_: Throwable) {}
+        FirebaseAuthManager.recoverPendingAuthResult(this, lifecycleScope) { _ ->
+            dismissOptionalGoogleLoginOverlay()
+            pushGoogleUserToWebView(showToast = true)
+        }
+        if (playbackPageReady) {
+            pushGoogleUserToWebView(showToast = false)
+        }
         updateWebViewRendererPriority(keepAliveInBackground = webAudioActive || (roundDiscYouTube?.isPlaying() == true))
     }
 
@@ -995,9 +1002,10 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         val inPip = isInPictureInPictureMode
         val roundYtPlaying = roundDiscYouTube?.isPlaying() == true
-        // Never pause WebView while WebAudio/Studio Mix, native playback, OR round YouTube disc is active,
-        // otherwise Chromium throttles the audio thread / background callbacks and music cuts out.
-        if (!inPip && !webAudioActive && !roundYtPlaying && !ArmacoPlaybackService.isAnyPlaybackActive()) {
+        val authInFlight = FirebaseAuthManager.isInteractiveSignInInProgress()
+        // Never pause WebView while WebAudio/Studio Mix, native playback, Google Sign-In, OR round YouTube disc is active,
+        // otherwise Chromium throttles the audio thread / background callbacks and music or auth callbacks stall.
+        if (!inPip && !webAudioActive && !roundYtPlaying && !authInFlight && !ArmacoPlaybackService.isAnyPlaybackActive()) {
             try { webView?.onPause() } catch (_: Throwable) {}
         }
         roundDiscYouTube?.onHostPause(allowBackgroundAudio = inPip || roundYtPlaying)
@@ -2526,6 +2534,43 @@ class MainActivity : AppCompatActivity() {
                         notifyGoogleError("Google Sign-In was cancelled.", PendingGoogleAction.SIGN_IN)
                     }
                 )
+            }
+        }
+
+        @JavascriptInterface
+        fun signInWithGoogleBrowser() {
+            runOnUiThread {
+                FirebaseAuthManager.onGoogleBrowserSignInClicked(
+                    context = this@MainActivity,
+                    scope = lifecycleScope,
+                    onAuthSuccess = { _ ->
+                        dismissOptionalGoogleLoginOverlay()
+                        pushGoogleUserToWebView(showToast = true)
+                    },
+                    onAuthError = { message ->
+                        notifyGoogleError(message, PendingGoogleAction.SIGN_IN)
+                    },
+                    onAuthCancelled = {
+                        notifyGoogleError("Google Browser Sign-In was cancelled.", PendingGoogleAction.SIGN_IN)
+                    }
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun getAppSigningSha1(): String =
+            FirebaseAuthManager.getRuntimeSigningSha1(applicationContext).orEmpty()
+
+        @JavascriptInterface
+        fun copyTextToClipboard(label: String?, text: String?): Boolean {
+            val value = text?.trim().orEmpty()
+            if (value.isEmpty()) return false
+            return try {
+                val cm = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return false
+                cm.setPrimaryClip(android.content.ClipData.newPlainText(label?.ifBlank { "TigerBeats" } ?: "TigerBeats", value))
+                true
+            } catch (_: Exception) {
+                false
             }
         }
 

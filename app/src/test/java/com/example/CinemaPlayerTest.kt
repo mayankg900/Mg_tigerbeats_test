@@ -193,11 +193,14 @@ class CinemaPlayerTest {
         val normalUrl = "https://example.org/article?id=42&utm_source=twitter&fbclid=xyz"
         assertEquals("https://example.org/article?id=42", UBlockLiteEngine.stripTrackingParams(normalUrl))
 
-        // Real-device Credential Manager signature/config aborts trigger browser OAuth fallback,
-        // while ordinary user dismissals stay cancelled.
+        // Real-device Credential Manager signature/config aborts (or instant <1.2s rejections)
+        // trigger browser OAuth fallback, while genuine user dismissals stay cancelled.
         assertTrue(FirebaseAuthManager.shouldFallbackAfterCancellation("[28436] Caller has been temporarily blocked"))
         assertTrue(FirebaseAuthManager.shouldFallbackAfterCancellation("16: Cannot find a matching credential"))
         assertTrue(FirebaseAuthManager.shouldFallbackAfterCancellation("DEVELOPER_ERROR [10]"))
+        assertTrue(FirebaseAuthManager.shouldFallbackAfterCancellation("activity is cancelled by the user.", elapsedMs = 250L))
+        assertTrue(FirebaseAuthManager.shouldFallbackAfterCancellation(null, elapsedMs = 100L))
+        assertFalse(FirebaseAuthManager.shouldFallbackAfterCancellation("activity is cancelled by the user.", elapsedMs = 2500L))
         assertFalse(FirebaseAuthManager.shouldFallbackAfterCancellation("activity is cancelled by the user."))
         assertFalse(FirebaseAuthManager.shouldFallbackAfterCancellation(null))
     }

@@ -3296,7 +3296,16 @@ html.low-ram-guard *::after {
       </div>
     </div>
 
-    <div class="flex items-center justify-end gap-2 pt-1">
+    <div id="gAuthErrorBox" class="hidden bg-rose-950/55 border border-rose-400/50 rounded-lg p-3 text-[11px] text-rose-100 leading-relaxed flex-col gap-2">
+      <div id="gAuthErrorText" class="break-words"></div>
+      <div id="gAuthShaRow" class="hidden items-center justify-between gap-2 pt-1 border-t border-rose-400/25">
+        <span id="gAuthShaText" class="mono text-[10px] text-amber-200 truncate"></span>
+        <button type="button" id="btnCopyAppSha1" class="daw-btn py-1 px-2.5 text-[10px] shrink-0">📋 Copy SHA-1</button>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+      <button type="button" id="btnBrowserGoogleLogin" class="daw-btn py-2 px-3.5 text-xs font-bold tracking-wider">🌐 BROWSER SIGN-IN</button>
       <button type="button" id="btnSaveGoogleProfile" class="daw-btn daw-btn-emerald py-2 px-5 text-xs font-extrabold tracking-wider">SIGN IN WITH GOOGLE</button>
     </div>
   </div>
@@ -12313,6 +12322,22 @@ function initPhase5Systems() {
   const openGoogleModal = () => {
     refreshFirebaseGoogleUser(false);
     if ($('btnSignOutGoogle')) $('btnSignOutGoogle').classList.toggle('hidden', !S.userProfile.signedIn);
+    try {
+      const sha1 = (window.AndroidBridge && typeof window.AndroidBridge.getAppSigningSha1 === 'function')
+        ? String(window.AndroidBridge.getAppSigningSha1() || '').trim()
+        : '';
+      if (sha1 && !S.userProfile.signedIn && $('gAuthShaRow') && $('gAuthShaText')) {
+        $('gAuthShaText').textContent = `APK SHA-1: ${sha1}`;
+        $('gAuthShaRow').dataset.sha1 = sha1;
+        $('gAuthShaRow').classList.remove('hidden');
+        $('gAuthShaRow').classList.add('flex');
+        if ($('gAuthErrorBox') && !$('gAuthErrorText')?.textContent?.trim()) {
+          $('gAuthErrorText').textContent = 'Device APK signing fingerprint (must match Firebase Console for Google Sign-In):';
+          $('gAuthErrorBox').classList.remove('hidden');
+          $('gAuthErrorBox').classList.add('flex');
+        }
+      }
+    } catch (_) {}
     $('googleAuthModal').classList.remove('hidden');
     $('googleAuthModal').classList.add('flex');
   };
@@ -12323,24 +12348,103 @@ function initPhase5Systems() {
   if ($('btnGoogleAuth')) $('btnGoogleAuth').addEventListener('click', openGoogleModal);
   if ($('btnCloseGoogleAuth')) $('btnCloseGoogleAuth').addEventListener('click', closeGoogleModal);
 
+  const hideGoogleAuthErrorBox = () => {
+    if ($('gAuthErrorBox')) {
+      $('gAuthErrorBox').classList.add('hidden');
+      $('gAuthErrorBox').classList.remove('flex');
+    }
+    if ($('gAuthShaRow')) {
+      $('gAuthShaRow').classList.add('hidden');
+      $('gAuthShaRow').classList.remove('flex');
+    }
+  };
+  const showGoogleAuthErrorBox = (msg) => {
+    if ($('gAuthErrorText')) $('gAuthErrorText').textContent = String(msg || 'Google sign-in failed.');
+    if ($('gAuthErrorBox')) {
+      $('gAuthErrorBox').classList.remove('hidden');
+      $('gAuthErrorBox').classList.add('flex');
+    }
+    let sha1 = '';
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.getAppSigningSha1 === 'function') {
+        sha1 = String(window.AndroidBridge.getAppSigningSha1() || '').trim();
+      }
+    } catch (_) {}
+    const needsShaHint = sha1 && /sha-1|sha1|release key|not authorized|certificate|cancelled/i.test(String(msg || ''));
+    if ($('gAuthShaRow') && $('gAuthShaText')) {
+      if (needsShaHint) {
+        $('gAuthShaText').textContent = `APK SHA-1: ${sha1}`;
+        $('gAuthShaRow').dataset.sha1 = sha1;
+        $('gAuthShaRow').classList.remove('hidden');
+        $('gAuthShaRow').classList.add('flex');
+      } else {
+        $('gAuthShaRow').classList.add('hidden');
+        $('gAuthShaRow').classList.remove('flex');
+      }
+    }
+  };
+  const setGoogleAuthButtonsBusy = (busy, label) => {
+    const primary = $('btnSaveGoogleProfile');
+    const browserBtn = $('btnBrowserGoogleLogin');
+    if (primary) {
+      primary.disabled = busy;
+      primary.textContent = busy ? (label || 'SIGNING IN…') : (S.userProfile.signedIn ? 'CONNECTED TO GOOGLE' : 'SIGN IN WITH GOOGLE');
+    }
+    if (browserBtn) {
+      browserBtn.disabled = busy;
+      browserBtn.textContent = busy ? 'OPENING…' : '🌐 BROWSER SIGN-IN';
+    }
+  };
+
+  if ($('btnCopyAppSha1')) {
+    $('btnCopyAppSha1').addEventListener('click', () => {
+      const sha1 = ($('gAuthShaRow') && $('gAuthShaRow').dataset.sha1) || '';
+      if (!sha1) return;
+      let copied = false;
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.copyTextToClipboard === 'function') {
+          copied = !!window.AndroidBridge.copyTextToClipboard('TigerBeats APK SHA-1', sha1);
+        }
+      } catch (_) {}
+      if (!copied && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(sha1).catch(() => {});
+        copied = true;
+      }
+      toast(copied ? `Copied APK SHA-1: ${sha1}` : sha1);
+    });
+  }
+
   if ($('btnSaveGoogleProfile')) {
     $('btnSaveGoogleProfile').addEventListener('click', () => {
       if (!window.AndroidBridge || typeof window.AndroidBridge.signInWithGoogle !== 'function') {
         toast('Google sign-in is available in the installed Android app.', 'err'); return;
       }
-      const btn = $('btnSaveGoogleProfile');
-      if (btn.disabled) return;
-      btn.disabled = true;
-      btn.textContent = 'SIGNING IN…';
+      if ($('btnSaveGoogleProfile').disabled) return;
+      hideGoogleAuthErrorBox();
+      setGoogleAuthButtonsBusy(true, 'SIGNING IN…');
       if (window.__tbGoogleSignInUnlockTimer) clearTimeout(window.__tbGoogleSignInUnlockTimer);
       window.__tbGoogleSignInUnlockTimer = setTimeout(() => {
-        if (btn.disabled) {
-          btn.disabled = false;
-          btn.textContent = S.userProfile.signedIn ? 'CONNECTED TO GOOGLE' : 'SIGN IN WITH GOOGLE';
-        }
+        setGoogleAuthButtonsBusy(false);
       }, 30000);
       toast('Opening Google account sign-in…');
       window.AndroidBridge.signInWithGoogle();
+    });
+  }
+
+  if ($('btnBrowserGoogleLogin')) {
+    $('btnBrowserGoogleLogin').addEventListener('click', () => {
+      if (!window.AndroidBridge || typeof window.AndroidBridge.signInWithGoogleBrowser !== 'function') {
+        toast('Browser sign-in is available in the installed Android app.', 'err'); return;
+      }
+      if ($('btnBrowserGoogleLogin').disabled) return;
+      hideGoogleAuthErrorBox();
+      setGoogleAuthButtonsBusy(true, 'OPENING BROWSER…');
+      if (window.__tbGoogleSignInUnlockTimer) clearTimeout(window.__tbGoogleSignInUnlockTimer);
+      window.__tbGoogleSignInUnlockTimer = setTimeout(() => {
+        setGoogleAuthButtonsBusy(false);
+      }, 45000);
+      toast('Opening Google sign-in in browser tab…');
+      window.AndroidBridge.signInWithGoogleBrowser();
     });
   }
 
@@ -12531,6 +12635,15 @@ function applyFirebaseGoogleUser(user, showToast) {
     $('btnSaveGoogleProfile').disabled = false;
     $('btnSaveGoogleProfile').textContent = signedIn ? 'CONNECTED TO GOOGLE' : 'SIGN IN WITH GOOGLE';
   }
+  if ($('btnBrowserGoogleLogin')) {
+    $('btnBrowserGoogleLogin').disabled = false;
+    $('btnBrowserGoogleLogin').textContent = '🌐 BROWSER SIGN-IN';
+    $('btnBrowserGoogleLogin').classList.toggle('hidden', signedIn);
+  }
+  if (signedIn && $('gAuthErrorBox')) {
+    $('gAuthErrorBox').classList.add('hidden');
+    $('gAuthErrorBox').classList.remove('flex');
+  }
   if ($('gAccountIdentity')) $('gAccountIdentity').textContent = signedIn
     ? (S.userProfile.email ? `${S.userProfile.name} (${S.userProfile.email})` : S.userProfile.name)
     : 'Not signed in';
@@ -12607,11 +12720,37 @@ window.onFirebaseGoogleError = message => {
     $('btnSaveGoogleProfile').disabled = false;
     $('btnSaveGoogleProfile').textContent = S.userProfile.signedIn ? 'CONNECTED TO GOOGLE' : 'SIGN IN WITH GOOGLE';
   }
+  if ($('btnBrowserGoogleLogin')) {
+    $('btnBrowserGoogleLogin').disabled = false;
+    $('btnBrowserGoogleLogin').textContent = '🌐 BROWSER SIGN-IN';
+  }
   if ($('btnBackupGoogleDrive')) $('btnBackupGoogleDrive').disabled = false;
   if ($('btnRestoreGoogleDrive')) $('btnRestoreGoogleDrive').disabled = false;
   if ($('btnSyncFirebaseCloud')) $('btnSyncFirebaseCloud').disabled = false;
   if ($('btnRestoreFirebaseCloud')) $('btnRestoreFirebaseCloud').disabled = false;
-  toast(String(message || 'Google sign-in failed.'), 'err');
+  const errText = String(message || 'Google sign-in failed.');
+  if ($('gAuthErrorText')) $('gAuthErrorText').textContent = errText;
+  if ($('gAuthErrorBox')) {
+    $('gAuthErrorBox').classList.remove('hidden');
+    $('gAuthErrorBox').classList.add('flex');
+  }
+  try {
+    const sha1 = (window.AndroidBridge && typeof window.AndroidBridge.getAppSigningSha1 === 'function')
+      ? String(window.AndroidBridge.getAppSigningSha1() || '').trim()
+      : '';
+    if ($('gAuthShaRow') && $('gAuthShaText')) {
+      if (sha1 && /sha-1|sha1|release key|not authorized|certificate|cancelled/i.test(errText)) {
+        $('gAuthShaText').textContent = `APK SHA-1: ${sha1}`;
+        $('gAuthShaRow').dataset.sha1 = sha1;
+        $('gAuthShaRow').classList.remove('hidden');
+        $('gAuthShaRow').classList.add('flex');
+      } else {
+        $('gAuthShaRow').classList.add('hidden');
+        $('gAuthShaRow').classList.remove('flex');
+      }
+    }
+  } catch (_) {}
+  toast(errText, 'err');
 };
 window.onFirebaseCloudSyncResult = (ok, message, updatedAtMs) => {
   if ($('btnSyncFirebaseCloud')) $('btnSyncFirebaseCloud').disabled = false;

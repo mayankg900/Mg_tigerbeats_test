@@ -3,6 +3,9 @@ package com.example
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -32,6 +35,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -52,10 +56,76 @@ import java.util.concurrent.atomic.AtomicBoolean
 object FirebaseAuthManager {
 
     private const val TAG = "Auth"
+    private const val INSTANT_CANCEL_FALLBACK_THRESHOLD_MS = 1200L
+    private const val REGISTERED_DEBUG_SHA1 = "C2:2D:74:BB:6F:3C:A0:F1:1B:E2:E4:C4:AE:6C:9E:09:69:01:E3:3F"
 
     private val interactiveSignInInFlight = AtomicBoolean(false)
     @Volatile
     private var activeAutoSignInJob: Job? = null
+
+    fun isInteractiveSignInInProgress(): Boolean = interactiveSignInInFlight.get()
+
+    /**
+     * Reads the live APK signing certificate SHA-1 fingerprint at runtime (colon-separated uppercase hex).
+     * Used strictly for real-device sign-in diagnostics when a Release APK is signed with a key not yet
+     * registered in Firebase Console.
+     */
+    fun getRuntimeSigningSha1(context: Context): String? = try {
+        val pm = context.packageManager
+        val pkg = context.packageName
+        val certBytes: ByteArray? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signingInfo = info.signingInfo
+            val sigs = if (signingInfo != null && signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo?.signingCertificateHistory
+            }
+            sigs?.firstOrNull()?.toByteArray()
+        } else {
+            @Suppress("DEPRECATION")
+            val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES)
+            @Suppress("DEPRECATION")
+            info.signatures?.firstOrNull()?.toByteArray()
+        }
+        certBytes?.let { bytes ->
+            val digest = MessageDigest.getInstance("SHA-1").digest(bytes)
+            digest.joinToString(":") { b -> String.format(Locale.US, "%02X", b.toInt() and 0xFF) }
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "Unable to inspect runtime signing SHA-1: ${e.message}")
+        null
+    }
+
+    /**
+     * Recovers a completed Firebase Browser OAuth result if the Activity was paused or recreated
+     * during Chrome Custom Tab sign-in on a physical device.
+     */
+    fun recoverPendingAuthResult(
+        context: Context,
+        scope: CoroutineScope,
+        onAuthSuccess: (FirebaseUser) -> Unit
+    ) {
+        if (!isFirebaseReady(context)) return
+        val pendingTask = try {
+            Firebase.auth.pendingAuthResult
+        } catch (_: Exception) {
+            null
+        } ?: return
+        scope.launch {
+            try {
+                val pendingUser = pendingTask.await().user
+                if (pendingUser != null) {
+                    GoogleDriveBackupManager.syncFromFirebaseUser(context.applicationContext, pendingUser)
+                    onAuthSuccess(pendingUser)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Pending OAuth result recovery skipped: ${e.message}")
+            }
+        }
+    }
 
     tailrec fun Context?.findActivity(): Activity? = when (this) {
         is Activity -> this
@@ -221,6 +291,7 @@ object FirebaseAuthManager {
                     }
                 }
 
+                val credStartMs = SystemClock.elapsedRealtime()
                 try {
                     val user = signInWithCredentialRequest(activity, credentialManager, request)
                     if (user != null) {
@@ -233,12 +304,13 @@ object FirebaseAuthManager {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: GetCredentialCancellationException) {
-                    Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
-                    if (!shouldFallbackAfterCancellation(e.message)) {
+                    val elapsedMs = (SystemClock.elapsedRealtime() - credStartMs).coerceAtLeast(0L)
+                    Log.w(TAG, "Google Sign-In cancelled or dismissed after ${elapsedMs}ms: ${e.message}", e)
+                    if (!shouldFallbackAfterCancellation(e.message, elapsedMs)) {
                         onAuthCancelled()
                         return@launch
                     }
-                    Log.w(TAG, "Credential Manager aborted due to device/config mismatch; falling back to Google Browser OAuth.")
+                    Log.w(TAG, "Credential Manager aborted after ${elapsedMs}ms (device/config mismatch); falling back to Google Browser OAuth.")
                 } catch (e: NoCredentialException) {
                     Log.w(TAG, "GetSignInWithGoogleOption returned NoCredentialException; retrying with GetGoogleIdOption: ${e.message}")
                     val fallbackOption = GetGoogleIdOption.Builder()
@@ -249,6 +321,7 @@ object FirebaseAuthManager {
                     val fallbackReq = GetCredentialRequest.Builder()
                         .addCredentialOption(fallbackOption)
                         .build()
+                    val fallbackStartMs = SystemClock.elapsedRealtime()
                     try {
                         val user = signInWithCredentialRequest(activity, credentialManager, fallbackReq)
                         if (user != null) {
@@ -259,8 +332,9 @@ object FirebaseAuthManager {
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (cancel: GetCredentialCancellationException) {
-                        Log.w(TAG, "Google ID fallback cancelled: ${cancel.message}", cancel)
-                        if (!shouldFallbackAfterCancellation(cancel.message)) {
+                        val elapsedMs = (SystemClock.elapsedRealtime() - fallbackStartMs).coerceAtLeast(0L)
+                        Log.w(TAG, "Google ID fallback cancelled after ${elapsedMs}ms: ${cancel.message}", cancel)
+                        if (!shouldFallbackAfterCancellation(cancel.message, elapsedMs)) {
                             onAuthCancelled()
                             return@launch
                         }
@@ -385,7 +459,7 @@ object FirebaseAuthManager {
                 onAuthCancelled()
             } else {
                 Log.e(TAG, "Google Browser OAuth Firebase error (${e.errorCode}): ${e.message}", e)
-                onAuthError("Google Sign-In failed (${e.errorCode}): ${e.localizedMessage ?: "please check your connection and try again."}")
+                onAuthError(formatDeviceSignInError(activity, e.errorCode, e.localizedMessage))
             }
         } catch (e: Exception) {
             val msg = e.message.orEmpty()
@@ -394,20 +468,55 @@ object FirebaseAuthManager {
                 onAuthCancelled()
             } else {
                 Log.e(TAG, "Google Browser OAuth failed", e)
-                onAuthError(e.localizedMessage ?: "Google Sign-In failed. Please try again.")
+                onAuthError(formatDeviceSignInError(activity, null, e.localizedMessage))
             }
         }
     }
 
-    internal fun shouldFallbackAfterCancellation(rawMessage: String?): Boolean {
+    private fun formatDeviceSignInError(context: Context, errorCode: String?, rawMessage: String?): String {
+        val msg = rawMessage.orEmpty()
+        val isCertOrAuthDomainError = errorCode == "ERROR_INVALID_CERT_HASH" ||
+            errorCode == "ERROR_APP_NOT_AUTHORIZED" ||
+            msg.contains("not authorized", ignoreCase = true) ||
+            msg.contains("sha-1", ignoreCase = true) ||
+            msg.contains("sha1", ignoreCase = true) ||
+            msg.contains("certificate", ignoreCase = true) ||
+            msg.contains("cert", ignoreCase = true) ||
+            msg.contains("developer_error", ignoreCase = true)
+        val runtimeSha1 = getRuntimeSigningSha1(context)
+        if (runtimeSha1 != null && !runtimeSha1.equals(REGISTERED_DEBUG_SHA1, ignoreCase = true) &&
+            (isCertOrAuthDomainError || msg.contains("internal", ignoreCase = true) || msg.contains("network", ignoreCase = true).not())
+        ) {
+            return "This APK is signed with a release key whose SHA-1 ($runtimeSha1) is not registered in Firebase Console for ${context.packageName}. Add this SHA-1 in Firebase Console → Project Settings → Android App, or install the Debug APK."
+        }
+        val codePrefix = if (!errorCode.isNullOrBlank()) " ($errorCode)" else ""
+        return "Google Sign-In failed$codePrefix: ${msg.ifBlank { "please check your connection and try again." }}"
+    }
+
+    internal fun shouldFallbackAfterCancellation(
+        rawMessage: String?,
+        elapsedMs: Long = Long.MAX_VALUE
+    ): Boolean {
+        // When Google Play Services rejects an APK SHA-1 or Credential Manager config on a real device,
+        // it aborts immediately (< 1.2s) with a generic "activity is cancelled by the user." before
+        // the account picker is even usable. Automatically fall back to Browser OAuth in that case.
+        if (elapsedMs in 0L until INSTANT_CANCEL_FALLBACK_THRESHOLD_MS) {
+            return true
+        }
         val msg = rawMessage?.lowercase(Locale.ROOT).orEmpty()
         if (msg.isBlank()) return false
         return msg.contains("blocked") ||
             msg.contains("reauth") ||
             msg.contains("developer_error") ||
             msg.contains("[10]") ||
+            msg.contains("10:") ||
+            msg.contains("12500") ||
             msg.contains("28436") ||
+            msg.contains("28444") ||
             msg.contains("16:") ||
+            msg.contains("caller") ||
+            msg.contains("sha") ||
+            msg.contains("signature") ||
             msg.contains("cannot find a matching credential") ||
             msg.contains("no credentials available")
     }
