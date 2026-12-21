@@ -66,12 +66,14 @@ object CinemaPlayerController {
     private var appContext: Context? = null
     private var exoPlayer: ExoPlayer? = null
     private var trackSelector: DefaultTrackSelector? = null
+    private var okHttpFactoryRef: OkHttpDataSource.Factory? = null
     private var mediaSourceFactoryRef: DefaultMediaSourceFactory? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var pollJob: Job? = null
     private var sleepJob: Job? = null
     private var toastJob: Job? = null
     private var lastSavedProgressMs: Long = 0L
+    private var lastAttemptedYouTubeUrl: String? = null
 
     private var activeMediaUri: Uri? = null
     private var activeExternalSubUri: Uri? = null
@@ -138,10 +140,13 @@ object CinemaPlayerController {
 
         override fun onPlayerError(error: PlaybackException) {
             Log.w(TAG, "ExoPlayer error: ${error.errorCodeName} ${error.message}")
+            val fallbackUrl = lastAttemptedYouTubeUrl
+                ?: activeMediaUri?.toString()?.takeIf { it.startsWith("https://", true) }
             _uiState.update {
                 it.copy(
                     isBuffering = false,
                     isPlaying = false,
+                    lastFailedStreamUrl = fallbackUrl,
                     errorMessage = error.localizedMessage ?: "Unable to decode this video (${error.errorCodeName})."
                 )
             }
@@ -157,6 +162,7 @@ object CinemaPlayerController {
         trackSelector = selector
         val okHttpFactory = OkHttpDataSource.Factory(YouTubeGatewayClient.defaultClient)
             .setUserAgent(YouTubeGatewayClient.UA_CHROME_MOBILE)
+        okHttpFactoryRef = okHttpFactory
         val dataSourceFactory = DefaultDataSource.Factory(app, okHttpFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
         mediaSourceFactoryRef = mediaSourceFactory
@@ -235,20 +241,23 @@ object CinemaPlayerController {
         title: String? = null,
         sourceTag: String = "Local",
         resumeFromSaved: Boolean = true,
-        pairedAudioUrl: String? = null
+        pairedAudioUrl: String? = null,
+        streamUserAgent: String? = null
     ) {
         val app = context.applicationContext
         appContext = app
         val rawStr = uri.toString()
 
-        // If user pasted a YouTube link into Network Stream, resolve playable stream automatically
+        // If user pasted a YouTube link into Network Stream, resolve playable video stream automatically
         val ytVideoId = MediaLink.extractVideoId(rawStr)
         if (ytVideoId != null && (rawStr.contains("youtube.com", true) || rawStr.contains("youtu.be", true))) {
+            lastAttemptedYouTubeUrl = rawStr
             resolveAndPlayYouTubeUrl(app, rawStr, ytVideoId, title)
             return
         }
 
         val player = ensurePlayer(app)
+        applyStreamHeaders(streamUserAgent, rawStr)
         val displayTitle = title?.trim()?.takeIf { it.isNotEmpty() }
             ?: CinemaLibraryStore.resolveDisplayName(app, uri)
         val startPos = if (resumeFromSaved) CinemaLibraryStore.getSavedPosition(app, rawStr) else 0L
@@ -269,6 +278,9 @@ object CinemaPlayerController {
             it.copy(
                 currentVideo = item,
                 isResolvingStream = false,
+                isWebTheaterMode = false,
+                webTheaterUrl = null,
+                lastFailedStreamUrl = null,
                 errorMessage = null,
                 abLoopStartMs = null,
                 abLoopEndMs = null,
@@ -296,35 +308,105 @@ object CinemaPlayerController {
         persistCurrentProgress(force = true)
     }
 
+    private fun applyStreamHeaders(userAgent: String?, url: String) {
+        val factory = okHttpFactoryRef ?: return
+        val resolvedUa = userAgent?.trim()?.takeIf { it.length >= 12 }
+            ?: YouTubeGatewayClient.UA_CHROME_MOBILE
+        factory.setUserAgent(resolvedUa)
+        val headers = HashMap<String, String>(3)
+        headers["User-Agent"] = resolvedUa
+        if (url.contains("googlevideo.com", ignoreCase = true)) {
+            headers["Referer"] = "https://www.youtube.com/"
+            headers["Origin"] = "https://www.youtube.com"
+        }
+        factory.setDefaultRequestProperties(headers)
+    }
+
+    fun openYouTubeWebTheater(url: String? = null) {
+        exoPlayer?.pause()
+        val safeUrl = url?.trim()?.takeIf { it.startsWith("https://", true) }
+            ?: lastAttemptedYouTubeUrl
+            ?: "https://m.youtube.com/"
+        _uiState.update {
+            it.copy(
+                isResolvingStream = false,
+                errorMessage = null,
+                isWebTheaterMode = true,
+                webTheaterUrl = safeUrl,
+                activeSheet = CinemaSheet.NONE
+            )
+        }
+    }
+
+    fun closeWebTheater() {
+        _uiState.update {
+            it.copy(
+                isWebTheaterMode = false,
+                webTheaterUrl = null
+            )
+        }
+    }
+
     private fun resolveAndPlayYouTubeUrl(app: Context, url: String, videoId: String, titleHint: String?) {
+        lastAttemptedYouTubeUrl = url
         _uiState.update {
             it.copy(
                 isResolvingStream = true,
+                isWebTheaterMode = false,
+                webTheaterUrl = null,
+                lastFailedStreamUrl = null,
                 errorMessage = null,
                 activeSheet = CinemaSheet.NONE
             )
         }
         scope.launch {
+            data class ResolvedVideoTarget(
+                val streamUrl: String,
+                val pairedAudioUrl: String?,
+                val title: String,
+                val userAgent: String
+            )
             val resolved = withContext(Dispatchers.IO) {
                 YouTubeGatewayClient.bindContext(app)
                 val candidates = YouTubeGatewayClient.resolveStreamCandidates(videoId, wantVideo = true, maxHeight = 1080)
-                val directMuxed = candidates.firstOrNull { it.pairedAudioUrl.isNullOrBlank() }
-                directMuxed ?: candidates.firstOrNull() ?: SealYtDlpEngine.resolveAudioStreamFallback(app, url)
+                val bestGateway = candidates.firstOrNull { it.pairedAudioUrl.isNullOrBlank() } ?: candidates.firstOrNull()
+                if (bestGateway != null && bestGateway.streamUrl.startsWith("http")) {
+                    ResolvedVideoTarget(
+                        streamUrl = bestGateway.streamUrl,
+                        pairedAudioUrl = bestGateway.pairedAudioUrl,
+                        title = bestGateway.title,
+                        userAgent = bestGateway.userAgent
+                    )
+                } else {
+                    val ytdlpVid = SealYtDlpEngine.resolveVideoStreamFallback(app, url, maxHeight = 1080)
+                    if (ytdlpVid != null && ytdlpVid.videoUrl.startsWith("http")) {
+                        ResolvedVideoTarget(
+                            streamUrl = ytdlpVid.videoUrl,
+                            pairedAudioUrl = ytdlpVid.pairedAudioUrl,
+                            title = ytdlpVid.title,
+                            userAgent = ytdlpVid.userAgent
+                        )
+                    } else {
+                        null
+                    }
+                }
             }
-            if (resolved != null && resolved.streamUrl.startsWith("http")) {
+            if (resolved != null) {
                 openVideo(
                     context = app,
                     uri = Uri.parse(resolved.streamUrl),
                     title = titleHint?.ifBlank { null } ?: resolved.title,
                     sourceTag = "YouTube",
                     resumeFromSaved = false,
-                    pairedAudioUrl = resolved.pairedAudioUrl
+                    pairedAudioUrl = resolved.pairedAudioUrl,
+                    streamUserAgent = resolved.userAgent
                 )
             } else {
                 _uiState.update {
                     it.copy(
                         isResolvingStream = false,
-                        errorMessage = "Could not resolve a direct playable stream for that YouTube URL."
+                        lastFailedStreamUrl = url,
+                        errorMessage = "Direct YouTube stream was blocked. Tap Web Theater for 100% transparent video-only playback."
                     )
                 }
             }
@@ -800,6 +882,7 @@ object CinemaPlayerController {
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
         activeMediaUri = null
+        lastAttemptedYouTubeUrl = null
         externalTimedCues = emptyList()
         _uiState.update {
             it.copy(
@@ -813,6 +896,9 @@ object CinemaPlayerController {
                 abLoopEndMs = null,
                 activeSubtitleText = "",
                 externalSubtitleName = null,
+                isWebTheaterMode = false,
+                webTheaterUrl = null,
+                lastFailedStreamUrl = null,
                 activeSheet = CinemaSheet.NONE,
                 errorMessage = null
             )

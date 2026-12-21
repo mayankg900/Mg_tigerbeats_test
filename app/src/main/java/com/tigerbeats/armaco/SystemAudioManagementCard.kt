@@ -1,4 +1,4 @@
-package com.tigerbeats.systemdolby
+package com.tigerbeats.armaco
 
 import android.content.Context
 import android.media.AudioManager
@@ -72,7 +72,7 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SystemAudioManagementCard(
-    state: SystemDolbyState,
+    state: SystemArmacoState,
     onWakeAudioEngine: () -> Unit,
     modifier: Modifier = Modifier
 ) {

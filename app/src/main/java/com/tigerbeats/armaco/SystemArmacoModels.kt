@@ -1,4 +1,4 @@
-package com.tigerbeats.systemdolby
+package com.tigerbeats.armaco
 
 import kotlin.math.abs
 
@@ -7,7 +7,7 @@ import kotlin.math.abs
  * plus exact DynamicsProcessing upper-edge band cutoffs (extending cleanly to 20 kHz)
  * and complementary Bark-band L/R spatial decorrelation weights for 3D stereo widening.
  */
-object DolbyFrequencyBands {
+object ArmacoFrequencyBands {
     /** Display / center reference frequencies for the 10-band EQ curve and legacy fallback. */
     val FREQUENCIES_HZ: FloatArray = floatArrayOf(
         31f,
@@ -36,7 +36,7 @@ object DolbyFrequencyBands {
         1450f,   // Band 5: 720 – 1450 Hz (Vocal core)
         2900f,   // Band 6: 1450 – 2900 Hz (Dialogue presence & intelligibility)
         5800f,   // Band 7: 2900 – 5800 Hz (Crisp detail, attack & footsteps)
-        11500f,  // Band 8: 5800 – 11500 Hz (Dolby brilliance & shimmer)
+        11500f,  // Band 8: 5800 – 11500 Hz (ARMAC-O brilliance & shimmer)
         20000f   // Band 9: 11500 – 20000 Hz (Open holographic air up to Nyquist)
     )
 
@@ -73,7 +73,7 @@ object DolbyFrequencyBands {
 
 /**
  * Per-band multi-band compressor tuning parameters calibrated for upward-richness
- * Dolby-style dynamic leveling (lifts quiet details & ambience while taming harsh peaks).
+ * ARMAC-O dynamic leveling (lifts quiet details & ambience while taming harsh peaks).
  */
 data class MbcBandTuning(
     val cutoffHz: Float,
@@ -87,9 +87,9 @@ data class MbcBandTuning(
 )
 
 /**
- * Curated whole-device MGarmac-o high-tier audiophile presets.
+ * Curated whole-device MG ARMAC-O high-tier audiophile presets.
  */
-enum class DolbyPreset(
+enum class ArmacoPreset(
     val displayName: String,
     val subtitle: String,
     val eqGainsDb: FloatArray,
@@ -104,109 +104,109 @@ enum class DolbyPreset(
 ) {
     SONG_LOVER(
         displayName = "Song Lover",
-        subtitle = "Audiophile mastering balance: velvet sub-bass, studio vocals, holographic stage & zero-clip headroom boost",
-        eqGainsDb = floatArrayOf(3.8f, 3.4f, 1.8f, -0.3f, -0.6f, 1.4f, 2.6f, 3.2f, 3.9f, 4.4f),
-        postAirSheenDb = floatArrayOf(0.4f, 0.5f, 0.2f, -0.2f, -0.1f, 0.5f, 0.9f, 1.3f, 1.8f, 2.1f),
+        subtitle = "Near-ear crystal mastering: tight velvet sub-bass, intimate vocals, silky air & zero-clip clarity",
+        eqGainsDb = floatArrayOf(4.2f, 3.8f, 1.8f, -1.1f, -0.9f, 2.1f, 3.4f, 4.1f, 4.8f, 5.2f),
+        postAirSheenDb = floatArrayOf(0.5f, 0.6f, 0.2f, -0.3f, -0.2f, 0.7f, 1.3f, 1.7f, 2.2f, 2.6f),
         mbcBands = listOf(
-            MbcBandTuning(220f, 13f, 110f, 2.0f, -21f, 9f, 2.1f, 4.1f),
-            MbcBandTuning(3800f, 8f, 82f, 1.85f, -23f, 9f, 2.0f, 4.4f),
-            MbcBandTuning(20000f, 5.5f, 65f, 1.75f, -24f, 8f, 2.2f, 4.7f)
+            MbcBandTuning(220f, 10f, 96f, 2.0f, -22f, 10f, 2.4f, 4.8f),
+            MbcBandTuning(3800f, 6.5f, 72f, 1.85f, -24f, 10f, 2.4f, 5.2f),
+            MbcBandTuning(20000f, 4.5f, 56f, 1.8f, -25f, 10f, 2.6f, 5.5f)
         ),
         defaultVirtualizerStrength = 820,
-        defaultBassBoostStrength = 580,
+        defaultBassBoostStrength = 640,
         defaultVolumeLevelerStrength = 760,
-        defaultDialogueClarityStrength = 560,
-        inputGainDb = 2.4f,
-        maxLimiterRiseDb = 4.2f
+        defaultDialogueClarityStrength = 680,
+        inputGainDb = 2.6f,
+        maxLimiterRiseDb = 4.8f
     ),
     CINEMA_3D(
         displayName = "Cinema 3D",
-        subtitle = "ARMAC-O SOP dynamic rise, wide 3D surround, rich sub-bass & clear dialogue",
-        eqGainsDb = floatArrayOf(4.8f, 4.6f, 3.0f, 0.8f, -0.8f, 1.8f, 3.5f, 4.2f, 3.8f, 3.4f),
-        postAirSheenDb = floatArrayOf(0.4f, 0.5f, 0.3f, 0.0f, -0.2f, 0.4f, 0.8f, 1.2f, 1.4f, 1.6f),
+        subtitle = "ARMAC-O SOP dynamic rise, wide 3D surround, deep sub-bass slam & crisp dialogue",
+        eqGainsDb = floatArrayOf(5.6f, 5.2f, 3.4f, 0.8f, -0.9f, 2.1f, 3.9f, 4.7f, 4.4f, 4.0f),
+        postAirSheenDb = floatArrayOf(0.6f, 0.7f, 0.4f, 0.0f, -0.2f, 0.5f, 1.0f, 1.4f, 1.7f, 1.9f),
         mbcBands = listOf(
-            MbcBandTuning(220f, 12f, 115f, 2.4f, -22f, 8f, 2.5f, 4.8f),
-            MbcBandTuning(3800f, 7f, 75f, 2.2f, -24f, 8f, 2.4f, 5.2f),
-            MbcBandTuning(20000f, 5f, 60f, 2.0f, -25f, 7f, 2.4f, 5.0f)
+            MbcBandTuning(220f, 11f, 112f, 2.5f, -23f, 8f, 2.9f, 5.6f),
+            MbcBandTuning(3800f, 6.5f, 74f, 2.25f, -25f, 8f, 2.7f, 5.8f),
+            MbcBandTuning(20000f, 4.8f, 58f, 2.05f, -26f, 7f, 2.7f, 5.6f)
         ),
-        defaultVirtualizerStrength = 900,
-        defaultBassBoostStrength = 640,
-        defaultVolumeLevelerStrength = 740,
-        defaultDialogueClarityStrength = 620,
-        inputGainDb = 2.6f,
-        maxLimiterRiseDb = 4.2f
+        defaultVirtualizerStrength = 940,
+        defaultBassBoostStrength = 720,
+        defaultVolumeLevelerStrength = 780,
+        defaultDialogueClarityStrength = 640,
+        inputGainDb = 3.0f,
+        maxLimiterRiseDb = 5.0f
     ),
     MUSIC_STUDIO(
         displayName = "Music Studio",
         subtitle = "Full-bodied mastering lift, tight punchy bass & silky holographic highs",
-        eqGainsDb = floatArrayOf(3.6f, 3.2f, 2.0f, 0.5f, -0.4f, 1.0f, 2.2f, 3.0f, 3.5f, 3.8f),
-        postAirSheenDb = floatArrayOf(0.3f, 0.4f, 0.2f, 0.0f, 0.0f, 0.3f, 0.6f, 1.0f, 1.3f, 1.5f),
+        eqGainsDb = floatArrayOf(4.2f, 3.8f, 2.3f, 0.4f, -0.4f, 1.3f, 2.6f, 3.5f, 4.1f, 4.4f),
+        postAirSheenDb = floatArrayOf(0.5f, 0.6f, 0.3f, 0.0f, 0.0f, 0.4f, 0.8f, 1.2f, 1.6f, 1.8f),
         mbcBands = listOf(
-            MbcBandTuning(220f, 12f, 100f, 2.1f, -20f, 8f, 2.0f, 4.0f),
-            MbcBandTuning(3800f, 9f, 80f, 1.9f, -22f, 8f, 1.8f, 4.2f),
-            MbcBandTuning(20000f, 6f, 60f, 1.8f, -23f, 7f, 2.0f, 4.4f)
+            MbcBandTuning(220f, 11f, 98f, 2.15f, -21f, 8f, 2.4f, 4.7f),
+            MbcBandTuning(3800f, 8.5f, 78f, 1.95f, -23f, 8f, 2.1f, 4.9f),
+            MbcBandTuning(20000f, 5.5f, 58f, 1.85f, -24f, 7f, 2.3f, 5.1f)
         ),
-        defaultVirtualizerStrength = 740,
-        defaultBassBoostStrength = 520,
-        defaultVolumeLevelerStrength = 680,
-        defaultDialogueClarityStrength = 480,
-        inputGainDb = 2.2f,
-        maxLimiterRiseDb = 3.8f
+        defaultVirtualizerStrength = 780,
+        defaultBassBoostStrength = 580,
+        defaultVolumeLevelerStrength = 720,
+        defaultDialogueClarityStrength = 500,
+        inputGainDb = 2.6f,
+        maxLimiterRiseDb = 4.5f
     ),
     BASS_BEAST(
         displayName = "Bass Beast",
-        subtitle = "Deep sub-bass slam & powerful loudness lift with zero-clip safety",
-        eqGainsDb = floatArrayOf(7.8f, 7.2f, 5.0f, 1.6f, -1.2f, 0.6f, 2.2f, 3.0f, 3.4f, 2.8f),
-        postAirSheenDb = floatArrayOf(0.8f, 0.8f, 0.4f, 0.0f, -0.3f, 0.2f, 0.6f, 1.0f, 1.2f, 1.0f),
+        subtitle = "Chest-thumping sub-bass slam & powerful loudness lift with zero-clip safety",
+        eqGainsDb = floatArrayOf(8.6f, 8.0f, 5.5f, 1.6f, -1.4f, 0.9f, 2.6f, 3.5f, 4.0f, 3.4f),
+        postAirSheenDb = floatArrayOf(1.0f, 1.0f, 0.5f, 0.0f, -0.3f, 0.3f, 0.8f, 1.2f, 1.5f, 1.3f),
         mbcBands = listOf(
-            MbcBandTuning(220f, 10f, 110f, 2.8f, -23f, 8f, 3.2f, 5.8f),
-            MbcBandTuning(3800f, 8f, 80f, 2.1f, -22f, 7f, 1.8f, 4.2f),
-            MbcBandTuning(20000f, 5f, 60f, 2.0f, -24f, 6f, 2.0f, 4.4f)
+            MbcBandTuning(220f, 9f, 108f, 2.85f, -24f, 8f, 3.5f, 6.4f),
+            MbcBandTuning(3800f, 7.5f, 78f, 2.15f, -23f, 7f, 2.1f, 4.8f),
+            MbcBandTuning(20000f, 4.8f, 58f, 2.05f, -25f, 6f, 2.3f, 5.0f)
         ),
-        defaultVirtualizerStrength = 760,
-        defaultBassBoostStrength = 900,
-        defaultVolumeLevelerStrength = 780,
-        defaultDialogueClarityStrength = 450,
-        inputGainDb = 2.4f,
-        maxLimiterRiseDb = 4.4f
+        defaultVirtualizerStrength = 800,
+        defaultBassBoostStrength = 950,
+        defaultVolumeLevelerStrength = 820,
+        defaultDialogueClarityStrength = 470,
+        inputGainDb = 2.8f,
+        maxLimiterRiseDb = 5.1f
     ),
     GAMING_3D(
         displayName = "Gaming 3D",
         subtitle = "Ultra-wide 360° spatial soundstage, sharp footsteps & explosive impact",
-        eqGainsDb = floatArrayOf(3.4f, 3.0f, 1.4f, -0.8f, 0.6f, 2.2f, 4.4f, 5.2f, 4.6f, 3.6f),
-        postAirSheenDb = floatArrayOf(0.2f, 0.3f, 0.0f, -0.2f, 0.2f, 0.6f, 1.1f, 1.6f, 1.5f, 1.4f),
+        eqGainsDb = floatArrayOf(4.2f, 3.8f, 1.8f, -0.9f, 0.7f, 2.5f, 4.8f, 5.7f, 5.2f, 4.2f),
+        postAirSheenDb = floatArrayOf(0.4f, 0.5f, 0.1f, -0.2f, 0.2f, 0.7f, 1.3f, 1.8f, 1.7f, 1.6f),
         mbcBands = listOf(
-            MbcBandTuning(220f, 8f, 90f, 2.5f, -21f, 7f, 2.2f, 4.4f),
-            MbcBandTuning(3800f, 5f, 55f, 2.5f, -26f, 7f, 2.8f, 5.6f),
-            MbcBandTuning(20000f, 4f, 50f, 2.3f, -26f, 6f, 2.6f, 5.4f)
+            MbcBandTuning(220f, 7.5f, 88f, 2.55f, -22f, 7f, 2.6f, 5.1f),
+            MbcBandTuning(3800f, 4.8f, 54f, 2.55f, -27f, 7f, 3.1f, 6.2f),
+            MbcBandTuning(20000f, 3.8f, 48f, 2.35f, -27f, 6f, 2.9f, 5.9f)
         ),
-        defaultVirtualizerStrength = 980,
-        defaultBassBoostStrength = 560,
-        defaultVolumeLevelerStrength = 760,
-        defaultDialogueClarityStrength = 600,
-        inputGainDb = 2.8f,
-        maxLimiterRiseDb = 4.2f
+        defaultVirtualizerStrength = 990,
+        defaultBassBoostStrength = 620,
+        defaultVolumeLevelerStrength = 800,
+        defaultDialogueClarityStrength = 620,
+        inputGainDb = 3.1f,
+        maxLimiterRiseDb = 4.9f
     ),
     VOCAL_CLEAR(
         displayName = "Vocal Clear",
         subtitle = "Forward studio dialogue, podcast leveling & effortless voice clarity",
-        eqGainsDb = floatArrayOf(-1.4f, -0.8f, 0.2f, 1.4f, 2.8f, 4.4f, 5.0f, 4.0f, 2.4f, 1.4f),
-        postAirSheenDb = floatArrayOf(-0.4f, -0.2f, 0.0f, 0.3f, 0.6f, 1.0f, 1.4f, 1.2f, 0.8f, 0.6f),
+        eqGainsDb = floatArrayOf(-1.2f, -0.6f, 0.4f, 1.6f, 3.0f, 4.8f, 5.4f, 4.5f, 3.0f, 2.0f),
+        postAirSheenDb = floatArrayOf(-0.3f, -0.1f, 0.0f, 0.3f, 0.7f, 1.2f, 1.6f, 1.4f, 1.0f, 0.8f),
         mbcBands = listOf(
-            MbcBandTuning(220f, 14f, 120f, 2.2f, -22f, 7f, 0.4f, 1.6f),
-            MbcBandTuning(3800f, 6f, 65f, 2.6f, -26f, 8f, 3.0f, 5.8f),
-            MbcBandTuning(20000f, 5f, 60f, 2.0f, -24f, 6f, 1.6f, 3.8f)
+            MbcBandTuning(220f, 13f, 118f, 2.2f, -22f, 7f, 0.6f, 2.0f),
+            MbcBandTuning(3800f, 5.5f, 62f, 2.65f, -27f, 8f, 3.3f, 6.4f),
+            MbcBandTuning(20000f, 4.8f, 58f, 2.05f, -25f, 6f, 1.9f, 4.4f)
         ),
-        defaultVirtualizerStrength = 520,
-        defaultBassBoostStrength = 260,
-        defaultVolumeLevelerStrength = 720,
-        defaultDialogueClarityStrength = 860,
-        inputGainDb = 2.4f,
-        maxLimiterRiseDb = 4.0f
+        defaultVirtualizerStrength = 560,
+        defaultBassBoostStrength = 300,
+        defaultVolumeLevelerStrength = 760,
+        defaultDialogueClarityStrength = 880,
+        inputGainDb = 2.8f,
+        maxLimiterRiseDb = 4.6f
     );
 
     companion object {
-        fun fromNameOrDefault(raw: String?): DolbyPreset {
+        fun fromNameOrDefault(raw: String?): ArmacoPreset {
             if (raw.isNullOrBlank()) return SONG_LOVER
             val clean = raw.trim()
             return entries.firstOrNull { it.name.equals(clean, ignoreCase = true) }
@@ -265,7 +265,7 @@ enum class AudioOutputDevice(
 }
 
 /**
- * Soundcheck modes available in [DolbySoundTestPlayer] so users can verify Song Lover Hi-Fi,
+ * Soundcheck modes available in [ArmacoSoundTestPlayer] so users can verify Song Lover Hi-Fi,
  * 360° Surround Virtualizer sweep, or Dialogue Enhancer vocal focus live.
  */
 enum class SoundTestMode(val displayName: String, val subtitle: String) {
@@ -289,28 +289,28 @@ data class SurroundVisualizerTelemetry(
 )
 
 /**
- * User-configurable settings persisted by [SystemDolbyEngine].
+ * User-configurable settings persisted by [SystemArmacoEngine].
  */
-data class SystemDolbyConfig(
-    val preset: DolbyPreset = DolbyPreset.SONG_LOVER,
+data class SystemArmacoConfig(
+    val preset: ArmacoPreset = ArmacoPreset.SONG_LOVER,
     val surroundVirtualizerEnabled: Boolean = true,
-    val virtualizerStrength: Int = DolbyPreset.SONG_LOVER.defaultVirtualizerStrength,
-    val bassBoostStrength: Int = DolbyPreset.SONG_LOVER.defaultBassBoostStrength,
+    val virtualizerStrength: Int = ArmacoPreset.SONG_LOVER.defaultVirtualizerStrength,
+    val bassBoostStrength: Int = ArmacoPreset.SONG_LOVER.defaultBassBoostStrength,
     val volumeLevelerEnabled: Boolean = true,
-    val volumeLevelerStrength: Int = DolbyPreset.SONG_LOVER.defaultVolumeLevelerStrength,
+    val volumeLevelerStrength: Int = ArmacoPreset.SONG_LOVER.defaultVolumeLevelerStrength,
     val dialogueEnhancerEnabled: Boolean = true,
-    val dialogueClarityStrength: Int = DolbyPreset.SONG_LOVER.defaultDialogueClarityStrength,
+    val dialogueClarityStrength: Int = ArmacoPreset.SONG_LOVER.defaultDialogueClarityStrength,
     /**
-     * Clean Zero-Distortion Headroom Boost (0.0 .. 6.0 dB).
+     * Clean Zero-Distortion Headroom Boost (0.0 .. 7.5 dB).
      * Lifts perceived loudness AND micro-detail clarity through MBC + -0.4 dBFS brickwall ceiling
      * with automatic mud-carve and HF air compensation so increasing volume enhances clarity without clipping.
      */
-    val cleanQualityBoostDb: Float = 1.5f,
+    val cleanQualityBoostDb: Float = PERFECT_SOUND_BOOST_DB,
     /** When ON, applies adaptive clarity polish (de-mud 360–500 Hz + silky 8K–16K air) scaled with boost. */
     val hiResClarityEnhancerEnabled: Boolean = true,
     val compatibilityModeSession0: Boolean = true,
     val autoDeviceTuning: Boolean = true,
-    val customEqOffsetsDb: List<Float> = List(DolbyFrequencyBands.FREQUENCIES_HZ.size) { 0f }
+    val customEqOffsetsDb: List<Float> = List(ArmacoFrequencyBands.FREQUENCIES_HZ.size) { 0f }
 ) {
     /** True if the user has applied any non-zero trim on the 10-band custom graphic EQ. */
     val hasCustomEqTrim: Boolean
@@ -353,7 +353,7 @@ data class SystemDolbyConfig(
             0f
         }
 
-        return FloatArray(DolbyFrequencyBands.FREQUENCIES_HZ.size) { index ->
+        return FloatArray(ArmacoFrequencyBands.FREQUENCIES_HZ.size) { index ->
             val sliderBassTrim = when (index) {
                 0 -> bassDeltaNorm * 5.2f * bassScale
                 1 -> bassDeltaNorm * 4.4f * bassScale
@@ -390,14 +390,14 @@ data class SystemDolbyConfig(
     fun computePostEqDbForChannel(channelIndex: Int, outputDevice: AudioOutputDevice): FloatArray {
         val virtNorm = (computeEffectiveVirtualizer(outputDevice) / 1000f).coerceIn(0f, 1f)
         val levelNorm = (effectiveVolumeLevelerStrength / 1000f).coerceIn(0f, 1f)
-        // Up to +/-2.55 dB complementary ILD spatial spread on 250 Hz..20 kHz (0 dB on sub-bass)
-        val spatialSpreadDb = virtNorm * 2.55f
+        // Up to +/-3.15 dB complementary ILD spatial spread on 250 Hz..20 kHz (0 dB on sub-bass)
+        val spatialSpreadDb = virtNorm * 3.15f
         val channelSign = if (channelIndex % 2 == 0) 1f else -1f
         val sheenScale = 0.50f + 0.45f * levelNorm + (if (hiResClarityEnhancerEnabled) 0.25f * cleanBoostNorm else 0f)
 
-        return FloatArray(DolbyFrequencyBands.FREQUENCIES_HZ.size) { i ->
+        return FloatArray(ArmacoFrequencyBands.FREQUENCIES_HZ.size) { i ->
             val sheen = preset.postAirSheenDb[i] * sheenScale
-            val spatial = DolbyFrequencyBands.SPATIAL_LR_WEIGHTS[i] * spatialSpreadDb * channelSign
+            val spatial = ArmacoFrequencyBands.SPATIAL_LR_WEIGHTS[i] * spatialSpreadDb * channelSign
             (sheen + spatial).coerceIn(-6f, 6f)
         }
     }
@@ -411,9 +411,9 @@ data class SystemDolbyConfig(
         val levelNorm = (effectiveVolumeLevelerStrength / 1000f).coerceIn(0f, 1f)
         val deviceScale = if (autoDeviceTuning) outputDevice.loudnessScale else 1.0f
         val levelerRise = levelNorm * preset.maxLimiterRiseDb * deviceScale
-        // Clean Quality Boost routes ~72% through the zero-clip DynamicsProcessing brickwall stage
-        val boostLimiterPart = cleanQualityBoostDb.coerceIn(0f, MAX_CLEAN_BOOST_DB) * 0.72f * deviceScale
-        return (levelerRise + boostLimiterPart).coerceIn(0f, 7.6f)
+        // Clean Quality Boost routes ~74% through the zero-clip DynamicsProcessing brickwall stage
+        val boostLimiterPart = cleanQualityBoostDb.coerceIn(0f, MAX_CLEAN_BOOST_DB) * 0.74f * deviceScale
+        return (levelerRise + boostLimiterPart).coerceIn(0f, 8.8f)
     }
 
     /**
@@ -425,9 +425,9 @@ data class SystemDolbyConfig(
         val boostDb = cleanQualityBoostDb.coerceIn(0f, MAX_CLEAN_BOOST_DB)
         if (levelNorm <= 0.02f && boostDb <= 0.05f) return 0
         val deviceScale = if (autoDeviceTuning) outputDevice.loudnessScale else 1.0f
-        val baseMb = levelNorm * (if (withDynamicsProcessing) 220f else 520f)
-        val boostMb = boostDb * (if (withDynamicsProcessing) 28f else 75f)
-        val maxCapMb = if (withDynamicsProcessing) 360 else 850
+        val baseMb = levelNorm * (if (withDynamicsProcessing) 260f else 580f)
+        val boostMb = boostDb * (if (withDynamicsProcessing) 30f else 82f)
+        val maxCapMb = if (withDynamicsProcessing) 420 else 950
         return ((baseMb + boostMb) * deviceScale).toInt().coerceIn(0, maxCapMb)
     }
 
@@ -451,20 +451,20 @@ data class SystemDolbyConfig(
     }
 
     companion object {
-        const val MAX_CLEAN_BOOST_DB = 6.0f
-        const val PERFECT_SOUND_BOOST_DB = 1.5f
+        const val MAX_CLEAN_BOOST_DB = 7.5f
+        const val PERFECT_SOUND_BOOST_DB = 2.2f
     }
 }
 
 /**
- * Observable runtime telemetry published by [SystemDolbyEngine.state].
+ * Observable runtime telemetry published by [SystemArmacoEngine.state].
  */
-data class SystemDolbyState(
+data class SystemArmacoState(
     val isServiceRunning: Boolean = false,
     val isEnabled: Boolean = false,
     val isPausedForCall: Boolean = false,
     val isCompareBypassActive: Boolean = false,
-    val config: SystemDolbyConfig = SystemDolbyConfig(),
+    val config: SystemArmacoConfig = SystemArmacoConfig(),
     val activeOutputDevice: AudioOutputDevice = AudioOutputDevice.PHONE_SPEAKER,
     val activeOutputDeviceName: String = AudioOutputDevice.PHONE_SPEAKER.displayName,
     val activeSessionCount: Int = 0,

@@ -1,9 +1,9 @@
-/* Drop-in V11 Hyper Liquid 3D Visual Polish for TigerBeats Studio — Respecting All 5 Original Themes */
+/* Drop-in v0.1 Hyper Liquid 3D Visual Polish for TigerBeats Studio — Respecting All 5 Original Themes */
 
 /* ============================================================================
    1. 1-TAP LIQUID THEME DOCK (Player Stage Quick Switcher)
    ============================================================================ */
-#v10ThemeDock {
+#armacoThemeDock {
   padding: 5px 8px;
   border-radius: 999px;
   background: var(--liquid-pill-bg, rgba(12, 22, 40, 0.78));
@@ -13,7 +13,7 @@
   -webkit-backdrop-filter: blur(6px);
 }
 
-.v10-theme-chip {
+.armaco-theme-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -30,18 +30,18 @@
   transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), background 180ms ease, border-color 180ms ease, box-shadow 200ms ease, color 180ms ease;
 }
 
-.v10-theme-chip:active {
+.armaco-theme-chip:active {
   transform: scale(0.94);
 }
 
-.v10-theme-chip.active {
+.armaco-theme-chip.active {
   background: linear-gradient(135deg, rgba(var(--liquid-rim), 0.34), rgba(var(--liquid-rim-2, var(--liquid-rim)), 0.16));
   border-color: rgba(var(--liquid-rim), 0.88);
   color: #ffffff;
   box-shadow: 0 0 14px rgba(var(--liquid-rim), 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.30);
 }
 
-.v10-theme-dot {
+.armaco-theme-dot {
   width: 9px;
   height: 9px;
   border-radius: 999px;
@@ -50,19 +50,19 @@
 }
 
 /* Creamy Rose × Blue-Silver Space Theme Dock */
-html.light-theme #v10ThemeDock {
+html.light-theme #armacoThemeDock {
   background: linear-gradient(145deg, rgba(16, 28, 58, 0.86), rgba(26, 42, 82, 0.84));
   border-color: rgba(255, 114, 182, 0.54);
   box-shadow: 0 10px 26px rgba(6, 12, 30, 0.56), 0 0 24px rgba(244, 114, 182, 0.36), inset 0 1px 0 rgba(214, 234, 255, 0.42);
 }
 
-html.light-theme .v10-theme-chip {
+html.light-theme .armaco-theme-chip {
   color: #E6F0FF;
   background: linear-gradient(145deg, rgba(28, 46, 88, 0.84), rgba(16, 28, 58, 0.90));
   border-color: rgba(186, 214, 255, 0.34);
 }
 
-html.light-theme .v10-theme-chip.active {
+html.light-theme .armaco-theme-chip.active {
   background: linear-gradient(135deg, #FF5C9A, #E11D74);
   border-color: rgba(255, 196, 226, 0.88);
   color: #FFFFFF;
@@ -72,7 +72,7 @@ html.light-theme .v10-theme-chip.active {
 /* ============================================================================
    2. AUDIOPHILE TURNTABLE DECK, LIVE TELEMETRY PILL & THEME-TRUE 3D PLAY ORB
    ============================================================================ */
-#v7Deck {
+#v01Deck {
   width: clamp(204px, 52vw, 236px) !important;
   height: clamp(204px, 52vw, 236px) !important;
   aspect-ratio: 1 / 1;
@@ -90,7 +90,7 @@ html.light-theme .v10-theme-chip.active {
   transition: border-color 300ms ease, box-shadow 320ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-#v7Deck.is-playing-deck {
+#v01Deck.is-playing-deck {
   border-color: rgba(var(--liquid-rim), 0.72) !important;
   box-shadow:
     0 18px 46px rgba(0, 0, 0, 0.68),
@@ -99,7 +99,7 @@ html.light-theme .v10-theme-chip.active {
     inset 0 0 28px rgba(var(--liquid-rim), 0.14) !important;
 }
 
-.v10-deck-live-pill {
+.armaco-deck-live-pill {
   opacity: 0;
   transform: translateY(-2px);
   background: var(--liquid-pill-bg, rgba(10, 18, 34, 0.72));
@@ -111,7 +111,7 @@ html.light-theme .v10-theme-chip.active {
   transition: opacity 220ms ease, transform 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
 }
 
-.v10-deck-live-pill.is-live {
+.armaco-deck-live-pill.is-live {
   opacity: 0.92;
   transform: translateY(0);
   border-color: rgba(var(--liquid-rim), 0.66);
@@ -119,7 +119,7 @@ html.light-theme .v10-theme-chip.active {
   box-shadow: 0 0 12px rgba(var(--liquid-rim), 0.28);
 }
 
-.v10-deck-live-dot {
+.armaco-deck-live-dot {
   width: 6.5px;
   height: 6.5px;
   border-radius: 999px;
@@ -127,22 +127,22 @@ html.light-theme .v10-theme-chip.active {
   transition: background 200ms ease, box-shadow 200ms ease;
 }
 
-.v10-deck-live-pill.is-live .v10-deck-live-dot {
+.armaco-deck-live-pill.is-live .armaco-deck-live-dot {
   background: rgb(var(--liquid-rim-2, 52, 211, 153));
   box-shadow: 0 0 8px rgb(var(--liquid-rim-2, 52, 211, 153)), 0 0 14px rgba(var(--liquid-rim), 0.8);
-  animation: v10LiveDotPulse 1.4s ease-in-out infinite;
+  animation: v01LiveDotPulse 1.4s ease-in-out infinite;
 }
 
-@keyframes v10LiveDotPulse {
+@keyframes v01LiveDotPulse {
   0%, 100% { transform: scale(1); opacity: 1; }
   50% { transform: scale(1.32); opacity: 0.68; }
 }
 
-/* Original #v7CenterMgSpin cyan/emerald/lime vinyl hub styling preserved */
+/* Original #v01CenterMgSpin cyan/emerald/lime vinyl hub styling preserved */
 
 /* Vibrant Theme-Matched Liquid 3D Play / Pause Orb (Never Flat Dull Gray) */
-#btnV7PlayPause,
-#btnV7PlayPause.v11-play-orb-modern {
+#btnV01PlayPause,
+#btnV01PlayPause.v01-play-orb-modern {
   position: relative;
   background:
     radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.42), transparent 52%),
@@ -157,47 +157,47 @@ html.light-theme .v10-theme-chip.active {
   transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), box-shadow 260ms ease, border-color 220ms ease;
 }
 
-#btnV7PlayPause:active {
+#btnV01PlayPause:active {
   transform: scale(0.92);
 }
 
-@keyframes v10PlayOrbBreath {
+@keyframes v01PlayOrbBreath {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.045); }
 }
 
-#btnV7PlayPause.is-playing-orb {
+#btnV01PlayPause.is-playing-orb {
   border-color: rgba(255, 255, 255, 0.85) !important;
   box-shadow:
     0 12px 30px rgba(0, 0, 0, 0.56),
     0 0 32px rgba(var(--liquid-rim), 0.62),
     inset 0 2px 3px rgba(255, 255, 255, 0.70) !important;
   will-change: transform;
-  animation: v10PlayOrbBreath 2.2s ease-in-out infinite;
+  animation: v01PlayOrbBreath 2.2s ease-in-out infinite;
 }
 
 /* Frameless Translucent Floating Waveform Scrubber inside Liquid Card */
-#v95PlayerWaveformWrap.v11-frameless-wave {
+#v01PlayerWaveformWrap.v01-frameless-wave {
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
 }
 
-#v7Profiles {
+#v01Profiles {
   background: linear-gradient(160deg, var(--liquid-panel-1, rgba(14, 23, 44, 0.78)), var(--liquid-panel-2, rgba(8, 14, 28, 0.88))) !important;
   border-color: rgba(var(--liquid-rim), 0.28) !important;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38), inset 0 1px 0 var(--liquid-specular, rgba(255, 255, 255, 0.14));
 }
 
-#v7TimeCur,
-#v7PlayerSub {
+#v01TimeCur,
+#v01PlayerSub {
   color: var(--liquid-light, #67e8f9) !important;
 }
 
 /* ============================================================================
    3. CREAMY ROSE × BLUE-SILVER SPACE THEME (Sakura Pink Glow on Space Surfaces)
    ============================================================================ */
-html.light-theme #v7Deck {
+html.light-theme #v01Deck {
   background:
     radial-gradient(circle at 26% 18%, rgba(196, 224, 255, 0.24), transparent 50%),
     radial-gradient(circle at 78% 82%, rgba(255, 92, 154, 0.22), transparent 52%),
@@ -209,7 +209,7 @@ html.light-theme #v7Deck {
     inset 0 2px 2px rgba(214, 234, 255, 0.40) !important;
 }
 
-html.light-theme #v7Deck.is-playing-deck {
+html.light-theme #v01Deck.is-playing-deck {
   border-color: rgba(255, 134, 194, 0.86) !important;
   box-shadow:
     0 22px 52px rgba(6, 12, 30, 0.76),
@@ -217,39 +217,39 @@ html.light-theme #v7Deck.is-playing-deck {
     inset 0 2px 2px rgba(226, 240, 255, 0.50) !important;
 }
 
-html.light-theme .v10-deck-live-pill {
+html.light-theme .armaco-deck-live-pill {
   background: linear-gradient(145deg, rgba(16, 28, 58, 0.88), rgba(26, 42, 82, 0.86));
   border-color: rgba(255, 114, 182, 0.54);
   color: #E6F0FF;
   box-shadow: 0 6px 16px rgba(6, 12, 30, 0.48), 0 0 16px rgba(244, 114, 182, 0.34);
 }
 
-html.light-theme .v10-deck-live-pill.is-live {
+html.light-theme .armaco-deck-live-pill.is-live {
   color: #FFE0F0;
   border-color: rgba(255, 114, 182, 0.82);
   box-shadow: 0 6px 18px rgba(6, 12, 30, 0.52), 0 0 22px rgba(255, 92, 154, 0.52);
 }
 
-html.light-theme #v7PlayerTitle {
+html.light-theme #v01PlayerTitle {
   color: #F4F8FF !important;
 }
 
-html.light-theme #v7PlayerSub,
-html.light-theme #v7TimeCur {
+html.light-theme #v01PlayerSub,
+html.light-theme #v01TimeCur {
   color: #FF85C0 !important;
 }
 
-html.light-theme #v7TimeDur {
+html.light-theme #v01TimeDur {
   color: #C7DBF8 !important;
 }
 
-html.light-theme #v95PlayerWaveformWrap.v11-frameless-wave {
+html.light-theme #v01PlayerWaveformWrap.v01-frameless-wave {
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
 }
 
-html.light-theme #v7Profiles {
+html.light-theme #v01Profiles {
   background:
     radial-gradient(circle at 18% 8%, rgba(196, 224, 255, 0.18), transparent 46%),
     linear-gradient(155deg, rgba(16, 28, 58, 0.84), rgba(26, 42, 82, 0.82)) !important;
@@ -257,8 +257,8 @@ html.light-theme #v7Profiles {
   box-shadow: 0 12px 28px rgba(6, 12, 30, 0.56), 0 0 26px rgba(244, 114, 182, 0.32), inset 0 1.5px 0 rgba(214, 234, 255, 0.38) !important;
 }
 
-html.light-theme #btnV7PlayPause,
-html.light-theme #btnV7PlayPause.v11-play-orb-modern {
+html.light-theme #btnV01PlayPause,
+html.light-theme #btnV01PlayPause.v01-play-orb-modern {
   background:
     radial-gradient(circle at 30% 22%, rgba(236, 246, 255, 0.42), transparent 52%),
     linear-gradient(145deg, #FF5C9A, #E11D74) !important;
@@ -270,8 +270,8 @@ html.light-theme #btnV7PlayPause.v11-play-orb-modern {
     inset 0 2px 3px rgba(236, 246, 255, 0.55) !important;
 }
 
-html.light-theme #v10SealProCard,
-html.light-theme #v10GeminiDawCard {
+html.light-theme #armacoSealProCard,
+html.light-theme #armacoGeminiDawCard {
   background:
     radial-gradient(circle at 16% 10%, rgba(196, 224, 255, 0.20), transparent 48%),
     linear-gradient(145deg, rgba(16, 28, 58, 0.88), rgba(26, 42, 82, 0.86)) !important;
@@ -283,7 +283,7 @@ html.light-theme #v10GeminiDawCard {
 /* ============================================================================
    4. MINI PLAYER, BOTTOM NAV & STUDIO CARDS (All 5 Themes Preserved)
    ============================================================================ */
-#v7MiniPlayer {
+#v01MiniPlayer {
   position: relative;
   overflow: hidden;
   border-top: 2px solid rgba(var(--liquid-rim), 0.84) !important;
@@ -291,13 +291,13 @@ html.light-theme #v10GeminiDawCard {
   transition: transform 220ms cubic-bezier(0.05, 0.7, 0.1, 1.0);
 }
 
-#v7MiniPlayer::before {
+#v01MiniPlayer::before {
   content: '';
   position: absolute;
   top: 0;
   left: 0;
   height: 2.5px;
-  width: var(--v10-progress, 0%);
+  width: var(--armaco-progress, 0%);
   background: linear-gradient(90deg, rgba(var(--liquid-rim), 0.96), var(--liquid-light, #d4fffa), rgb(var(--liquid-rim-2, 16, 185, 129)));
   box-shadow: 0 0 10px rgba(var(--liquid-rim), 0.9);
   pointer-events: none;
@@ -305,28 +305,28 @@ html.light-theme #v10GeminiDawCard {
   z-index: 2;
 }
 
-html.light-theme #v7MiniPlayer {
+html.light-theme #v01MiniPlayer {
   border-top-color: rgba(255, 114, 182, 0.78) !important;
   box-shadow: 0 -6px 24px rgba(6, 12, 30, 0.62), 0 0 26px rgba(244, 114, 182, 0.36);
 }
 
-html.light-theme #v7MiniPlayer::before {
+html.light-theme #v01MiniPlayer::before {
   background: linear-gradient(90deg, #93C5FD, #FF5C9A, #E11D74);
   box-shadow: 0 0 10px rgba(255, 92, 154, 0.72);
 }
 
-#v7SeekSlider {
+#v01SeekSlider {
   accent-color: rgb(var(--liquid-rim));
   height: 6px;
   border-radius: 999px;
 }
 
-html.light-theme #v7SeekSlider {
+html.light-theme #v01SeekSlider {
   accent-color: #FF5C9A;
 }
 
-#v94MainBottomNav .v7-nav-tab[aria-selected="true"],
-#v94MainBottomNav .v7-nav-tab.active {
+#v01MainBottomNav .v01-nav-tab[aria-selected="true"],
+#v01MainBottomNav .v01-nav-tab.active {
   background: linear-gradient(135deg, rgba(var(--liquid-rim), 0.30), rgba(var(--liquid-rim-2, var(--liquid-rim)), 0.16)) !important;
   border: 1px solid rgba(var(--liquid-rim), 0.60) !important;
   border-radius: 14px;
@@ -334,31 +334,31 @@ html.light-theme #v7SeekSlider {
   box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.24), 0 0 16px rgba(var(--liquid-rim), 0.30) !important;
 }
 
-html.light-theme #v94MainBottomNav .v7-nav-tab[aria-selected="true"],
-html.light-theme #v94MainBottomNav .v7-nav-tab.active {
+html.light-theme #v01MainBottomNav .v01-nav-tab[aria-selected="true"],
+html.light-theme #v01MainBottomNav .v01-nav-tab.active {
   background: linear-gradient(135deg, #FF5C9A, #E11D74) !important;
   border: 1px solid rgba(255, 198, 226, 0.88) !important;
   color: #FFFFFF !important;
   box-shadow: 0 4px 18px rgba(255, 92, 154, 0.56) !important;
 }
 
-#v7ScreenPlayer .studio-panel,
+#v01ScreenPlayer .studio-panel,
 #ytAndroidHub .studio-panel,
-#v10SealProCard,
-#v10GeminiDawCard,
-#v7YtResultsGrid > * {
+#armacoSealProCard,
+#armacoGeminiDawCard,
+#v01YtResultsGrid > * {
   position: relative;
   transition: transform 150ms cubic-bezier(0.2, 0.0, 0.0, 1.0), border-color 160ms ease, box-shadow 200ms ease;
 }
 
-html:not(.light-theme) #v10SealProCard,
-html:not(.light-theme) #v10GeminiDawCard {
+html:not(.light-theme) #armacoSealProCard,
+html:not(.light-theme) #armacoGeminiDawCard {
   background: linear-gradient(145deg, var(--liquid-panel-1), var(--liquid-panel-2)) !important;
   border: 1px solid rgba(var(--liquid-rim), 0.42) !important;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48), 0 0 20px rgba(var(--liquid-rim), 0.14), inset 0 1px 0 var(--liquid-specular);
 }
 
-#v7YtResultsGrid > *:active {
+#v01YtResultsGrid > *:active {
   transform: scale(0.985);
 }
 
@@ -368,18 +368,18 @@ html:not(.light-theme) #v10GeminiDawCard {
   50% { opacity: 0.92; }
 }
 
-html.hyper-liquid-fx #v7VinylStage,
-html.hyper-liquid-fx #v7DiscCanvas {
+html.hyper-liquid-fx #v01VinylStage,
+html.hyper-liquid-fx #v01DiscCanvas {
   filter: drop-shadow(0 0 16px rgba(var(--liquid-rim), 0.34));
 }
 
-html.hyper-liquid-fx #v10GeminiDawCard,
-html.hyper-liquid-fx #v10SealProCard {
+html.hyper-liquid-fx #armacoGeminiDawCard,
+html.hyper-liquid-fx #armacoSealProCard {
   border-color: rgba(var(--liquid-rim), 0.72) !important;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52), 0 0 24px rgba(var(--liquid-rim), 0.28) !important;
 }
 
-html.hyper-liquid-fx #v7ScreenPlayer::after {
+html.hyper-liquid-fx #v01ScreenPlayer::after {
   content: '';
   position: fixed;
   inset: 0;
@@ -391,24 +391,24 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
 }
 
 /* Gemini AI Sequencer Step Visualizer */
-.v10-gem-steps {
+.armaco-gem-steps {
   display: grid;
   grid-template-columns: repeat(16, minmax(0, 1fr));
   gap: 3px;
   padding: 6px 0;
 }
-.v10-gem-step {
+.armaco-gem-step {
   height: 16px;
   border-radius: 4px;
   background: rgba(148, 163, 184, 0.16);
   border: 1px solid rgba(var(--liquid-rim), 0.24);
   transition: transform 90ms ease, background 90ms ease, box-shadow 90ms ease;
 }
-.v10-gem-step.has-note {
+.armaco-gem-step.has-note {
   background: rgba(var(--liquid-rim), 0.42);
   border-color: rgba(var(--liquid-rim), 0.68);
 }
-.v10-gem-step.is-active {
+.armaco-gem-step.is-active {
   background: rgb(var(--liquid-rim)) !important;
   border-color: #ffffff !important;
   transform: scaleY(1.25);
@@ -423,12 +423,12 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
 }
 
 /* ============================================================================
-   5. V11 MODERNITY LIQUID-GLASS PLAYER CARD, PRECISION HUD & YT AUTO-DETECT
+   5. v0.1 MODERNITY LIQUID-GLASS PLAYER CARD, PRECISION HUD & YT AUTO-DETECT
    (100% Synced to Active Original Theme — Never Flattened to Gray)
    ============================================================================ */
 
 /* Clean Unobstructed Luminous Hairline Player Lining (Screenshot Reference Look) */
-#v7ScreenPlayer > .studio-panel {
+#v01ScreenPlayer > .studio-panel {
   border: 1px solid rgba(var(--liquid-rim), 0.46) !important;
   border-radius: 22px !important;
   box-shadow:
@@ -438,7 +438,7 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
     inset 0 -1px 0 rgba(var(--liquid-rim), 0.18) !important;
 }
 
-#v7Profiles {
+#v01Profiles {
   border: 1px solid rgba(var(--liquid-rim), 0.36) !important;
   border-radius: 18px !important;
   box-shadow:
@@ -448,13 +448,13 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
 }
 
 /* Remove extra top notch & blueprint corner ticks for clean continuous lining */
-.v11-hud-top-rail,
-.v11-hud-tick {
+.v01-hud-top-rail,
+.v01-hud-tick {
   display: none !important;
 }
 
 /* Seamless Hairline-Lined Player Controls Card */
-#v11ModernGlassCard {
+#v01ModernGlassCard {
   background:
     linear-gradient(160deg, rgba(16, 26, 48, 0.56), rgba(8, 14, 28, 0.72));
   border: 1px solid rgba(var(--liquid-rim), 0.28);
@@ -469,7 +469,7 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
   transition: border-color 220ms ease, box-shadow 240ms ease;
 }
 
-#v11ModernGlassCard.is-live {
+#v01ModernGlassCard.is-live {
   border-color: rgba(var(--liquid-rim), 0.50);
   box-shadow:
     inset 0 1px 0 var(--liquid-specular, rgba(255, 255, 255, 0.24)),
@@ -478,26 +478,26 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
 }
 
 /* Top-Right Live Signal Pill on Player Card */
-.v11-card-eq-badge {
+.v01-card-eq-badge {
   background: var(--liquid-pill-bg, rgba(10, 22, 36, 0.66));
   border: 1px solid rgba(var(--liquid-rim), 0.38);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
   transition: border-color 220ms ease, box-shadow 220ms ease;
 }
 
-.v11-card-eq-badge.is-live {
+.v01-card-eq-badge.is-live {
   border-color: rgba(var(--liquid-rim-2, 52, 211, 153), 0.72);
   box-shadow: 0 0 14px rgba(var(--liquid-rim-2, 52, 211, 153), 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
-.v11-eq-bars {
+.v01-eq-bars {
   display: inline-flex;
   align-items: flex-end;
   gap: 2px;
   height: 11px;
 }
 
-.v11-eq-bars i {
+.v01-eq-bars i {
   display: block;
   width: 2.2px;
   border-radius: 999px;
@@ -506,34 +506,34 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
   opacity: 0.60;
 }
 
-.v11-eq-bars i:nth-child(2) { height: 7px; }
-.v11-eq-bars i:nth-child(3) { height: 5px; }
+.v01-eq-bars i:nth-child(2) { height: 7px; }
+.v01-eq-bars i:nth-child(3) { height: 5px; }
 
-@keyframes v11EqBounce {
+@keyframes v01EqBounce {
   0%, 100% { transform: scaleY(0.45); }
   50% { transform: scaleY(1.35); }
 }
 
-.v11-card-eq-badge.is-live .v11-eq-bars i {
+.v01-card-eq-badge.is-live .v01-eq-bars i {
   opacity: 1;
   background: linear-gradient(180deg, rgb(var(--liquid-rim)), rgb(var(--liquid-rim-2, 52, 211, 153)));
   transform-origin: bottom;
-  animation: v11EqBounce 0.72s ease-in-out infinite;
+  animation: v01EqBounce 0.72s ease-in-out infinite;
 }
 
-.v11-card-eq-badge.is-live .v11-eq-bars i:nth-child(2) {
+.v01-card-eq-badge.is-live .v01-eq-bars i:nth-child(2) {
   height: 9px;
   animation-delay: 0.18s;
   animation-duration: 0.58s;
 }
 
-.v11-card-eq-badge.is-live .v11-eq-bars i:nth-child(3) {
+.v01-card-eq-badge.is-live .v01-eq-bars i:nth-child(3) {
   height: 7px;
   animation-delay: 0.34s;
   animation-duration: 0.82s;
 }
 
-.v11-eq-dot {
+.v01-eq-dot {
   width: 7px;
   height: 7px;
   border-radius: 999px;
@@ -541,13 +541,13 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
   transition: background 200ms ease, box-shadow 200ms ease;
 }
 
-.v11-card-eq-badge.is-live .v11-eq-dot {
+.v01-card-eq-badge.is-live .v01-eq-dot {
   background: rgb(var(--liquid-rim-2, 52, 211, 153));
   box-shadow: 0 0 9px rgb(var(--liquid-rim-2, 52, 211, 153)), 0 0 16px rgba(var(--liquid-rim), 0.75);
 }
 
 /* Clean Minimal Translucent Ghost Transport Buttons */
-.v11-transport-ghost {
+.v01-transport-ghost {
   background: rgba(var(--liquid-rim), 0.08) !important;
   border: 1px solid rgba(var(--liquid-rim), 0.24) !important;
   color: var(--liquid-light, #f1f5f9) !important;
@@ -555,20 +555,20 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
   transition: transform 140ms ease, background 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
 }
 
-.v11-transport-ghost:active {
+.v01-transport-ghost:active {
   transform: scale(0.92);
 }
 
-#btnV7Shuffle[aria-pressed="true"],
-#btnV7Shuffle.active {
+#btnV01Shuffle[aria-pressed="true"],
+#btnV01Shuffle.active {
   background: rgba(var(--liquid-rim-2, 163, 230, 53), 0.22) !important;
   border-color: rgba(var(--liquid-rim-2, 163, 230, 53), 0.72) !important;
   color: #ffffff !important;
   box-shadow: 0 0 14px rgba(var(--liquid-rim-2, 163, 230, 53), 0.38) !important;
 }
 
-#btnV7Repeat[data-repeat-mode="all"],
-#btnV7Repeat[data-repeat-mode="one"] {
+#btnV01Repeat[data-repeat-mode="all"],
+#btnV01Repeat[data-repeat-mode="one"] {
   background: rgba(var(--liquid-rim), 0.24) !important;
   border-color: rgba(var(--liquid-rim), 0.72) !important;
   color: var(--liquid-light, #d4fffa) !important;
@@ -576,7 +576,7 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
 }
 
 /* Neon Iridescent Heart Button */
-.v11-neon-heart-btn {
+.v01-neon-heart-btn {
   background: linear-gradient(135deg, rgba(var(--liquid-rim), 0.18), rgba(236, 72, 153, 0.22)) !important;
   border: 1px solid rgba(244, 114, 182, 0.48) !important;
   box-shadow:
@@ -586,8 +586,8 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
   transition: transform 150ms cubic-bezier(0.2, 0, 0, 1), box-shadow 220ms ease, border-color 220ms ease;
 }
 
-.v11-neon-heart-btn[aria-pressed="true"],
-.v11-neon-heart-btn:active {
+.v01-neon-heart-btn[aria-pressed="true"],
+.v01-neon-heart-btn:active {
   border-color: rgba(244, 114, 182, 0.88) !important;
   box-shadow:
     0 0 18px rgba(var(--liquid-rim), 0.44),
@@ -596,19 +596,19 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
 }
 
 /* Glowing Theme-Matched Spatial Audio Pill */
-.v11-spatial-pill {
+.v01-spatial-pill {
   background: linear-gradient(135deg, rgba(var(--liquid-rim), 0.22), rgba(var(--liquid-rim-2, var(--liquid-rim)), 0.18)) !important;
   border: 1px solid rgba(var(--liquid-rim), 0.62) !important;
   box-shadow: 0 0 18px rgba(var(--liquid-rim), 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
 }
 
-.v11-spatial-icon {
+.v01-spatial-icon {
   color: rgb(var(--liquid-rim));
   filter: drop-shadow(0 0 6px rgba(var(--liquid-rim), 0.85));
 }
 
 /* Compact Frosted Utility Pills below Player Card */
-.v11-util-pill {
+.v01-util-pill {
   background: var(--liquid-pill-bg, rgba(18, 28, 44, 0.64)) !important;
   border: 1px solid rgba(var(--liquid-rim), 0.28) !important;
   color: var(--liquid-light, rgba(226, 232, 240, 0.92)) !important;
@@ -618,7 +618,7 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
 }
 
 /* Glassmorphic "YT Auto-Detect" Capsule */
-.v11-yt-autodetect-wrap {
+.v01-yt-autodetect-wrap {
   position: relative;
   width: 66px;
   height: 44px;
@@ -627,13 +627,13 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
   justify-content: center;
 }
 
-.v11-yt-radar-ring {
+.v01-yt-radar-ring {
   position: absolute;
   border-radius: 999px;
   pointer-events: none;
 }
 
-.v11-yt-radar-outer {
+.v01-yt-radar-outer {
   width: 56px;
   height: 56px;
   border: 1px solid rgba(var(--liquid-rim), 0.34);
@@ -642,19 +642,19 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
   box-shadow: 0 0 22px rgba(var(--liquid-rim), 0.20);
 }
 
-.v11-yt-radar-inner {
+.v01-yt-radar-inner {
   width: 42px;
   height: 42px;
   border: 1px dashed rgba(248, 113, 113, 0.38);
-  animation: v11RadarSpin 14s linear infinite;
+  animation: v01RadarSpin 14s linear infinite;
 }
 
-@keyframes v11RadarSpin {
+@keyframes v01RadarSpin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
 
-.v11-yt-autodetect-capsule {
+.v01-yt-autodetect-capsule {
   position: relative;
   z-index: 2;
   display: inline-flex;
@@ -672,7 +672,7 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
   -webkit-backdrop-filter: blur(12px);
 }
 
-.v11-yt-play-tile {
+.v01-yt-play-tile {
   width: 24px;
   height: 18px;
   border-radius: 6px;
@@ -684,7 +684,7 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
   box-shadow: 0 0 12px rgba(239, 68, 68, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
-.v11-yt-dl-glyph {
+.v01-yt-dl-glyph {
   color: rgb(var(--liquid-rim));
   display: inline-flex;
   align-items: center;
@@ -692,15 +692,15 @@ html.hyper-liquid-fx #v7ScreenPlayer::after {
   filter: drop-shadow(0 0 7px rgba(var(--liquid-rim), 0.90));
 }
 
-.v11-yt-detect-pill {
+.v01-yt-detect-pill {
   background: linear-gradient(135deg, rgba(239, 68, 68, 0.16), rgba(var(--liquid-rim), 0.24));
   border: 1px solid rgba(var(--liquid-rim), 0.50);
   color: var(--liquid-light, #a5f3fc);
   box-shadow: 0 0 10px rgba(var(--liquid-rim), 0.24);
 }
 
-/* Creamy Rose × Blue-Silver Space Cohesion for All V11 Surfaces (Main Pink Glow on Space Cards!) */
-html.light-theme #v11ModernGlassCard {
+/* Creamy Rose × Blue-Silver Space Cohesion for All v0.1 Surfaces (Main Pink Glow on Space Cards!) */
+html.light-theme #v01ModernGlassCard {
   background:
     radial-gradient(ellipse at 20% 10%, rgba(196, 224, 255, 0.22), transparent 52%),
     radial-gradient(ellipse at 82% 88%, rgba(255, 92, 154, 0.20), transparent 56%),
@@ -712,7 +712,7 @@ html.light-theme #v11ModernGlassCard {
     0 0 32px rgba(244, 114, 182, 0.38);
 }
 
-html.light-theme #v11ModernGlassCard.is-live {
+html.light-theme #v01ModernGlassCard.is-live {
   border-color: rgba(255, 134, 194, 0.84);
   box-shadow:
     inset 0 1.5px 1px rgba(226, 240, 255, 0.48),
@@ -720,39 +720,39 @@ html.light-theme #v11ModernGlassCard.is-live {
     0 0 40px rgba(255, 92, 154, 0.52);
 }
 
-html.light-theme .v11-card-eq-badge {
+html.light-theme .v01-card-eq-badge {
   background: rgba(18, 32, 64, 0.88);
   border-color: rgba(255, 114, 182, 0.54);
   color: #FF85C0;
   box-shadow: 0 0 14px rgba(244, 114, 182, 0.30);
 }
 
-html.light-theme .v11-transport-ghost {
+html.light-theme .v01-transport-ghost {
   background: linear-gradient(145deg, rgba(28, 46, 88, 0.82), rgba(14, 24, 52, 0.88)) !important;
   border-color: rgba(255, 114, 182, 0.46) !important;
   color: #EEF5FF !important;
   box-shadow: 0 0 14px rgba(244, 114, 182, 0.24) !important;
 }
 
-html.light-theme .v11-util-pill {
+html.light-theme .v01-util-pill {
   background: linear-gradient(145deg, rgba(26, 44, 84, 0.86), rgba(14, 24, 52, 0.90)) !important;
   border-color: rgba(255, 114, 182, 0.48) !important;
   color: #E6F0FF !important;
   box-shadow: 0 0 14px rgba(244, 114, 182, 0.24) !important;
 }
 
-html.light-theme .v11-yt-autodetect-capsule {
+html.light-theme .v01-yt-autodetect-capsule {
   background: linear-gradient(135deg, rgba(16, 28, 58, 0.92), rgba(28, 44, 84, 0.88));
   border-color: rgba(255, 114, 182, 0.54);
   box-shadow: 0 10px 22px rgba(6, 12, 30, 0.52), 0 0 22px rgba(244, 114, 182, 0.34);
 }
 
-html.light-theme .v11-yt-dl-glyph {
+html.light-theme .v01-yt-dl-glyph {
   color: #FF75B5;
   filter: drop-shadow(0 0 8px rgba(255, 92, 154, 0.55));
 }
 
-html.light-theme .v11-yt-detect-pill {
+html.light-theme .v01-yt-detect-pill {
   background: rgba(255, 92, 154, 0.22);
   border-color: rgba(255, 114, 182, 0.56);
   color: #FFE0F0;
@@ -760,18 +760,18 @@ html.light-theme .v11-yt-detect-pill {
 }
 
 /* Software-GPU / No-DRM-Rendernode Emulator Safe Blur Fallback (Theme-True!) */
-html.gpu-blur-safe #v10ThemeDock,
-html.gpu-blur-safe .v10-deck-live-pill,
-html.gpu-blur-safe #v11ModernGlassCard,
-html.gpu-blur-safe .v11-util-pill,
-html.gpu-blur-safe .v11-yt-autodetect-capsule,
-html.gpu-blur-safe #v94MainBottomNav,
+html.gpu-blur-safe #armacoThemeDock,
+html.gpu-blur-safe .armaco-deck-live-pill,
+html.gpu-blur-safe #v01ModernGlassCard,
+html.gpu-blur-safe .v01-util-pill,
+html.gpu-blur-safe .v01-yt-autodetect-capsule,
+html.gpu-blur-safe #v01MainBottomNav,
 html.gpu-blur-safe #armacoStatsHud {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
-html.gpu-blur-safe:not(.light-theme) #v11ModernGlassCard {
+html.gpu-blur-safe:not(.light-theme) #v01ModernGlassCard {
   background:
     radial-gradient(ellipse at 50% 38%, rgba(var(--liquid-rim), 0.18), transparent 64%),
     linear-gradient(155deg, var(--liquid-card-safe-1, rgba(18, 32, 54, 0.92)), var(--liquid-card-safe-2, rgba(9, 16, 30, 0.96)));
@@ -780,22 +780,22 @@ html.gpu-blur-safe:not(.light-theme) #v11ModernGlassCard {
 /* ============================================================================
    6. LOW-RAM & REDUCED-MOTION SAFEGUARDS
    ============================================================================ */
-html.low-ram-guard #v10ThemeDock,
-html.low-ram-guard .v10-deck-live-pill,
-html.low-ram-guard #v11ModernGlassCard,
-html.low-ram-guard .v11-util-pill,
-html.low-ram-guard .v11-yt-autodetect-capsule,
-html.low-ram-guard .v11-yt-radar-inner,
-html.low-ram-guard .v11-card-eq-badge.is-live .v11-eq-bars i,
-html.low-ram-guard #v94MainBottomNav,
-html.low-ram-guard #v7MiniPlayer,
-html.low-ram-guard #v7MiniPlayer::before,
-html.low-ram-guard #btnV7PlayPause.is-playing-orb,
-html.low-ram-guard .v10-deck-live-pill.is-live .v10-deck-live-dot,
+html.low-ram-guard #armacoThemeDock,
+html.low-ram-guard .armaco-deck-live-pill,
+html.low-ram-guard #v01ModernGlassCard,
+html.low-ram-guard .v01-util-pill,
+html.low-ram-guard .v01-yt-autodetect-capsule,
+html.low-ram-guard .v01-yt-radar-inner,
+html.low-ram-guard .v01-card-eq-badge.is-live .v01-eq-bars i,
+html.low-ram-guard #v01MainBottomNav,
+html.low-ram-guard #v01MiniPlayer,
+html.low-ram-guard #v01MiniPlayer::before,
+html.low-ram-guard #btnV01PlayPause.is-playing-orb,
+html.low-ram-guard .armaco-deck-live-pill.is-live .armaco-deck-live-dot,
 html.low-ram-guard #armacoStatsHud,
-html.low-ram-guard.hyper-liquid-fx #v7VinylStage,
-html.low-ram-guard.hyper-liquid-fx #v10GeminiStudioCard,
-html.low-ram-guard.hyper-liquid-fx #v7ScreenPlayer::after {
+html.low-ram-guard.hyper-liquid-fx #v01VinylStage,
+html.low-ram-guard.hyper-liquid-fx #armacoGeminiStudioCard,
+html.low-ram-guard.hyper-liquid-fx #v01ScreenPlayer::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   transition: none !important;
@@ -803,38 +803,38 @@ html.low-ram-guard.hyper-liquid-fx #v7ScreenPlayer::after {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #v7MiniPlayer,
-  #v7MiniPlayer::before,
-  #v7Deck,
-  #v11ModernGlassCard,
-  .v11-yt-radar-inner,
-  .v11-card-eq-badge.is-live .v11-eq-bars i,
-  #btnV7PlayPause,
-  #btnV7PlayPause.is-playing-orb,
-  .v10-deck-live-pill.is-live .v10-deck-live-dot,
+  #v01MiniPlayer,
+  #v01MiniPlayer::before,
+  #v01Deck,
+  #v01ModernGlassCard,
+  .v01-yt-radar-inner,
+  .v01-card-eq-badge.is-live .v01-eq-bars i,
+  #btnV01PlayPause,
+  #btnV01PlayPause.is-playing-orb,
+  .armaco-deck-live-pill.is-live .armaco-deck-live-dot,
   #ytAndroidHub .studio-panel,
-  #v7YtResultsGrid > *,
-  html.hyper-liquid-fx #v7VinylStage,
-  html.hyper-liquid-fx #v7DiscCanvas,
-  html.hyper-liquid-fx #v10GeminiStudioCard,
-  html.hyper-liquid-fx #v10SealProCard,
-  html.hyper-liquid-fx #v7ScreenPlayer::after {
+  #v01YtResultsGrid > *,
+  html.hyper-liquid-fx #v01VinylStage,
+  html.hyper-liquid-fx #v01DiscCanvas,
+  html.hyper-liquid-fx #armacoGeminiStudioCard,
+  html.hyper-liquid-fx #armacoSealProCard,
+  html.hyper-liquid-fx #v01ScreenPlayer::after {
     transition: none !important;
     animation: none !important;
   }
 }
 
 /* ============================================================================
-   7. V12 PLAYER LISTENING STRIP, LIVE SYNCED LYRICS, uBLOCK LITE & YOUTUBE HUB
+   7. v0.1 PLAYER LISTENING STRIP, LIVE SYNCED LYRICS, uBLOCK LITE & YOUTUBE HUB
    ============================================================================ */
-.v12-listen-pill.is-active-pill {
+.v01-listen-pill.is-active-pill {
   background: rgba(var(--liquid-rim), 0.24) !important;
   border-color: rgba(var(--liquid-rim), 0.78) !important;
   color: #ffffff !important;
   box-shadow: 0 0 14px rgba(var(--liquid-rim), 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
 }
 
-.v12-lyrics-drawer {
+.v01-lyrics-drawer {
   background:
     radial-gradient(ellipse at 50% 0%, rgba(var(--liquid-rim), 0.14), transparent 65%),
     linear-gradient(155deg, var(--liquid-card-1, rgba(16, 28, 48, 0.78)), var(--liquid-card-3, rgba(8, 14, 28, 0.90)));
@@ -843,23 +843,23 @@ html.low-ram-guard.hyper-liquid-fx #v7ScreenPlayer::after {
   color: #e2e8f0;
 }
 
-.v12-lyrics-heading {
+.v01-lyrics-heading {
   color: rgb(var(--liquid-rim));
 }
 
-.v12-lyric-line {
+.v01-lyric-line {
   background: transparent;
   color: rgba(226, 232, 240, 0.70);
   border: 1px solid transparent;
   cursor: pointer;
 }
 
-.v12-lyric-line:hover {
+.v01-lyric-line:hover {
   background: rgba(var(--liquid-rim), 0.10);
   color: #ffffff;
 }
 
-.v12-lyric-line.is-current-lyric {
+.v01-lyric-line.is-current-lyric {
   background: rgba(var(--liquid-rim), 0.22);
   border-color: rgba(var(--liquid-rim), 0.58);
   color: #ffffff;
@@ -869,7 +869,7 @@ html.low-ram-guard.hyper-liquid-fx #v7ScreenPlayer::after {
 }
 
 /* Inbuilt uBlock Origin Lite Shield Control Strip in YouTube Hub */
-.v12-ubol-bar {
+.v01-ubol-bar {
   background:
     radial-gradient(ellipse at 0% 50%, rgba(var(--liquid-rim), 0.16), transparent 60%),
     linear-gradient(145deg, var(--liquid-card-1, rgba(14, 24, 42, 0.78)), var(--liquid-card-3, rgba(8, 13, 24, 0.88)));
@@ -878,7 +878,7 @@ html.low-ram-guard.hyper-liquid-fx #v7ScreenPlayer::after {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
-.v12-ubol-shield-dot {
+.v01-ubol-shield-dot {
   width: 30px;
   height: 30px;
   border-radius: 10px;
@@ -891,17 +891,17 @@ html.low-ram-guard.hyper-liquid-fx #v7ScreenPlayer::after {
   flex-shrink: 0;
 }
 
-.v12-ubol-title {
+.v01-ubol-title {
   color: rgb(var(--liquid-rim));
 }
 
-.v12-ubol-badge {
+.v01-ubol-badge {
   background: rgba(var(--liquid-rim), 0.18);
   border: 1px solid rgba(var(--liquid-rim), 0.48);
   color: rgb(var(--liquid-rim));
 }
 
-.v12-ubol-mode-btn {
+.v01-ubol-mode-btn {
   background: rgba(var(--liquid-rim), 0.08);
   border: 1px solid rgba(var(--liquid-rim), 0.24);
   color: rgba(241, 245, 249, 0.82);
@@ -909,7 +909,7 @@ html.low-ram-guard.hyper-liquid-fx #v7ScreenPlayer::after {
   transition: all 150ms ease;
 }
 
-.v12-ubol-mode-btn.is-active-mode {
+.v01-ubol-mode-btn.is-active-mode {
   background: rgba(var(--liquid-rim), 0.28);
   border-color: rgba(var(--liquid-rim), 0.82);
   color: #ffffff;
@@ -917,29 +917,29 @@ html.low-ram-guard.hyper-liquid-fx #v7ScreenPlayer::after {
 }
 
 /* Discovery Mood & Recent Chips */
-.v12-yt-chip-scroll {
+.v01-yt-chip-scroll {
   scrollbar-width: none;
 }
-.v12-yt-chip-scroll::-webkit-scrollbar {
+.v01-yt-chip-scroll::-webkit-scrollbar {
   display: none;
 }
 
-.v12-mood-chip {
+.v01-mood-chip {
   background: rgba(var(--liquid-rim), 0.10);
   border: 1px solid rgba(var(--liquid-rim), 0.28);
   color: #e2e8f0;
   cursor: pointer;
 }
 
-.v12-mood-chip.is-active-chip,
-.v12-mood-chip:active {
+.v01-mood-chip.is-active-chip,
+.v01-mood-chip:active {
   background: rgba(var(--liquid-rim), 0.28);
   border-color: rgba(var(--liquid-rim), 0.82);
   color: #ffffff;
   box-shadow: 0 0 12px rgba(var(--liquid-rim), 0.30);
 }
 
-.v12-recent-chip {
+.v01-recent-chip {
   background: rgba(var(--liquid-rim), 0.07);
   border: 1px solid rgba(var(--liquid-rim), 0.22);
   color: #cbd5e1;
@@ -947,11 +947,11 @@ html.low-ram-guard.hyper-liquid-fx #v7ScreenPlayer::after {
 }
 
 /* Upgraded YouTube Hub Cards */
-.v12-yt-thumb-wrap {
+.v01-yt-thumb-wrap {
   box-shadow: 0 6px 14px -6px rgba(0, 0, 0, 0.65);
 }
 
-.v12-yt-dur-pill {
+.v01-yt-dur-pill {
   position: absolute;
   right: 4px;
   bottom: 4px;
@@ -964,7 +964,7 @@ html.low-ram-guard.hyper-liquid-fx #v7ScreenPlayer::after {
   font-weight: 700;
 }
 
-.v12-yt-play-overlay {
+.v01-yt-play-overlay {
   position: absolute;
   inset: 0;
   display: flex;
@@ -977,16 +977,16 @@ html.low-ram-guard.hyper-liquid-fx #v7ScreenPlayer::after {
   transition: opacity 150ms ease;
 }
 
-.v12-yt-card:hover .v12-yt-play-overlay {
+.v01-yt-card:hover .v01-yt-play-overlay {
   opacity: 1;
 }
 
-.v12-yt-card.is-playing-card {
+.v01-yt-card.is-playing-card {
   border-color: rgba(var(--liquid-rim), 0.78) !important;
   box-shadow: 0 0 20px rgba(var(--liquid-rim), 0.24) !important;
 }
 
-.v12-yt-now-badge {
+.v01-yt-now-badge {
   display: inline-block;
   margin-top: 4px;
   padding: 1px 7px;
@@ -999,26 +999,26 @@ html.low-ram-guard.hyper-liquid-fx #v7ScreenPlayer::after {
   color: rgb(var(--liquid-rim));
 }
 
-.v12-yt-skeleton {
+.v01-yt-skeleton {
   background: rgba(var(--liquid-rim), 0.06);
   border: 1px solid rgba(var(--liquid-rim), 0.16);
 }
 
-.v12-skel-thumb,
-.v12-skel-line {
+.v01-skel-thumb,
+.v01-skel-line {
   background: linear-gradient(90deg, rgba(var(--liquid-rim), 0.10), rgba(var(--liquid-rim), 0.22), rgba(var(--liquid-rim), 0.10));
 }
 
-/* Creamy Rose × Blue-Silver Space Harmony for all V12 components */
-html.light-theme .v12-listen-pill.is-active-pill {
+/* Creamy Rose × Blue-Silver Space Harmony for all v0.1 components */
+html.light-theme .v01-listen-pill.is-active-pill {
   background: linear-gradient(145deg, #FF5C9A, #E11D74) !important;
   border-color: rgba(255, 198, 226, 0.88) !important;
   color: #ffffff !important;
   box-shadow: 0 4px 18px rgba(255, 92, 154, 0.52) !important;
 }
 
-html.light-theme .v12-lyrics-drawer,
-html.light-theme .v12-ubol-bar {
+html.light-theme .v01-lyrics-drawer,
+html.light-theme .v01-ubol-bar {
   background:
     radial-gradient(circle at 18% 10%, rgba(196, 224, 255, 0.20), transparent 48%),
     linear-gradient(155deg, rgba(16, 28, 58, 0.92), rgba(26, 42, 82, 0.90));
@@ -1027,27 +1027,27 @@ html.light-theme .v12-ubol-bar {
   box-shadow: 0 14px 32px -10px rgba(6, 12, 30, 0.64), 0 0 26px rgba(244, 114, 182, 0.34);
 }
 
-html.light-theme .v12-lyric-line {
+html.light-theme .v01-lyric-line {
   color: #B9D0F0;
 }
 
-html.light-theme .v12-lyric-line.is-current-lyric {
+html.light-theme .v01-lyric-line.is-current-lyric {
   background: rgba(255, 92, 154, 0.24);
   border-color: rgba(255, 114, 182, 0.66);
   color: #FFE4F2;
   text-shadow: 0 0 16px rgba(255, 92, 154, 0.65);
 }
 
-html.light-theme .v12-ubol-mode-btn,
-html.light-theme .v12-mood-chip,
-html.light-theme .v12-recent-chip {
+html.light-theme .v01-ubol-mode-btn,
+html.light-theme .v01-mood-chip,
+html.light-theme .v01-recent-chip {
   background: linear-gradient(145deg, rgba(28, 46, 88, 0.86), rgba(14, 24, 52, 0.90));
   border-color: rgba(186, 214, 255, 0.34);
   color: #E6F0FF;
 }
 
-html.light-theme .v12-ubol-mode-btn.is-active-mode,
-html.light-theme .v12-mood-chip.is-active-chip {
+html.light-theme .v01-ubol-mode-btn.is-active-mode,
+html.light-theme .v01-mood-chip.is-active-chip {
   background: linear-gradient(145deg, #FF5C9A, #E11D74);
   border-color: rgba(255, 198, 226, 0.88);
   color: #ffffff;
@@ -1088,7 +1088,7 @@ html.obsidian-fury-armaco .obsidian-rose-hero {
   display: block;
 }
 
-#v94MainBottomNav .v7-nav-tab {
+#v01MainBottomNav .v01-nav-tab {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
@@ -1096,7 +1096,7 @@ html.obsidian-fury-armaco .obsidian-rose-hero {
 /* ============================================================================
    9. ON-DEVICE CONVERTER — LIQUID STUDIO PILLS, PREVIEW CARD & FORMAT BADGES
    ============================================================================ */
-.v13-conv-card {
+.v01-conv-card {
   background:
     radial-gradient(circle at 88% 8%, rgba(16, 185, 129, 0.14), transparent 45%),
     radial-gradient(circle at 12% 96%, rgba(56, 189, 248, 0.10), transparent 50%),
@@ -1106,7 +1106,7 @@ html.obsidian-fury-armaco .obsidian-rose-hero {
   margin-bottom: 112px;
 }
 
-.v13-seg-wrap {
+.v01-seg-wrap {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
@@ -1116,7 +1116,7 @@ html.obsidian-fury-armaco .obsidian-rose-hero {
   border: 1px solid rgba(148, 163, 184, 0.18);
 }
 
-.v13-seg-btn {
+.v01-seg-btn {
   min-height: 36px;
   border-radius: 9px;
   font-size: 11px;
@@ -1129,27 +1129,27 @@ html.obsidian-fury-armaco .obsidian-rose-hero {
   transition: all 150ms ease;
 }
 
-.v13-seg-btn.is-active {
+.v01-seg-btn.is-active {
   color: #ecfdf5;
   background: linear-gradient(135deg, rgba(16, 185, 129, 0.32), rgba(14, 165, 233, 0.24));
   border-color: rgba(52, 211, 153, 0.58);
   box-shadow: 0 4px 14px -4px rgba(16, 185, 129, 0.45);
 }
 
-.v13-pill-grid {
+.v01-pill-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 
 @media (min-width: 520px) {
-  .v13-pill-grid {
+  .v01-pill-grid {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 
-.v13-fmt-pill,
-.v13-qual-pill {
+.v01-fmt-pill,
+.v01-qual-pill {
   min-height: 38px;
   padding: 5px 8px;
   border-radius: 10px;
@@ -1167,32 +1167,32 @@ html.obsidian-fury-armaco .obsidian-rose-hero {
   transition: all 140ms ease;
 }
 
-.v13-fmt-pill small {
+.v01-fmt-pill small {
   font-size: 8.5px;
   font-weight: 600;
   opacity: 0.72;
 }
 
-.v13-fmt-pill.is-active {
+.v01-fmt-pill.is-active {
   background: linear-gradient(145deg, rgba(16, 185, 129, 0.28), rgba(6, 182, 212, 0.22));
   border-color: rgba(52, 211, 153, 0.78);
   color: #ffffff;
   box-shadow: 0 0 14px rgba(16, 185, 129, 0.28);
 }
 
-.v13-qual-pill {
+.v01-qual-pill {
   min-height: 34px;
   flex-direction: row;
   gap: 4px;
 }
 
-.v13-qual-pill.is-active {
+.v01-qual-pill.is-active {
   background: rgba(56, 189, 248, 0.22);
   border-color: rgba(56, 189, 248, 0.72);
   color: #e0f2fe;
 }
 
-.v13-yt-preview {
+.v01-yt-preview {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1202,7 +1202,7 @@ html.obsidian-fury-armaco .obsidian-rose-hero {
   border: 1px solid rgba(56, 189, 248, 0.34);
 }
 
-.v13-yt-preview img {
+.v01-yt-preview img {
   width: 68px;
   height: 44px;
   border-radius: 8px;
@@ -1211,7 +1211,7 @@ html.obsidian-fury-armaco .obsidian-rose-hero {
   background: #020617;
 }
 
-.v13-hist-badge {
+.v01-hist-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1227,13 +1227,13 @@ html.obsidian-fury-armaco .obsidian-rose-hero {
   flex-shrink: 0;
 }
 
-.v13-hist-badge.is-video {
+.v01-hist-badge.is-video {
   background: rgba(56, 189, 248, 0.18);
   border-color: rgba(56, 189, 248, 0.45);
   color: #7dd3fc;
 }
 
-.v13-hist-badge.is-lossless {
+.v01-hist-badge.is-lossless {
   background: rgba(244, 114, 182, 0.18);
   border-color: rgba(244, 114, 182, 0.45);
   color: #f9a8d4;
@@ -1242,12 +1242,12 @@ html.obsidian-fury-armaco .obsidian-rose-hero {
 /* ============================================================================
    10. T-HUB MODE SWITCHER THEME OVERRIDES
    ============================================================================ */
-html.light-theme .v13-seg-wrap {
+html.light-theme .v01-seg-wrap {
   background: rgba(14, 24, 52, 0.90);
   border-color: rgba(255, 114, 182, 0.42);
 }
 
-html.light-theme .v13-seg-btn.is-active {
+html.light-theme .v01-seg-btn.is-active {
   background: linear-gradient(145deg, #FF5C9A, #E11D74);
   border-color: rgba(255, 198, 226, 0.88);
   color: #ffffff;

@@ -316,10 +316,48 @@ object YouTubeGatewayClient {
     private const val SEARCH_CACHE_TTL_MS = 5 * 60_000L
     private const val STREAM_CACHE_TTL_MS = 8 * 60_000L
 
+    @Volatile
+    private var lastYouTubeWarmupMs: Long = 0L
+
     fun invalidateStreamCache(videoId: String?) {
         if (videoId.isNullOrBlank()) return
         synchronized(streamCacheLock) {
             streamPairCache.remove(videoId)
+        }
+    }
+
+    /**
+     * Pre-resolves DNS and primes TLS connection pools for YouTube hosts on a background thread
+     * so initial video navigation and API fetches start without cold-DNS stalls.
+     */
+    fun warmupYouTubeConnections() {
+        val now = System.currentTimeMillis()
+        if (now - lastYouTubeWarmupMs < 120_000L) return
+        lastYouTubeWarmupMs = now
+        val hosts = listOf(
+            "m.youtube.com",
+            "www.youtube.com",
+            "youtubei.googleapis.com",
+            "i.ytimg.com"
+        )
+        for (host in hosts) {
+            try {
+                java.net.InetAddress.getAllByName(host)
+            } catch (_: Throwable) {}
+        }
+        val warmupUrls = listOf(
+            "https://m.youtube.com/generate_204",
+            "https://i.ytimg.com/generate_204"
+        )
+        for (url in warmupUrls) {
+            try {
+                val req = Request.Builder()
+                    .url(url)
+                    .head()
+                    .header("User-Agent", UA_CHROME_MOBILE)
+                    .build()
+                fastProbeClient.newCall(req).execute().close()
+            } catch (_: Throwable) {}
         }
     }
 
@@ -1484,7 +1522,7 @@ object YouTubeGatewayClient {
     }
 
     /**
-     * Returns Piped-compatible `/streams/{videoId}` JSON for JS `window.ArmacoYouTubeV10.resolveBestAudioStream`.
+     * Returns Piped-compatible `/streams/{videoId}` JSON for JS `window.ArmacoYouTube.resolveBestAudioStream`.
      * Uses fast InnerTube resolution first so it responds in ~1s instead of blocking on dead Piped mirrors.
      */
     fun resolveYouTubeAudioStreamJson(videoId: String, proxyUrl: String? = null): String {

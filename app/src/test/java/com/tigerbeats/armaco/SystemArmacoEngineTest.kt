@@ -1,4 +1,4 @@
-package com.tigerbeats.systemdolby
+package com.tigerbeats.armaco
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -12,13 +12,13 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class SystemDolbyEngineTest {
+class SystemArmacoEngineTest {
 
     @Test
     fun allSixPresetsHaveTenEqBandsAndThreeMbcBands() {
-        assertEquals(6, DolbyPreset.entries.size)
-        assertTrue(DolbyPreset.entries.contains(DolbyPreset.SONG_LOVER))
-        for (preset in DolbyPreset.entries) {
+        assertEquals(6, ArmacoPreset.entries.size)
+        assertTrue(ArmacoPreset.entries.contains(ArmacoPreset.SONG_LOVER))
+        for (preset in ArmacoPreset.entries) {
             assertEquals("10 EQ bands required for ${preset.name}", 10, preset.eqGainsDb.size)
             assertEquals("3 MBC bands required for ${preset.name}", 3, preset.mbcBands.size)
             assertTrue(preset.defaultVirtualizerStrength in 0..1000)
@@ -30,8 +30,8 @@ class SystemDolbyEngineTest {
 
     @Test
     fun effectiveEqRespectsDeviceCompensationAndSafeBounds() {
-        val cfg = SystemDolbyConfig(
-            preset = DolbyPreset.BASS_BEAST,
+        val cfg = SystemArmacoConfig(
+            preset = ArmacoPreset.BASS_BEAST,
             virtualizerStrength = 900,
             bassBoostStrength = 1000,
             cleanQualityBoostDb = 6.0f,
@@ -56,16 +56,16 @@ class SystemDolbyEngineTest {
     @Test
     fun songLoverCleanBoostAndIndependentModuleTogglesWorkAndPersist() {
         val context: Context = ApplicationProvider.getApplicationContext()
-        SystemDolbyEngine.initialize(context)
-        SystemDolbyEngine.activateSongLoverMode(context, cleanBoostDb = 4.5f)
+        SystemArmacoEngine.initialize(context)
+        SystemArmacoEngine.activateSongLoverMode(context, cleanBoostDb = 4.5f)
 
-        val baseRef = SystemDolbyConfig(
-            preset = DolbyPreset.SONG_LOVER,
+        val baseRef = SystemArmacoConfig(
+            preset = ArmacoPreset.SONG_LOVER,
             cleanQualityBoostDb = 0f,
             hiResClarityEnhancerEnabled = false
         )
-        val boosted = SystemDolbyEngine.state.value.config
-        assertEquals(DolbyPreset.SONG_LOVER, boosted.preset)
+        val boosted = SystemArmacoEngine.state.value.config
+        assertEquals(ArmacoPreset.SONG_LOVER, boosted.preset)
         assertEquals(4.5f, boosted.cleanQualityBoostDb, 0.05f)
         assertTrue(boosted.surroundVirtualizerEnabled)
         assertTrue(boosted.volumeLevelerEnabled)
@@ -84,14 +84,14 @@ class SystemDolbyEngineTest {
         assertTrue("Hi-Res clarity should enhance 16 kHz air", boostedEq[9] > refEq[9] + 0.5f)
 
         // Toggle Surround, Leveler, Dialogue OFF independently and confirm persistence + zeroed effective output
-        SystemDolbyEngine.setSurroundVirtualizerEnabled(false, context)
-        SystemDolbyEngine.setVolumeLevelerEnabled(false, context)
-        SystemDolbyEngine.setDialogueEnhancerEnabled(false, context)
-        SystemDolbyEngine.setCleanQualityBoostDb(1.5f, context)
-        SystemDolbyEngine.setHiResClarityEnhancerEnabled(false, context)
+        SystemArmacoEngine.setSurroundVirtualizerEnabled(false, context)
+        SystemArmacoEngine.setVolumeLevelerEnabled(false, context)
+        SystemArmacoEngine.setDialogueEnhancerEnabled(false, context)
+        SystemArmacoEngine.setCleanQualityBoostDb(1.5f, context)
+        SystemArmacoEngine.setHiResClarityEnhancerEnabled(false, context)
 
-        SystemDolbyEngine.initialize(context)
-        val reloaded = SystemDolbyEngine.state.value.config
+        SystemArmacoEngine.initialize(context)
+        val reloaded = SystemArmacoEngine.state.value.config
         assertFalse(reloaded.surroundVirtualizerEnabled)
         assertFalse(reloaded.volumeLevelerEnabled)
         assertFalse(reloaded.dialogueEnhancerEnabled)
@@ -102,32 +102,32 @@ class SystemDolbyEngineTest {
         assertEquals(450, reloaded.effectiveDialogueStrength)
 
         // Restore ON state for subsequent tests
-        SystemDolbyEngine.setSurroundVirtualizerEnabled(true, context)
-        SystemDolbyEngine.setVolumeLevelerEnabled(true, context)
-        SystemDolbyEngine.setDialogueEnhancerEnabled(true, context)
-        SystemDolbyEngine.setHiResClarityEnhancerEnabled(true, context)
+        SystemArmacoEngine.setSurroundVirtualizerEnabled(true, context)
+        SystemArmacoEngine.setVolumeLevelerEnabled(true, context)
+        SystemArmacoEngine.setDialogueEnhancerEnabled(true, context)
+        SystemArmacoEngine.setHiResClarityEnhancerEnabled(true, context)
     }
 
     @Test
     fun enginePersistsPresetsSlidersAndCompatibilityMode() {
         val context: Context = ApplicationProvider.getApplicationContext()
-        SystemDolbyEngine.initialize(context)
-        SystemDolbyEngine.setPreset(context, DolbyPreset.GAMING_3D)
-        SystemDolbyEngine.setVirtualizerStrength(777, context)
-        SystemDolbyEngine.setBassBoostStrength(666, context)
-        SystemDolbyEngine.setCompatibilityMode(context, true)
-        SystemDolbyEngine.setAutoDeviceTuning(context, false)
+        SystemArmacoEngine.initialize(context)
+        SystemArmacoEngine.setPreset(context, ArmacoPreset.GAMING_3D)
+        SystemArmacoEngine.setVirtualizerStrength(777, context)
+        SystemArmacoEngine.setBassBoostStrength(666, context)
+        SystemArmacoEngine.setCompatibilityMode(context, true)
+        SystemArmacoEngine.setAutoDeviceTuning(context, false)
 
         // Reload from SharedPreferences to verify persistence
-        SystemDolbyEngine.initialize(context)
-        val loaded = SystemDolbyEngine.state.value.config
-        assertEquals(DolbyPreset.GAMING_3D, loaded.preset)
+        SystemArmacoEngine.initialize(context)
+        val loaded = SystemArmacoEngine.state.value.config
+        assertEquals(ArmacoPreset.GAMING_3D, loaded.preset)
         assertEquals(777, loaded.virtualizerStrength)
         assertEquals(666, loaded.bassBoostStrength)
         assertTrue(loaded.compatibilityModeSession0)
         assertFalse(loaded.autoDeviceTuning)
 
-        val adbCmd = SystemDolbyEngine.getAdbDumpCommand(context)
+        val adbCmd = SystemArmacoEngine.getAdbDumpCommand(context)
         assertTrue(adbCmd.startsWith("adb shell pm grant "))
         assertTrue(adbCmd.endsWith(" android.permission.DUMP"))
     }
@@ -135,20 +135,20 @@ class SystemDolbyEngineTest {
     @Test
     fun dialogueClarityCustomTenBandEqAndAllSoundTestModesWorkProperly() {
         val context: Context = ApplicationProvider.getApplicationContext()
-        SystemDolbyEngine.initialize(context)
-        SystemDolbyEngine.setPreset(context, DolbyPreset.CINEMA_3D)
-        SystemDolbyEngine.setDialogueEnhancerEnabled(true, context)
-        SystemDolbyEngine.resetCustomEq(context)
-        SystemDolbyEngine.setDialogueClarityStrength(450, context)
-        val baseCurve = SystemDolbyEngine.state.value.config.computeEffectiveEqDb(AudioOutputDevice.WIRED_HEADPHONES)
+        SystemArmacoEngine.initialize(context)
+        SystemArmacoEngine.setPreset(context, ArmacoPreset.CINEMA_3D)
+        SystemArmacoEngine.setDialogueEnhancerEnabled(true, context)
+        SystemArmacoEngine.resetCustomEq(context)
+        SystemArmacoEngine.setDialogueClarityStrength(450, context)
+        val baseCurve = SystemArmacoEngine.state.value.config.computeEffectiveEqDb(AudioOutputDevice.WIRED_HEADPHONES)
 
-        SystemDolbyEngine.setDialogueClarityStrength(950, context)
-        SystemDolbyEngine.setCustomEqBand(0, 3.5f, context)
-        SystemDolbyEngine.setCustomEqBand(9, 2.5f, context)
+        SystemArmacoEngine.setDialogueClarityStrength(950, context)
+        SystemArmacoEngine.setCustomEqBand(0, 3.5f, context)
+        SystemArmacoEngine.setCustomEqBand(9, 2.5f, context)
 
         // Reload to confirm persistence of Dialogue Clarity & custom 10-band EQ offsets
-        SystemDolbyEngine.initialize(context)
-        val loaded = SystemDolbyEngine.state.value.config
+        SystemArmacoEngine.initialize(context)
+        val loaded = SystemArmacoEngine.state.value.config
         assertEquals(950, loaded.dialogueClarityStrength)
         assertTrue(loaded.hasCustomEqTrim)
         assertEquals(3.5f, loaded.customEqOffsetsDb[0], 0.05f)
@@ -158,12 +158,12 @@ class SystemDolbyEngineTest {
         assertTrue("Dialogue clarity must lift 2 kHz vocal presence", boostedCurve[6] > baseCurve[6] + 1.5f)
         assertTrue("Custom 31 Hz band must lift sub-bass", boostedCurve[0] > baseCurve[0] + 2.5f)
 
-        SystemDolbyEngine.resetCustomEq(context)
-        assertFalse(SystemDolbyEngine.state.value.config.hasCustomEqTrim)
+        SystemArmacoEngine.resetCustomEq(context)
+        assertFalse(SystemArmacoEngine.state.value.config.hasCustomEqTrim)
 
         // Verify all 3 SoundTestModes synthesize strong, non-silent stereo audio
         for (mode in SoundTestMode.entries) {
-            val pcm = DolbySoundTestPlayer.buildModeDemoPcm(mode, 48_000, 48_000)
+            val pcm = ArmacoSoundTestPlayer.buildModeDemoPcm(mode, 48_000, 48_000)
             assertEquals(96_000, pcm.size)
             var maxSample = 0
             var stereoDiffCount = 0

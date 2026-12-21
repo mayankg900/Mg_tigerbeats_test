@@ -111,8 +111,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var studioPolicy: String
     private lateinit var assetLoader: WebViewAssetLoader
     private var rootContainer: FrameLayout? = null
-    private var splashOverlay: LinearLayout? = null
+    private var splashOverlay: KhammaGhaniLaunchOverlay? = null
     private var splashDismissed: Boolean = false
+    private var splashMinHoldElapsed: Boolean = false
+    private var studioFirstPaintSeen: Boolean = false
+    private var lastSafeBars: androidx.core.graphics.Insets = androidx.core.graphics.Insets.NONE
     private var webView: WebView? = null
     private var rendererCrashCount: Int = 0
     @Volatile private var rendererRecoveredLowMem: Boolean = false
@@ -157,6 +160,23 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var lastFirebaseCloudSyncMs: Long = 0L
     @Volatile private var hasFirebaseCloudBackup: Boolean = false
     @Volatile private var autoSignInAttempted: Boolean = false
+    private val splashFailsafeRunnable = Runnable {
+        if (!isFinishing && !isDestroyed) dismissSplashOverlay(force = true)
+    }
+    private val splashMinHoldRunnable = Runnable {
+        splashMinHoldElapsed = true
+        if (!isFinishing && !isDestroyed && studioFirstPaintSeen) {
+            dismissSplashOverlay(force = false)
+        }
+    }
+    private val deferredWarmupRunnable = Runnable {
+        scheduleDeferredWarmup()
+    }
+
+    private fun submitBgSafe(block: () -> Unit) {
+        if (isFinishing || isDestroyed || bgExecutor.isShutdown) return
+        runCatching { bgExecutor.submit(block) }
+    }
 
     private val googleAuthLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -211,6 +231,11 @@ class MainActivity : AppCompatActivity() {
             SystemBarStyle.dark(Color.TRANSPARENT)
         }
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.P..Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         super.onCreate(savedInstanceState)
         configureAppCheck(this, intent)
         YouTubeGatewayClient.bindContext(this)
@@ -242,7 +267,9 @@ class MainActivity : AppCompatActivity() {
         bgExecutor.submit {
             try { UBlockLiteEngine.ensureLoaded(applicationContext) } catch (_: Throwable) {}
             try { TigerBeatsStudioWidgetProvider.ensureWidgetReceiversEnabled(applicationContext) } catch (_: Throwable) {}
-            try { SealYtDlpEngine.ensureInitialized(applicationContext) } catch (_: Throwable) {}
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            try { SealYtDlpEngine.updateYtDlpOnColdStart(applicationContext) } catch (_: Throwable) {}
         }
         WebViewRenderGuard.pruneInvalidVariationSeeds(applicationContext)
         val wv = createAndAttachStudioWebView(container, themeSpec.windowBgColor)
@@ -263,17 +290,34 @@ class MainActivity : AppCompatActivity() {
         setContentView(container)
         splashOverlay = splash
 
-        // Failsafe: never allow the launch splash to block interaction if a renderer hiccup delays first paint
-        container.postDelayed({ dismissSplashOverlay() }, 950L)
+        // Theme-matched opening scene (~2.25s); Khamma Ghani renders only for Royal Gold.
+        // Tap/SKIP exits instantly, failsafe caps at 3.2s.
+        container.postDelayed(splashMinHoldRunnable, 2250L)
+        container.postDelayed(splashFailsafeRunnable, 3200L)
 
         // Defer heavy yt-dlp/FFmpeg & visitorData warmup well past first frame so WebView cold-starts at full speed
-        container.postDelayed({ scheduleDeferredWarmup() }, 4200L)
+        container.postDelayed(deferredWarmupRunnable, 4200L)
 
-        ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
+        // Single source of truth for insets across API 24–36+:
+        // - rootContainer & splashOverlay stay full-bleed edge-to-edge behind bars
+        // - splashOverlay receives insets to pad ONLY its inner controls
+        // - webView gets exact systemBars + displayCutout + IME margins so HTML fixed layers NEVER overlap bars
+        // - returning CONSUMED prevents Chromium on Android 15/16 from double-applying env(safe-area-inset-*)
+        ViewCompat.setOnApplyWindowInsetsListener(container) { _, insets ->
+            val safe = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            lastSafeBars = safe
+            applySafeMarginsToWebView(webView)
+            splashOverlay?.let { ov ->
+                ViewCompat.dispatchApplyWindowInsets(ov, insets)
+            }
+            googleLoginGateView?.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            WindowInsetsCompat.CONSUMED
         }
+        ViewCompat.requestApplyInsets(container)
 
         WebView.setWebContentsDebuggingEnabled((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
 
@@ -336,11 +380,12 @@ class MainActivity : AppCompatActivity() {
     private var deferredWarmupScheduled = false
 
     private fun scheduleDeferredWarmup() {
-        if (deferredWarmupScheduled || isFinishing || isDestroyed) return
+        if (deferredWarmupScheduled || isFinishing || isDestroyed || warmupExecutor.isShutdown) return
         deferredWarmupScheduled = true
-        warmupExecutor.submit {
-            try {
-                SealYtDlpEngine.ensureInitialized(applicationContext)
+        runCatching {
+            warmupExecutor.submit {
+                try {
+                    SealYtDlpEngine.ensureInitialized(applicationContext)
                 SealYtDlpEngine.autoUpdateYtDlpIfStale(applicationContext)
                 val status = SealYtDlpEngine.statusJson(applicationContext)
                 webView?.post {
@@ -367,6 +412,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } catch (_: Throwable) {}
+            }
         }
     }
 
@@ -441,7 +487,10 @@ class MainActivity : AppCompatActivity() {
                 if (url != null && trustedPage(url)) {
                     playbackPageReady = true
                     rendererCrashCount = 0
-                    dismissSplashOverlay()
+                    studioFirstPaintSeen = true
+                    if (splashMinHoldElapsed) {
+                        dismissSplashOverlay(force = false)
+                    }
                     syncPlaybackPage()
                     handleIncomingAudioIntent(intent)
                     if (!autoSignInAttempted) {
@@ -550,7 +599,25 @@ class MainActivity : AppCompatActivity() {
         wv.addJavascriptInterface(AndroidDawBridge(), "AndroidBridge")
         container.addView(wv, 0)
         webView = wv
+        applySafeMarginsToWebView(wv)
         return wv
+    }
+
+    private fun applySafeMarginsToWebView(wv: WebView?) {
+        val view = wv ?: return
+        val lp = (view.layoutParams as? FrameLayout.LayoutParams)
+            ?: FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        if (lp.leftMargin != lastSafeBars.left ||
+            lp.topMargin != lastSafeBars.top ||
+            lp.rightMargin != lastSafeBars.right ||
+            lp.bottomMargin != lastSafeBars.bottom
+        ) {
+            lp.setMargins(lastSafeBars.left, lastSafeBars.top, lastSafeBars.right, lastSafeBars.bottom)
+            view.layoutParams = lp
+        }
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -562,117 +629,36 @@ class MainActivity : AppCompatActivity() {
             cornerRadius = radiusPx.toFloat()
         }
 
-    private fun buildLaunchSplashOverlay(spec: LiquidThemePalette.Spec): LinearLayout {
-        val isObsidianFury = spec.id == "obsidian-fury-armaco"
-        val isRoyalGold = spec.id == "gold"
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                when {
-                    isObsidianFury -> intArrayOf(Color.parseColor("#08090C"), Color.parseColor("#101115"), Color.parseColor("#08090C"))
-                    isRoyalGold -> intArrayOf(Color.parseColor("#0B0804"), Color.parseColor("#181107"), Color.parseColor("#070502"))
-                    else -> intArrayOf(spec.surfaceStartColor, spec.windowBgColor, spec.surfaceEndColor)
-                }
-            )
+    private fun buildLaunchSplashOverlay(spec: LiquidThemePalette.Spec): KhammaGhaniLaunchOverlay {
+        return KhammaGhaniLaunchOverlay(
+            context = this,
+            themeSpec = spec,
+            onSkipRequested = { dismissSplashOverlay(force = true) }
+        ).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
-            if (isRoyalGold) {
-                val heritageFrame = FrameLayout(this@MainActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(196), dp(196)).apply {
-                        bottomMargin = dp(10)
-                    }
-                }
-                val heritageArt = ImageView(this@MainActivity).apply {
-                    contentDescription = getString(R.string.app_name)
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    alpha = 0.94f
-                    layoutParams = FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.MATCH_PARENT
-                    )
-                }
-                bgExecutor.submit {
-                    try {
-                        val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-                        val bmp = BitmapFactory.decodeResource(resources, R.drawable.img_royal_gold_heritage_1796756535640, opts)
-                        if (bmp != null) {
-                            heritageArt.post {
-                                if (splashOverlay != null && !isDestroyed) heritageArt.setImageBitmap(bmp)
-                            }
-                        }
-                    } catch (_: Throwable) {}
-                }
-                val centerLogo = ImageView(this@MainActivity).apply {
-                    setImageResource(R.drawable.ic_tigerbeats_mg_logo)
-                    contentDescription = getString(R.string.app_name)
-                    layoutParams = FrameLayout.LayoutParams(dp(58), dp(58), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-                        bottomMargin = dp(8)
-                    }
-                }
-                heritageFrame.addView(heritageArt)
-                heritageFrame.addView(centerLogo)
-                addView(heritageFrame)
-            } else {
-                if (isObsidianFury) {
-                    val roseView = ImageView(this@MainActivity).apply {
-                        contentDescription = getString(R.string.app_name)
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        alpha = 0.90f
-                        layoutParams = LinearLayout.LayoutParams(dp(116), dp(116)).apply {
-                            bottomMargin = dp(8)
-                        }
-                    }
-                    bgExecutor.submit {
-                        try {
-                            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-                            val bmp = BitmapFactory.decodeResource(resources, R.drawable.img_crimson_rose_1796645921683, opts)
-                            if (bmp != null) {
-                                roseView.post {
-                                    if (splashOverlay != null && !isDestroyed) roseView.setImageBitmap(bmp)
-                                }
-                            }
-                        } catch (_: Throwable) {}
-                    }
-                    addView(roseView)
-                }
-                val logo = ImageView(this@MainActivity).apply {
-                    setImageResource(R.drawable.ic_tigerbeats_mg_logo)
-                    contentDescription = getString(R.string.app_name)
-                    layoutParams = LinearLayout.LayoutParams(dp(if (isObsidianFury) 64 else 84), dp(if (isObsidianFury) 64 else 84))
-                }
-                addView(logo)
-            }
-            val title = TextView(this@MainActivity).apply {
-                text = getString(R.string.app_name)
-                setTextColor(spec.titleColor)
-                textSize = 19f
-                gravity = Gravity.CENTER
-                setPadding(0, dp(10), 0, dp(12))
-            }
-            val spinner = ProgressBar(this@MainActivity).apply {
-                isIndeterminate = true
-                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
-            }
-            addView(title)
-            addView(spinner)
         }
     }
 
-    private fun dismissSplashOverlay() {
+    private fun dismissSplashOverlay(force: Boolean = false) {
         if (splashDismissed) return
+        if (!force && !splashMinHoldElapsed) return
         val overlay = splashOverlay ?: return
         splashDismissed = true
+        rootContainer?.removeCallbacks(splashMinHoldRunnable)
+        rootContainer?.removeCallbacks(splashFailsafeRunnable)
         overlay.isClickable = false
         overlay.isFocusable = false
         overlay.animate().cancel()
         overlay.animate()
             .alpha(0f)
-            .setDuration(90L)
+            .scaleX(1.035f)
+            .scaleY(1.035f)
+            .setDuration(240L)
             .withEndAction {
+                overlay.cancelAndCleanup()
                 overlay.visibility = View.GONE
                 (overlay.parent as? ViewGroup)?.removeView(overlay)
                 splashOverlay = null
@@ -688,6 +674,7 @@ class MainActivity : AppCompatActivity() {
         onPositive: () -> Unit,
         onNegative: () -> Unit
     ) {
+        if (isFinishing || isDestroyed) return
         val spec = LiquidThemePalette.forContext(this)
         val strokeCol = LiquidThemePalette.withAlpha(spec.accentColor, 115)
         val secFill = if (spec.isLightSystemBars) Color.parseColor("#FCE7F3") else Color.parseColor("#20232B")
@@ -1228,6 +1215,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         playbackPageReady = false
+        rootContainer?.removeCallbacks(splashMinHoldRunnable)
+        rootContainer?.removeCallbacks(splashFailsafeRunnable)
+        rootContainer?.removeCallbacks(deferredWarmupRunnable)
+        splashOverlay?.animate()?.cancel()
+        splashOverlay?.cancelAndCleanup()
+        splashOverlay = null
         stopFirebaseBackupObserver()
         firebaseAuthStateListener?.let { listener ->
             try { Firebase.auth.removeAuthStateListener(listener) } catch (_: Exception) {}
@@ -1240,8 +1233,8 @@ class MainActivity : AppCompatActivity() {
         filePathCallback?.onReceiveValue(null)
         filePathCallback = null
         sink.discard()
-        bgExecutor.shutdownNow()
-        warmupExecutor.shutdownNow()
+        runCatching { bgExecutor.shutdownNow() }
+        runCatching { warmupExecutor.shutdownNow() }
         if (webAudioActive) {
             webAudioActive = false
             // WebAudio runs inside this Activity's WebView; stop the WebAudio keep-alive
@@ -1558,8 +1551,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun onStudioFirstPaint() {
             runOnUiThread {
-                dismissSplashOverlay()
-                rootContainer?.postDelayed({ scheduleDeferredWarmup() }, 2600L)
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                studioFirstPaintSeen = true
+                if (splashMinHoldElapsed) {
+                    dismissSplashOverlay(force = false)
+                }
+                rootContainer?.removeCallbacks(deferredWarmupRunnable)
+                rootContainer?.postDelayed(deferredWarmupRunnable, 2600L)
             }
         }
 
@@ -1596,6 +1594,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun openLiquidBrowser(initialUrl: String? = null) {
+            runOnUiThread {
+                if (!isFinishing && trustedPage(webView?.url)) {
+                    val safeUrl = initialUrl?.trim()
+                        ?.takeIf { it.startsWith("https://", ignoreCase = true) && it.length <= 512 }
+                        ?: "https://www.google.com/"
+                    val browserIntent = Intent(this@MainActivity, YouTubeActivity::class.java)
+                        .putExtra(YouTubeActivity.EXTRA_INITIAL_URL, safeUrl)
+                    startActivity(browserIntent)
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun openCinemaPlayer(uri: String? = null, title: String? = null) {
             runOnUiThread {
                 if (!isFinishing && trustedPage(webView?.url)) {
@@ -1610,46 +1622,46 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun openSystemDolbyPanel() {
+        fun openSystemArmacoPanel() {
             runOnUiThread {
                 if (!isFinishing && trustedPage(webView?.url)) {
-                    startActivity(Intent(this@MainActivity, com.tigerbeats.systemdolby.SystemDolbyActivity::class.java))
+                    startActivity(Intent(this@MainActivity, com.tigerbeats.armaco.SystemArmacoActivity::class.java))
                 }
             }
         }
 
         @JavascriptInterface
-        fun startSystemDolby() {
-            com.tigerbeats.systemdolby.SystemDolbyEngine.start(applicationContext)
+        fun startSystemArmaco() {
+            com.tigerbeats.armaco.SystemArmacoEngine.start(applicationContext)
         }
 
         @JavascriptInterface
-        fun stopSystemDolby() {
-            com.tigerbeats.systemdolby.SystemDolbyEngine.stop(applicationContext)
+        fun stopSystemArmaco() {
+            com.tigerbeats.armaco.SystemArmacoEngine.stop(applicationContext)
         }
 
         @JavascriptInterface
-        fun setSystemDolbyPreset(presetName: String?) {
-            val preset = com.tigerbeats.systemdolby.DolbyPreset.fromNameOrDefault(presetName)
-            com.tigerbeats.systemdolby.SystemDolbyEngine.setPreset(applicationContext, preset)
+        fun setSystemArmacoPreset(presetName: String?) {
+            val preset = com.tigerbeats.armaco.ArmacoPreset.fromNameOrDefault(presetName)
+            com.tigerbeats.armaco.SystemArmacoEngine.setPreset(applicationContext, preset)
         }
 
         @JavascriptInterface
         fun activateSongLoverSystemMode() {
-            com.tigerbeats.systemdolby.SystemDolbyEngine.activateSongLoverMode(applicationContext)
+            com.tigerbeats.armaco.SystemArmacoEngine.activateSongLoverMode(applicationContext)
         }
 
         @JavascriptInterface
-        fun getSystemDolbyStatusJson(): String {
-            com.tigerbeats.systemdolby.SystemDolbyEngine.initialize(applicationContext)
-            val st = com.tigerbeats.systemdolby.SystemDolbyEngine.state.value
+        fun getSystemArmacoStatusJson(): String {
+            com.tigerbeats.armaco.SystemArmacoEngine.initialize(applicationContext)
+            val st = com.tigerbeats.armaco.SystemArmacoEngine.state.value
             val cfg = st.config
             return JSONObject()
                 .put("enabled", st.isEnabled && st.isServiceRunning)
                 .put("running", st.isServiceRunning)
                 .put("pausedForCall", st.isPausedForCall)
                 .put("preset", cfg.preset.displayName)
-                .put("songLover", cfg.preset == com.tigerbeats.systemdolby.DolbyPreset.SONG_LOVER)
+                .put("songLover", cfg.preset == com.tigerbeats.armaco.ArmacoPreset.SONG_LOVER)
                 .put("cleanBoostDb", cfg.cleanQualityBoostDb.toDouble())
                 .put("totalLiftDb", cfg.computeTotalCleanLiftDb(st.activeOutputDevice).toDouble())
                 .put("surroundEnabled", cfg.surroundVirtualizerEnabled)
@@ -2729,7 +2741,7 @@ class MainActivity : AppCompatActivity() {
                 val res = repo.savePreset(
                     presetId = safeId,
                     name = name ?: "Custom Preset",
-                    profileId = profileId ?: "dolby_cinema",
+                    profileId = profileId ?: "armaco_cinema",
                     bass = bass,
                     treble = treble,
                     spatial = spatial
@@ -2943,14 +2955,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun setHardwareDolbyProfile(enabled: Boolean) {
+        fun setHardwareArmacoProfile(enabled: Boolean) {
             setListeningProfile(if (enabled) "armaco_reference" else "original", 0)
         }
 
         @JavascriptInterface
-        fun setHardwareDolbyProfile(bass: Int, treble: Int, spatial: Int, enabled: Boolean) {
+        fun setHardwareArmacoProfile(bass: Int, treble: Int, spatial: Int, enabled: Boolean) {
             sendPlaybackCommand(
-                Intent(ArmacoPlaybackService.ACTION_DOLBY_TUNING)
+                Intent(ArmacoPlaybackService.ACTION_ARMACO_TUNING)
                     .putExtra("bass", bass)
                     .putExtra("treble", treble)
                     .putExtra("spatial", spatial)
@@ -3046,13 +3058,14 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun warmUpSealEngineAsync(): Boolean {
-            rootContainer?.postDelayed({ scheduleDeferredWarmup() }, 2600L)
+            rootContainer?.removeCallbacks(deferredWarmupRunnable)
+            rootContainer?.postDelayed(deferredWarmupRunnable, 2600L)
             return true
         }
 
         @JavascriptInterface
         fun updateAndTestSealEngineAsync(): Boolean {
-            bgExecutor.submit {
+            submitBgSafe {
                 val status = SealYtDlpEngine.runEngineUpdateAndSelfTest(this@MainActivity)
                 webView?.post {
                     webView?.evaluateJavascript(
@@ -3415,7 +3428,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun openLocalAudioStream(uri: Uri): java.io.InputStream? {
         return when (uri.scheme) {
-            "content" -> contentResolver.openInputStream(uri)
+            "content" -> try {
+                contentResolver.openFileDescriptor(uri, "r")?.let { pfd ->
+                    android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd)
+                } ?: contentResolver.openInputStream(uri)
+            } catch (_: Exception) {
+                contentResolver.openInputStream(uri)
+            }
             "file" -> uri.path?.let { File(it) }?.takeIf { it.isFile && it.canRead() }?.let { FileInputStream(it) }
             else -> null
         }
@@ -3444,21 +3463,80 @@ class MainActivity : AppCompatActivity() {
         if (!ArmacoPlaybackService.isLocalAudioUri(targetUri)) {
             return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
+        var openedStream: java.io.InputStream? = null
         return try {
             val byteLen = queryLocalAudioLength(targetUri)
             if (byteLen > MAX_STUDIO_DECODE_BYTES) {
                 return WebResourceResponse("text/plain", "UTF-8", 413, "Payload Too Large", emptyMap(), ByteArrayInputStream(ByteArray(0)))
             }
-            val stream = openLocalAudioStream(targetUri)
+            val rawStream = openLocalAudioStream(targetUri)
                 ?: return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            openedStream = rawStream
             val mime = (if (targetUri.scheme == "content") contentResolver.getType(targetUri) else null)
-                ?.takeIf { it.isNotBlank() } ?: "audio/mpeg"
-            val headers = LinkedHashMap<String, String>(4)
+                ?.takeIf { it.isNotBlank() } ?: run {
+                    val pathLower = targetUri.lastPathSegment.orEmpty().lowercase(Locale.US)
+                    when {
+                        pathLower.endsWith(".m4a") || pathLower.endsWith(".mp4") -> "audio/mp4"
+                        pathLower.endsWith(".wav") -> "audio/wav"
+                        pathLower.endsWith(".flac") -> "audio/flac"
+                        pathLower.endsWith(".ogg") || pathLower.endsWith(".opus") -> "audio/ogg"
+                        else -> "audio/mpeg"
+                    }
+                }
+            val headers = LinkedHashMap<String, String>(6)
             headers["Access-Control-Allow-Origin"] = "https://appassets.androidplatform.net"
             headers["Cache-Control"] = "no-store"
-            if (byteLen > 0L) headers["Content-Length"] = byteLen.toString()
-            WebResourceResponse(mime, null, 200, "OK", headers, stream)
+            headers["Accept-Ranges"] = "bytes"
+
+            val rangeHeader = request.requestHeaders?.entries
+                ?.firstOrNull { it.key.equals("Range", ignoreCase = true) }
+                ?.value?.trim()
+            if (byteLen > 0L && rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+                val rangeSpec = rangeHeader.removePrefix("bytes=").substringBefore(',').trim()
+                val parts = rangeSpec.split('-', limit = 2)
+                val start = parts.getOrNull(0)?.toLongOrNull() ?: 0L
+                val end = parts.getOrNull(1)?.takeIf { it.isNotBlank() }?.toLongOrNull() ?: (byteLen - 1L)
+                val safeStart = start.coerceIn(0L, (byteLen - 1L).coerceAtLeast(0L))
+                val safeEnd = end.coerceIn(safeStart, (byteLen - 1L).coerceAtLeast(safeStart))
+                val rangeLen = (safeEnd - safeStart + 1L).coerceAtLeast(0L)
+                if (safeStart > 0L) {
+                    var remaining = safeStart
+                    while (remaining > 0L) {
+                        val skipped = rawStream.skip(remaining)
+                        if (skipped <= 0L) {
+                            if (rawStream.read() == -1) break
+                            remaining -= 1L
+                        } else {
+                            remaining -= skipped
+                        }
+                    }
+                }
+                val bounded = object : java.io.FilterInputStream(java.io.BufferedInputStream(rawStream, 262_144)) {
+                    private var left = rangeLen
+                    override fun read(): Int {
+                        if (left <= 0L) return -1
+                        val b = super.read()
+                        if (b >= 0) left--
+                        return b
+                    }
+                    override fun read(b: ByteArray, off: Int, len: Int): Int {
+                        if (left <= 0L) return -1
+                        val toRead = minOf(len.toLong(), left).toInt()
+                        val n = super.read(b, off, toRead)
+                        if (n > 0) left -= n
+                        return n
+                    }
+                }
+                headers["Content-Range"] = "bytes $safeStart-$safeEnd/$byteLen"
+                headers["Content-Length"] = rangeLen.toString()
+                WebResourceResponse(mime, null, 206, "Partial Content", headers, bounded)
+            } else {
+                if (byteLen > 0L) headers["Content-Length"] = byteLen.toString()
+                val buffered = java.io.BufferedInputStream(rawStream, 262_144)
+                WebResourceResponse(mime, null, 200, "OK", headers, buffered)
+            }
         } catch (_: Exception) {
+            try { openedStream?.close() } catch (_: Exception) {}
             WebResourceResponse("text/plain", "UTF-8", 500, "Read Error", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
     }

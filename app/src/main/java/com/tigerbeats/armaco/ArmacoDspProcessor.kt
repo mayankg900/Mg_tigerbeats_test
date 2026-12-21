@@ -1,4 +1,4 @@
-package com.tigerbeats.systemdolby
+package com.tigerbeats.armaco
 
 import android.media.AudioFormat
 import android.media.audiofx.AudioEffect
@@ -23,10 +23,10 @@ import kotlin.math.abs
  *   4. -0.4 dBFS Brickwall True-Peak Limiter with Clean Headroom Rise (`threshold = -0.4 - rise`, `postGain = +rise`)
  *
  * Paired with parallel hardware [LoudnessEnhancer], [Virtualizer], [BassBoost], and subtle
- * early-reflection [EnvironmentalReverb] (on per-session inserts) so MGarmac-o delivers
+ * early-reflection [EnvironmentalReverb] (on per-session inserts) so MG ARMAC-O delivers
  * studio-grade loudness, wide 3D surround, crystal dialogue, and zero clipping at any volume.
  */
-class DolbyDspProcessor(
+class ArmacoDspProcessor(
     val audioSessionId: Int,
     private val preferredPriority: Int = DEFAULT_HIGH_PRIORITY
 ) {
@@ -62,11 +62,17 @@ class DolbyDspProcessor(
     @Volatile
     private var lastDialogueActive: Boolean = false
 
+    @Volatile
+    private var healthFailed: Boolean = false
+
     val isUsingDynamicsProcessing: Boolean
         get() = dynamicsProcessing != null
 
     val isAttached: Boolean
         get() = attachedSuccessfully && !released
+
+    /** True when the processor is attached, not released, and its underlying native handles remain healthy. */
+    fun isHealthy(): Boolean = !released && attachedSuccessfully && !healthFailed
 
     /** True only when at least one hardware AudioEffect actually returned SUCCESS on setEnabled(true). */
     val isAudiblyActive: Boolean
@@ -92,9 +98,10 @@ class DolbyDspProcessor(
      * Returns true if at least one hardware effect attached and enabled cleanly.
      */
     @Synchronized
-    fun attach(config: SystemDolbyConfig, outputDevice: AudioOutputDevice, startBypassed: Boolean = false): Boolean {
+    fun attach(config: SystemArmacoConfig, outputDevice: AudioOutputDevice, startBypassed: Boolean = false): Boolean {
         if (released) return false
         bypassed = startBypassed
+        healthFailed = false
 
         var anyAttached = false
 
@@ -128,9 +135,17 @@ class DolbyDspProcessor(
                 dynamicsProcessing = null
             }
             if (initLegacyEqualizer(config, outputDevice)) {
+                anyAttached = true
+                attachedSuccessfully = true
                 applyLoudnessParameters(config, outputDevice)
                 applyBypassState()
             }
+        }
+
+        if (!bypassed && verifiedEnabledCount == 0 && anyAttached) {
+            // Re-verify if all effects failed to enable; mark unhealthy if hardware refused everything
+            healthFailed = (dynamicsProcessing == null && legacyEqualizer == null &&
+                loudnessEnhancer == null && virtualizer == null && bassBoost == null)
         }
 
         return attachedSuccessfully
@@ -141,9 +156,9 @@ class DolbyDspProcessor(
      * loudness enhancer, 3D virtualizer, and sub-bass strength without tearing down the audio session.
      */
     @Synchronized
-    fun update(config: SystemDolbyConfig, outputDevice: AudioOutputDevice) {
+    fun update(config: SystemArmacoConfig, outputDevice: AudioOutputDevice) {
         if (released || !attachedSuccessfully) return
-        lastCleanBoostDb = config.cleanQualityBoostDb.coerceIn(0f, SystemDolbyConfig.MAX_CLEAN_BOOST_DB)
+        lastCleanBoostDb = config.cleanQualityBoostDb.coerceIn(0f, SystemArmacoConfig.MAX_CLEAN_BOOST_DB)
         lastDialogueActive = config.dialogueEnhancerEnabled && config.dialogueClarityStrength > 480
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing != null) {
             applyDynamicsParametersApi28(config, outputDevice)
@@ -162,7 +177,7 @@ class DolbyDspProcessor(
      * (prevents Xiaomi/Samsung/Realme HALs from sleeping Session 0 effects across idle gaps).
      */
     @Synchronized
-    fun wakeAudioHal(config: SystemDolbyConfig, outputDevice: AudioOutputDevice) {
+    fun wakeAudioHal(config: SystemArmacoConfig, outputDevice: AudioOutputDevice) {
         if (released || !attachedSuccessfully || bypassed) return
         update(config, outputDevice)
     }
@@ -234,7 +249,7 @@ class DolbyDspProcessor(
 
     @RequiresApi(Build.VERSION_CODES.P)
     private fun initDynamicsProcessingApi28(
-        config: SystemDolbyConfig,
+        config: SystemArmacoConfig,
         outputDevice: AudioOutputDevice
     ): Boolean {
         return try {
@@ -242,11 +257,11 @@ class DolbyDspProcessor(
                 DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
                 CHANNEL_COUNT,
                 true,   // preEqInUse (10-Band Tonal Pre-EQ + Dialogue & Clarity Polish)
-                DolbyFrequencyBands.DP_BAND_CUTOFFS_HZ.size,
+                ArmacoFrequencyBands.DP_BAND_CUTOFFS_HZ.size,
                 true,   // mbcInUse (3-Band Volume Leveler + Dialogue Mid-Band Mastering MBC)
-                DolbyFrequencyBands.MBC_CUTOFFS_HZ.size,
+                ArmacoFrequencyBands.MBC_CUTOFFS_HZ.size,
                 true,   // postEqInUse (10-Band Per-Channel L/R 3D Surround Virtualizer + Hi-Res Air Sheen)
-                DolbyFrequencyBands.DP_BAND_CUTOFFS_HZ.size,
+                ArmacoFrequencyBands.DP_BAND_CUTOFFS_HZ.size,
                 true    // limiterInUse (-0.4 dBFS Brickwall True-Peak Limiter with Zero-Clip Headroom Rise)
             )
                 .setPreferredFrameDuration(10.0f)
@@ -268,7 +283,7 @@ class DolbyDspProcessor(
 
     @RequiresApi(Build.VERSION_CODES.P)
     private fun applyDynamicsParametersApi28(
-        config: SystemDolbyConfig,
+        config: SystemArmacoConfig,
         outputDevice: AudioOutputDevice
     ) {
         val dp = dynamicsProcessing ?: return
@@ -285,8 +300,8 @@ class DolbyDspProcessor(
             }
 
             // 0) Clean input drive: gently trims raw drive slightly when EQ/boost are high so Pre-EQ never clips
-            val safeInputGain = (preset.inputGainDb * (0.45f + 0.45f * levelerNorm) - boostNorm * 0.5f)
-                .coerceIn(-4f, 4.0f)
+            val safeInputGain = (preset.inputGainDb * (0.48f + 0.45f * levelerNorm) - boostNorm * 0.45f)
+                .coerceIn(-4f, 4.6f)
             dp.setInputGainAllChannelsTo(safeInputGain)
 
             // 1) 10-Band Pre-EQ using true upper-edge octave cutoffs (45 Hz .. 20 kHz)
@@ -294,7 +309,7 @@ class DolbyDspProcessor(
             for (i in effectiveEqDb.indices) {
                 val band = DynamicsProcessing.EqBand(
                     true,
-                    DolbyFrequencyBands.DP_BAND_CUTOFFS_HZ[i],
+                    ArmacoFrequencyBands.DP_BAND_CUTOFFS_HZ[i],
                     effectiveEqDb[i]
                 )
                 preEq.setBand(i, band)
@@ -325,7 +340,7 @@ class DolbyDspProcessor(
                 } else {
                     (boostNorm * 1.6f) + dialoguePostBonus + airClarityBonus
                 }
-                val adjustedPostGain = rawPostGain.coerceIn(-2f, 7.8f)
+                val adjustedPostGain = rawPostGain.coerceIn(-2f, 8.6f)
 
                 val band = DynamicsProcessing.MbcBand(
                     true,
@@ -353,7 +368,7 @@ class DolbyDspProcessor(
                         i,
                         DynamicsProcessing.EqBand(
                             true,
-                            DolbyFrequencyBands.DP_BAND_CUTOFFS_HZ[i],
+                            ArmacoFrequencyBands.DP_BAND_CUTOFFS_HZ[i],
                             postGains[i]
                         )
                     )
@@ -364,7 +379,7 @@ class DolbyDspProcessor(
             // 4) -0.4 dBFS Brickwall True-Peak Limiter with Zero-Clip Clean Loudness Rise
             // threshold = -0.4 - riseDb, postGain = +riseDb -> ceiling stays strictly -0.4 dBFS at ALL boost levels!
             val riseDb = config.computeEffectiveLimiterRiseDb(outputDevice)
-            val limiterThreshold = (LIMITER_CEILING_DB - riseDb).coerceIn(-8.2f, LIMITER_CEILING_DB)
+            val limiterThreshold = (LIMITER_CEILING_DB - riseDb).coerceIn(-9.4f, LIMITER_CEILING_DB)
             val limiter = DynamicsProcessing.Limiter(
                 true,                 // inUse
                 true,                 // enabled (ALWAYS active as audiophile zero-clip shield)
@@ -376,13 +391,19 @@ class DolbyDspProcessor(
                 riseDb                // clean post-limiter headroom lift
             )
             dp.setLimiterAllChannelsTo(limiter)
+        } catch (t: IllegalStateException) {
+            healthFailed = true
+            Log.w(TAG, "DynamicsProcessing handle dead/reclaimed on session $audioSessionId: ${t.message}")
+        } catch (t: RuntimeException) {
+            healthFailed = true
+            Log.w(TAG, "DynamicsProcessing runtime error on session $audioSessionId: ${t.message}")
         } catch (t: Throwable) {
             Log.w(TAG, "Failed updating DynamicsProcessing on session $audioSessionId: ${t.message}")
         }
     }
 
     private fun initLegacyEqualizer(
-        config: SystemDolbyConfig,
+        config: SystemArmacoConfig,
         outputDevice: AudioOutputDevice
     ): Boolean {
         return try {
@@ -400,16 +421,18 @@ class DolbyDspProcessor(
     }
 
     private fun applyLegacyEqualizerParameters(
-        config: SystemDolbyConfig,
+        config: SystemArmacoConfig,
         outputDevice: AudioOutputDevice
     ) {
         val eq = legacyEqualizer ?: return
         val effectiveEqDb = config.computeEffectiveEqDb(outputDevice)
+        if (effectiveEqDb.isEmpty()) return
         try {
             val bandCount = eq.numberOfBands.toInt()
             val range = eq.bandLevelRange
+            if (bandCount <= 0 || range == null || range.size < 2) return
             val minMb = range[0].toInt()
-            val maxMb = range[1].toInt()
+            val maxMb = range[1].toInt().coerceAtLeast(minMb)
 
             for (b in 0 until bandCount) {
                 val centerHz = eq.getCenterFreq(b.toShort()) / 1000f
@@ -417,13 +440,19 @@ class DolbyDspProcessor(
                 val targetMb = (effectiveEqDb[nearestIndex] * 100f).toInt().coerceIn(minMb, maxMb)
                 eq.setBandLevel(b.toShort(), targetMb.toShort())
             }
+        } catch (t: IllegalStateException) {
+            healthFailed = true
+            Log.w(TAG, "Legacy Equalizer handle dead on session $audioSessionId: ${t.message}")
+        } catch (t: RuntimeException) {
+            healthFailed = true
+            Log.w(TAG, "Legacy Equalizer runtime error on session $audioSessionId: ${t.message}")
         } catch (t: Throwable) {
             Log.w(TAG, "Legacy Equalizer update skipped on session $audioSessionId: ${t.message}")
         }
     }
 
     private fun initLoudnessEnhancer(
-        config: SystemDolbyConfig,
+        config: SystemArmacoConfig,
         outputDevice: AudioOutputDevice
     ): Boolean {
         return try {
@@ -439,7 +468,7 @@ class DolbyDspProcessor(
     }
 
     private fun applyLoudnessParameters(
-        config: SystemDolbyConfig,
+        config: SystemArmacoConfig,
         outputDevice: AudioOutputDevice
     ) {
         val le = loudnessEnhancer ?: return
@@ -450,6 +479,12 @@ class DolbyDspProcessor(
             )
             lastLoudnessTargetMb = gainMb
             le.setTargetGain(gainMb)
+        } catch (t: IllegalStateException) {
+            healthFailed = true
+            Log.w(TAG, "LoudnessEnhancer handle dead on session $audioSessionId: ${t.message}")
+        } catch (t: RuntimeException) {
+            healthFailed = true
+            Log.w(TAG, "LoudnessEnhancer runtime error on session $audioSessionId: ${t.message}")
         } catch (t: Throwable) {
             Log.w(TAG, "LoudnessEnhancer update skipped on session $audioSessionId: ${t.message}")
         }
@@ -457,7 +492,7 @@ class DolbyDspProcessor(
 
     @Suppress("DEPRECATION")
     private fun initVirtualizer(
-        config: SystemDolbyConfig,
+        config: SystemArmacoConfig,
         outputDevice: AudioOutputDevice
     ): Boolean {
         return try {
@@ -476,7 +511,7 @@ class DolbyDspProcessor(
 
     @Suppress("DEPRECATION")
     private fun applyVirtualizerParameters(
-        config: SystemDolbyConfig,
+        config: SystemArmacoConfig,
         outputDevice: AudioOutputDevice
     ) {
         val virt = virtualizer ?: return
@@ -505,13 +540,19 @@ class DolbyDspProcessor(
                     virt.forceVirtualizationMode(desiredMode)
                 }
             }
+        } catch (t: IllegalStateException) {
+            healthFailed = true
+            Log.w(TAG, "Virtualizer handle dead on session $audioSessionId: ${t.message}")
+        } catch (t: RuntimeException) {
+            healthFailed = true
+            Log.w(TAG, "Virtualizer runtime error on session $audioSessionId: ${t.message}")
         } catch (t: Throwable) {
             Log.w(TAG, "Virtualizer update skipped on session $audioSessionId: ${t.message}")
         }
     }
 
     private fun initBassBoost(
-        config: SystemDolbyConfig,
+        config: SystemArmacoConfig,
         outputDevice: AudioOutputDevice
     ): Boolean {
         return try {
@@ -529,7 +570,7 @@ class DolbyDspProcessor(
     }
 
     private fun applyBassBoostParameters(
-        config: SystemDolbyConfig,
+        config: SystemArmacoConfig,
         outputDevice: AudioOutputDevice
     ) {
         val bb = bassBoost ?: return
@@ -538,6 +579,12 @@ class DolbyDspProcessor(
                 val strength = config.computeEffectiveBassBoost(outputDevice)
                 bb.setStrength(strength)
             }
+        } catch (t: IllegalStateException) {
+            healthFailed = true
+            Log.w(TAG, "BassBoost handle dead on session $audioSessionId: ${t.message}")
+        } catch (t: RuntimeException) {
+            healthFailed = true
+            Log.w(TAG, "BassBoost runtime error on session $audioSessionId: ${t.message}")
         } catch (t: Throwable) {
             Log.w(TAG, "BassBoost update skipped on session $audioSessionId: ${t.message}")
         }
@@ -548,7 +595,7 @@ class DolbyDspProcessor(
      * Creates airy 3D spatial depth (340 ms decay, dry reflections) without any muddy bathroom echo.
      */
     private fun initSpatialRoomInsert(
-        config: SystemDolbyConfig,
+        config: SystemArmacoConfig,
         outputDevice: AudioOutputDevice
     ) {
         try {
@@ -563,7 +610,7 @@ class DolbyDspProcessor(
     }
 
     private fun applySpatialRoomParameters(
-        config: SystemDolbyConfig,
+        config: SystemArmacoConfig,
         outputDevice: AudioOutputDevice
     ) {
         val rev = spatialRoomReverb ?: return
@@ -573,10 +620,10 @@ class DolbyDspProcessor(
                 rev.roomLevel = -9000
                 return
             }
-            val roomMb = (-2400 + (virtNorm * 850f)).toInt().coerceIn(-2600, -1400).toShort()
+            val roomMb = (-2200 + (virtNorm * 950f)).toInt().coerceIn(-2400, -1250).toShort()
             rev.roomLevel = roomMb
-            rev.roomHFLevel = -400
-            rev.decayTime = 340
+            rev.roomHFLevel = -350
+            rev.decayTime = 320
             rev.decayHFRatio = 650
             rev.reflectionsLevel = -500
             rev.reflectionsDelay = 12
@@ -630,6 +677,11 @@ class DolbyDspProcessor(
         }
 
         verifiedEnabledCount = if (active) okCount else 0
+        if (active && okCount == 0 && (dynamicsProcessing != null || legacyEqualizer != null ||
+                loudnessEnhancer != null || virtualizer != null || bassBoost != null)
+        ) {
+            healthFailed = true
+        }
     }
 
     private inline fun <T> createWithPriorityFallback(factory: (Int) -> T): T {
@@ -647,8 +699,8 @@ class DolbyDspProcessor(
     private fun nearestTenBandIndex(centerHz: Float): Int {
         var bestIdx = 0
         var bestDiff = Float.MAX_VALUE
-        for (i in DolbyFrequencyBands.FREQUENCIES_HZ.indices) {
-            val diff = abs(DolbyFrequencyBands.FREQUENCIES_HZ[i] - centerHz)
+        for (i in ArmacoFrequencyBands.FREQUENCIES_HZ.indices) {
+            val diff = abs(ArmacoFrequencyBands.FREQUENCIES_HZ[i] - centerHz)
             if (diff < bestDiff) {
                 bestDiff = diff
                 bestIdx = i
@@ -666,7 +718,7 @@ class DolbyDspProcessor(
     }
 
     companion object {
-        private const val TAG = "SystemDolbyDSP"
+        private const val TAG = "SystemArmacoDSP"
         private const val DEFAULT_HIGH_PRIORITY = 100
         private const val CHANNEL_COUNT = 2
         private const val NOISE_GATE_THRESHOLD_DB = -90.0f

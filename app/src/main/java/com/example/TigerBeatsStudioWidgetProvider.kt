@@ -114,7 +114,7 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
                     val mgr = AppWidgetManager.getInstance(appCtx)
                     val prefs = appCtx.getSharedPreferences(PREFS_WIDGET, Context.MODE_PRIVATE)
                     val title = prefs.getString("title", "TigerBeats Studio") ?: "TigerBeats Studio"
-                    val artist = prefs.getString("artist", "MGarmac-o Edition") ?: "MGarmac-o Edition"
+                    val artist = prefs.getString("artist", "MG ARMAC-O Edition") ?: "MG ARMAC-O Edition"
                     val status = prefs.getString("status", "Ready") ?: "Ready"
                     val isPlaying = prefs.getBoolean("is_playing", false)
                     val spec = LiquidThemePalette.forContext(appCtx)
@@ -141,7 +141,7 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
             try {
                 val appCtx = context.applicationContext
                 val safeTitle = title?.takeIf { it.isNotBlank() } ?: "TigerBeats Studio"
-                val safeArtist = artist?.takeIf { it.isNotBlank() } ?: "MGarmac-o Edition"
+                val safeArtist = artist?.takeIf { it.isNotBlank() } ?: "MG ARMAC-O Edition"
                 val safeStatus = status?.takeIf { it.isNotBlank() } ?: "Ready"
                 if (artwork != null || (!isPlaying && safeStatus.equals("Stopped", ignoreCase = true))) {
                     cachedArtwork = artwork

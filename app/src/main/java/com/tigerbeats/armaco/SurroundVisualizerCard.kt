@@ -1,4 +1,4 @@
-package com.tigerbeats.systemdolby
+package com.tigerbeats.armaco
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -72,7 +72,7 @@ import kotlin.math.sin
  */
 @Composable
 internal fun SurroundVisualizerCard(
-    state: SystemDolbyState,
+    state: SystemArmacoState,
     telemetry: SurroundVisualizerTelemetry,
     selectedTestMode: SoundTestMode,
     isSoundTesting: Boolean,

@@ -43,7 +43,6 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
@@ -70,8 +69,9 @@ import kotlin.math.abs
 
 /**
  * SuperX-Grade Ad-Free YouTube & Multi-Site Media Browser (ARMaco Liquid 3D):
- * - Pill address bar with Back, YT Home, inline clear (X), live Ad-Block counter pill, and Overflow menu.
- * - Quick-access site chips (YouTube, YT Music, SoundCloud, Internet Archive) + Desktop/Mobile UA toggle.
+ * - Pill address bar with Sidebar Drawer toggle (☰), Back, YT Home, inline clear (X), and live Ad-Block pill.
+ * - Animated Slide-Out Liquid Sidebar Drawer housing Google One-Login, Playback Speed (0.75×–2.0×),
+ *   Background/PiP Mini-Player, Desktop Mode, MG ARMAC-O System Audio, Ad Shield, Stream Suite, and Quick Sites.
  * - True fullscreen HTML5 video playback support (onShowCustomView/onHideCustomView).
  * - Live in-browser ConversionService progress banner with Cancel & Open-in-Studio actions.
  * - Dual-layer stream sniffer (normalized + deduplicated full-file streams with real MB sizes).
@@ -96,6 +96,18 @@ class YouTubeActivity : AppCompatActivity() {
     private lateinit var downloadBannerAction: Button
     private lateinit var gestureHudPill: TextView
 
+    // Slide-out Liquid Navigation Sidebar Drawer
+    private lateinit var drawerScrim: View
+    private lateinit var drawerPanel: LinearLayout
+    private lateinit var drawerAccountBox: LinearLayout
+    private lateinit var drawerBtnForward: Button
+    private lateinit var drawerBtnDesktop: Button
+    private lateinit var drawerBtnAdShield: Button
+    private lateinit var drawerBtnClearStreams: Button
+    private val drawerSpeedButtons = LinkedHashMap<Float, Button>()
+    private var isDrawerOpen = false
+    private var drawerWidthPx = 0
+
     private val navTabViews = LinkedHashMap<String, LinearLayout>()
     private var activeNavKey: String = "home"
     private var lastLoadedUrl: String = HOME_URL
@@ -104,7 +116,19 @@ class YouTubeActivity : AppCompatActivity() {
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private var activeChromeClient: WebChromeClient? = null
     private var desktopMode = false
+    private var playbackSpeed: Float = 1.0f
     private var lastReVancedVideoId: String? = null
+    private var lastFullBootUrl: String? = null
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val pendingAdPillRefresh = Runnable {
+        if (!isFinishing && !isDestroyed) refreshAdBlockPill()
+    }
+    private val pendingFabRefresh = Runnable {
+        if (!isFinishing && !isDestroyed) refreshFab()
+    }
+    private val pendingCookieFlush = Runnable {
+        runBgSafe { try { CookieManager.getInstance().flush() } catch (_: Exception) {} }
+    }
     private val blockedAdsCount = AtomicInteger(0)
     private val lastAdPillUpdateMs = AtomicLong(0L)
     private val bgExecutor = Executors.newFixedThreadPool(2) { r ->
@@ -147,13 +171,24 @@ class YouTubeActivity : AppCompatActivity() {
         WebViewRenderGuard.pruneInvalidVariationSeeds(applicationContext)
         YouTubeGatewayClient.bindContext(this)
         adBlockEnabled = UBlockLiteEngine.getConfig(this).enabled
-        bgExecutor.submit {
+        playbackSpeed = normalizePlaybackSpeed(
+            getSharedPreferences(YT_PREFS_NAME, MODE_PRIVATE).getFloat(KEY_PLAYBACK_SPEED, 1.0f)
+        )
+        runBgSafe {
             try { UBlockLiteEngine.ensureLoaded(applicationContext) } catch (_: Throwable) {}
+            try { YouTubeGatewayClient.warmupYouTubeConnections() } catch (_: Throwable) {}
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.P..Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.Q..Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             @Suppress("DEPRECATION")
             window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             window.isNavigationBarContrastEnforced = false
         }
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -198,14 +233,25 @@ class YouTubeActivity : AppCompatActivity() {
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setPadding(dp(6), dp(4), dp(8), dp(4))
             setBackgroundColor(surfaceBar)
             elevation = 6f
         }
         topBar = top
 
+        lateinit var btnGo: Button
+        val btnSidebar = makeThemedPillBtn("☰", themeSpec.titleColor, btnFill, strokeSoft).apply {
+            contentDescription = "Open options sidebar"
+            textSize = 15f
+            minWidth = dp(48)
+            minHeight = dp(48)
+            setPadding(0, 0, 0, 0)
+            setOnClickListener { toggleSidebar() }
+        }
+
         val btnBack = makeThemedPillBtn("←", themeSpec.titleColor, btnFill, strokeSoft).apply {
             contentDescription = "Back"
+            minHeight = dp(48)
             setOnClickListener {
                 if (webView.canGoBack()) webView.goBack() else finish()
             }
@@ -215,9 +261,10 @@ class YouTubeActivity : AppCompatActivity() {
         val btnHome = makeThemedPillBtn("▶", Color.WHITE, Color.parseColor("#DC2626"), Color.parseColor("#88FCA5A5")).apply {
             contentDescription = "YouTube Home"
             textSize = 12.5f
+            minHeight = dp(48)
             setOnClickListener { navigateOrScrollTop("home", HOME_URL) }
         }
-        val homeLp = LinearLayout.LayoutParams(dp(38), dp(40)).apply {
+        val homeLp = LinearLayout.LayoutParams(dp(38), dp(48)).apply {
             marginStart = dp(4)
         }
 
@@ -228,12 +275,9 @@ class YouTubeActivity : AppCompatActivity() {
             background = makeThemedBg(pillFill, strokeSoft, dp(20))
             setPadding(dp(12), dp(2), dp(4), dp(2))
         }
-        val pillLp = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
-            setMargins(dp(6), 0, dp(6), 0)
+        val pillLp = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+            setMargins(dp(5), 0, dp(5), 0)
         }
-
-        lateinit var btnGo: Button
-        lateinit var btnMenu: Button
 
         fun submitAddressBarInput() {
             // Capture typed text BEFORE hiding keyboard / clearing focus so OnFocusChangeListener cannot wipe it!
@@ -258,9 +302,9 @@ class YouTubeActivity : AppCompatActivity() {
             imeOptions = EditorInfo.IME_ACTION_GO
             setOnFocusChangeListener { _, hasFocus ->
                 val chromeVis = if (hasFocus) View.GONE else View.VISIBLE
+                btnSidebar.visibility = chromeVis
                 btnHome.visibility = chromeVis
                 btnAdBlock.visibility = chromeVis
-                btnMenu.visibility = chromeVis
                 btnGo.visibility = if (hasFocus) View.VISIBLE else View.GONE
                 if (hasFocus) {
                     val current = lastLoadedUrl
@@ -346,23 +390,16 @@ class YouTubeActivity : AppCompatActivity() {
 
         btnAdBlock = makeThemedPillBtn("🛡", accent, btnFill, strokeSoft).apply {
             contentDescription = "ARMAC-O Ad Shield settings"
+            minHeight = dp(48)
             setOnClickListener { showUBlockLiteSheet() }
         }
         refreshAdBlockPill()
 
-        btnMenu = makeThemedPillBtn("⋮", themeSpec.titleColor, btnFill, strokeSoft).apply {
-            contentDescription = "Browser options"
-            setOnClickListener { showOverflowMenu(this) }
-        }
-        val menuLp = LinearLayout.LayoutParams(dp(36), dp(40)).apply {
-            marginStart = dp(4)
-        }
-
-        top.addView(btnBack, LinearLayout.LayoutParams(dp(36), dp(40)))
+        top.addView(btnSidebar, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(4) })
+        top.addView(btnBack, LinearLayout.LayoutParams(dp(36), dp(48)))
         top.addView(btnHome, homeLp)
         top.addView(addrPill, pillLp)
-        top.addView(btnAdBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)))
-        top.addView(btnMenu, menuLp)
+        top.addView(btnAdBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)))
 
         // Native YouTube-App Bottom Navigation Bar (Home · Shorts · Subs · Music · Library)
         bottomNavBar = buildYouTubeBottomNavBar()
@@ -549,6 +586,7 @@ class YouTubeActivity : AppCompatActivity() {
                     callback?.onCustomViewHidden()
                     return
                 }
+                if (isDrawerOpen) closeSidebar(immediate = true)
                 fullscreenView = view
                 fullscreenCallback = callback
                 browserColumn.visibility = View.GONE
@@ -583,7 +621,7 @@ class YouTubeActivity : AppCompatActivity() {
                         val nowMs = System.currentTimeMillis()
                         val prev = lastAdPillUpdateMs.get()
                         if (nowMs - prev >= 350L && lastAdPillUpdateMs.compareAndSet(prev, nowMs)) {
-                            runOnUiThread { refreshAdBlockPill() }
+                            scheduleAdPillRefresh()
                         }
                         if (url.contains("/youtubei/v1/player/ad_break", ignoreCase = true)) {
                             return CorsRangeWebViewInterceptor.emptyJsonBlockedResponse()
@@ -597,7 +635,7 @@ class YouTubeActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                if (view == null) return
+                if (view == null || isFinishing || isDestroyed) return
                 if (!url.isNullOrBlank()) {
                     lastLoadedUrl = url
                 }
@@ -614,7 +652,8 @@ class YouTubeActivity : AppCompatActivity() {
                 } catch (_: Throwable) {}
                 if (isAuth) return
                 // Inject JSON/property ad-stripper & privacy hardening BEFORE YouTube runs player bootstrap
-                injectReVancedEnhancements(view, url)
+                injectReVancedEnhancements(view, url, forceFull = true)
+                lastFullBootUrl = url
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -699,7 +738,8 @@ class YouTubeActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
-                bgExecutor.execute { try { CookieManager.getInstance().flush() } catch (_: Exception) {} }
+                if (isFinishing || isDestroyed) return
+                scheduleCookieFlush()
                 if (!url.isNullOrBlank()) {
                     lastLoadedUrl = url
                     syncAddressBarDisplay(url)
@@ -707,13 +747,18 @@ class YouTubeActivity : AppCompatActivity() {
                 }
                 val isAuth = isGoogleAuthUrl(url)
                 authNoticeBar.visibility = if (isAuth) View.VISIBLE else View.GONE
-                if (!isAuth) injectReVancedEnhancements(view, url)
+                if (!isAuth) {
+                    val needFull = lastFullBootUrl != url
+                    injectReVancedEnhancements(view, url, forceFull = needFull)
+                    lastFullBootUrl = url
+                }
                 refreshAdBlockPill()
                 refreshFab()
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
+                if (isFinishing || isDestroyed) return
                 if (!url.isNullOrBlank()) {
                     lastLoadedUrl = url
                     syncAddressBarDisplay(url)
@@ -721,12 +766,14 @@ class YouTubeActivity : AppCompatActivity() {
                 }
                 val isAuth = isGoogleAuthUrl(url)
                 authNoticeBar.visibility = if (isAuth) View.VISIBLE else View.GONE
-                if (!isAuth) injectReVancedEnhancements(view, url)
-                refreshFab()
+                if (!isAuth) {
+                    injectReVancedEnhancements(view, url, forceFull = isReload)
+                }
+                scheduleFabRefresh()
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) {
+                if (request.isForMainFrame && !isFinishing && !isDestroyed) {
                     Toast.makeText(this@YouTubeActivity, R.string.yt_load_error, Toast.LENGTH_SHORT).show()
                 }
             }
@@ -736,18 +783,24 @@ class YouTubeActivity : AppCompatActivity() {
                 if (now - lastRendererCrashMs > 15_000L) rendererCrashCount = 0
                 lastRendererCrashMs = now
                 rendererCrashCount += 1
-                val lastUrl = view.url?.takeIf { isSafeHttpsUrl(it) } ?: HOME_URL
+                val lastUrl = view.url?.takeIf { isSafeHttpsUrl(it) } ?: lastLoadedUrl.takeIf { isSafeHttpsUrl(it) } ?: HOME_URL
                 val savedChrome = activeChromeClient
+                lastFullBootUrl = null
                 try {
                     (view.parent as? ViewGroup)?.removeView(view)
                     view.destroy()
                 } catch (_: Exception) {}
                 if (rendererCrashCount > 2) {
-                    Toast.makeText(this@YouTubeActivity, "Web renderer restarted too many times. Returning to Studio.", Toast.LENGTH_SHORT).show()
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this@YouTubeActivity, "Web renderer restarted too many times. Returning to Studio.", Toast.LENGTH_SHORT).show()
+                    }
                     finish()
                     return true
                 }
                 if (!isFinishing && !isDestroyed) {
+                    val cfg = UBlockLiteEngine.ensureLoaded(this@YouTubeActivity)
+                    val isAuth = isGoogleAuthUrl(lastUrl)
+                    val isGoogleOrYt = isYouTubeOrGoogleDomain(lastUrl)
                     val replacement = WebView(this@YouTubeActivity).apply {
                         layoutParams = FrameLayout.LayoutParams(
                             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -755,18 +808,40 @@ class YouTubeActivity : AppCompatActivity() {
                         )
                         setBackgroundColor(themeSpec.windowBgColor)
                         overScrollMode = View.OVER_SCROLL_NEVER
-                        WebViewRenderGuard.configureSafeLayer(this)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                        }
+                        lightweightCompositing = WebViewRenderGuard.configureSafeLayer(this)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         @Suppress("DEPRECATION")
                         settings.databaseEnabled = true
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        settings.loadsImagesAutomatically = true
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        settings.offscreenPreRaster = false
                         settings.mediaPlaybackRequiresUserGesture = false
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
+                        settings.setGeolocationEnabled(false)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            settings.safeBrowsingEnabled = true
+                        }
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         settings.javaScriptCanOpenWindowsAutomatically = true
                         settings.setSupportMultipleWindows(true)
-                        cleanMobileUserAgent?.let { settings.userAgentString = it }
+                        settings.userAgentString = if (desktopMode) {
+                            DESKTOP_CHROME_UA
+                        } else {
+                            cleanMobileUserAgent ?: settings.userAgentString
+                        }
+                        try {
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(
+                                this,
+                                isAuth || isGoogleOrYt || !cfg.blockThirdPartyCookies
+                            )
+                        } catch (_: Throwable) {}
                         addJavascriptInterface(ReadOnlySnifferBridge(), "TbStreamSniffer")
                         if (savedChrome != null) webChromeClient = savedChrome
                     }
@@ -774,7 +849,11 @@ class YouTubeActivity : AppCompatActivity() {
                     webView = replacement
                     attachVancedSwipeGestures(replacement)
                     contentFrame.addView(replacement, 0)
-                    replacement.loadUrl(lastUrl)
+                    if (isAuth) {
+                        replacement.loadUrl(lastUrl)
+                    } else {
+                        replacement.loadUrl(lastUrl, PRIVACY_HEADERS)
+                    }
                 }
                 return true
             }
@@ -838,6 +917,7 @@ class YouTubeActivity : AppCompatActivity() {
         browserColumn.addView(bottomNavBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)))
 
         rootFrame.addView(browserColumn)
+        setupNavigationSidebar()
         setContentView(rootFrame)
 
         ContextCompat.registerReceiver(
@@ -849,7 +929,9 @@ class YouTubeActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (fullscreenView != null) {
+                if (isDrawerOpen) {
+                    closeSidebar()
+                } else if (fullscreenView != null) {
                     exitFullscreenVideo()
                 } else if (webView.canGoBack()) {
                     webView.goBack()
@@ -1243,7 +1325,7 @@ class YouTubeActivity : AppCompatActivity() {
         sheet.addView(btnApply, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply {
             topMargin = dp(10)
         })
-        dialog.show()
+        showDialogSafe(dialog)
     }
 
     private fun updateDownloadBanner(state: String, message: String, progress: Int, savedUri: String) {
@@ -1305,116 +1387,494 @@ class YouTubeActivity : AppCompatActivity() {
         }
     }
 
-    private fun showOverflowMenu(anchor: View) {
-        val menu = PopupMenu(this, anchor)
+    private fun setupNavigationSidebar() {
+        val isLight = themeSpec.isLightSystemBars
+        val accent = themeSpec.accentColor
+        val panelBg = if (isLight) Color.parseColor("#FFF8FB") else Color.parseColor("#0B111C")
+        val cardBg = if (isLight) Color.parseColor("#FCE7F3") else Color.parseColor("#131D2D")
+        val titleCol = themeSpec.titleColor
+        val subCol = themeSpec.subtitleColor
+        val strokeCol = LiquidThemePalette.withAlpha(accent, if (isLight) 115 else 95)
+
+        drawerWidthPx = minOf(dp(308), (resources.displayMetrics.widthPixels * 0.84f).toInt().coerceAtLeast(dp(248)))
+
+        drawerScrim = View(this).apply {
+            setBackgroundColor(Color.parseColor("#A6050810"))
+            alpha = 0f
+            visibility = View.GONE
+            isClickable = true
+            contentDescription = "Close options sidebar"
+            setOnClickListener { closeSidebar() }
+        }
+
+        drawerPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(panelBg)
+                setStroke(2, strokeCol)
+                cornerRadii = floatArrayOf(0f, 0f, dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), 0f, 0f)
+            }
+            elevation = 28f
+            translationX = -drawerWidthPx.toFloat()
+            visibility = View.GONE
+            isClickable = true
+        }
+
+        ViewCompat.setOnApplyWindowInsetsListener(drawerPanel) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, 0, bars.bottom)
+            insets
+        }
+
+        // Drawer Header Row
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(10), dp(10))
+        }
+        val titleColLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        titleColLayout.addView(TextView(this).apply {
+            text = "TigerBeats Browser"
+            setTextColor(titleCol)
+            textSize = 16.5f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        titleColLayout.addView(TextView(this).apply {
+            text = "ARMAC-O Ad-Free · Fast Engine"
+            setTextColor(accent)
+            textSize = 11.5f
+        })
+        val btnCloseDrawer = makeThemedPillBtn("✕", titleCol, cardBg, strokeCol).apply {
+            contentDescription = "Close sidebar"
+            textSize = 14f
+            minWidth = dp(48)
+            minHeight = dp(48)
+            setOnClickListener { closeSidebar() }
+        }
+        headerRow.addView(titleColLayout, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        headerRow.addView(btnCloseDrawer, LinearLayout.LayoutParams(dp(48), dp(48)))
+        drawerPanel.addView(headerRow)
+
+        val drawerScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+        }
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(4), dp(14), dp(18))
+        }
+
+        // Google One-Login Account Card (refreshed dynamically on every open)
+        drawerAccountBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = makeThemedBg(cardBg, strokeCol, dp(14))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        list.addView(drawerAccountBox, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) })
+
+        fun addSectionTitle(label: String) {
+            list.addView(TextView(this).apply {
+                text = label
+                setTextColor(subCol)
+                textSize = 11.5f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(dp(4), dp(4), dp(4), dp(6))
+            })
+        }
+
+        fun makeSidebarActionBtn(label: String, highlight: Boolean = false, onClick: () -> Unit): Button {
+            return Button(this).apply {
+                text = label
+                isAllCaps = false
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                textSize = 13f
+                minWidth = dp(48)
+                minHeight = dp(48)
+                setTextColor(if (highlight) themeSpec.playIconTintColor else titleCol)
+                background = makeThemedBg(
+                    if (highlight) accent else cardBg,
+                    LiquidThemePalette.withAlpha(accent, if (highlight) 210 else 65),
+                    dp(13)
+                )
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(7) }
+                setOnClickListener {
+                    closeSidebar()
+                    onClick()
+                }
+            }
+        }
+
+        // Playback Speed Selector
+        addSectionTitle("Playback Speed")
+        val speedRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        drawerSpeedButtons.clear()
+        for (spd in PLAYBACK_SPEEDS) {
+            val label = formatSpeedLabel(spd)
+            val spdBtn = Button(this).apply {
+                text = label
+                contentDescription = "Set playback speed to $label"
+                isAllCaps = false
+                textSize = 11.5f
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = dp(48)
+                setPadding(dp(4), dp(8), dp(4), dp(8))
+                setOnClickListener { setVideoPlaybackSpeed(spd) }
+            }
+            drawerSpeedButtons[spd] = spdBtn
+            speedRow.addView(spdBtn, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            })
+        }
+        list.addView(speedRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) })
+
+        // Quick Navigation Row
+        addSectionTitle("Navigation")
+        val navRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val btnDrawerBack = makeThemedPillBtn("← Back", titleCol, cardBg, strokeCol).apply {
+            minHeight = dp(48)
+            contentDescription = "Navigate back"
+            setOnClickListener {
+                closeSidebar()
+                if (webView.canGoBack()) webView.goBack() else finish()
+            }
+        }
+        drawerBtnForward = makeThemedPillBtn("Forward →", titleCol, cardBg, strokeCol).apply {
+            minHeight = dp(48)
+            contentDescription = "Navigate forward"
+            setOnClickListener {
+                closeSidebar()
+                if (webView.canGoForward()) webView.goForward()
+            }
+        }
+        val btnDrawerReload = makeThemedPillBtn("↻ Reload", titleCol, cardBg, strokeCol).apply {
+            minHeight = dp(48)
+            contentDescription = getString(R.string.yt_reload)
+            setOnClickListener {
+                closeSidebar()
+                webView.reload()
+            }
+        }
+        navRow.addView(btnDrawerBack, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(4) })
+        navRow.addView(drawerBtnForward, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(4) })
+        navRow.addView(btnDrawerReload, LinearLayout.LayoutParams(0, dp(48), 1f))
+        list.addView(navRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) })
+
+        // Media, Audio & Studio Controls
+        addSectionTitle("Media & Studio")
+        list.addView(makeSidebarActionBtn("🎧 Background Play / PiP Mini-Player") {
+            triggerBackgroundOrPipMiniPlayer()
+        })
+        drawerBtnDesktop = makeSidebarActionBtn("Desktop Site Mode") {
+            desktopMode = !desktopMode
+            webView.settings.userAgentString = if (desktopMode) {
+                DESKTOP_CHROME_UA
+            } else {
+                cleanMobileUserAgent ?: webView.settings.userAgentString
+            }
+            webView.settings.useWideViewPort = true
+            webView.settings.loadWithOverviewMode = true
+            webView.reload()
+            showHudMessage(if (desktopMode) "🖥 Desktop Site Mode" else "📱 Mobile Site Mode")
+        }
+        list.addView(drawerBtnDesktop)
+        list.addView(makeSidebarActionBtn("🎛️ Back to Studio DAW", highlight = true) {
+            openStudioDawDirectly()
+        })
+        list.addView(makeSidebarActionBtn("🎬 Open Liquid Cinema Player") {
+            com.example.cinema.CinemaPlayerActivity.launch(this, sourceTag = "YouTube")
+        })
+        list.addView(makeSidebarActionBtn("🔊 MG ARMAC-O System Audio") {
+            startActivity(Intent(this, com.tigerbeats.armaco.SystemArmacoActivity::class.java))
+        })
+
+        // Shield & Fast Engine
+        addSectionTitle("ARMAC-O Shield & Engine")
+        drawerBtnAdShield = makeSidebarActionBtn("🛡 ARMAC-O Ad Shield") {
+            showUBlockLiteSheet()
+        }
+        list.addView(drawerBtnAdShield)
+        list.addView(makeSidebarActionBtn("⚡ ARMAC-O Stream Suite & Fast Engine") {
+            showReVancedAndSealSheet()
+        })
+        drawerBtnClearStreams = makeSidebarActionBtn("🧹 Clear Detected Streams") {
+            synchronized(detected) { detected.clear() }
+            refreshFab()
+            Toast.makeText(this, "Cleared detected streams.", Toast.LENGTH_SHORT).show()
+        }
+        list.addView(drawerBtnClearStreams)
+
+        // Quick Destinations
+        addSectionTitle("Quick Destinations")
+        list.addView(makeSidebarActionBtn("▶ YouTube Mobile") { loadInput(HOME_URL) })
+        list.addView(makeSidebarActionBtn("🎵 YouTube Music") { loadInput("https://music.youtube.com/") })
+        list.addView(makeSidebarActionBtn("☁️ SoundCloud Mobile") { loadInput("https://m.soundcloud.com/") })
+        list.addView(makeSidebarActionBtn("🏛️ Internet Archive Audio") { loadInput("https://archive.org/details/audio") })
+        list.addView(makeSidebarActionBtn("🌐 Open in Browser Tab") {
+            openInAppCustomTab(webView.url?.takeIf { isSafeHttpsUrl(it) } ?: HOME_URL)
+        })
+
+        drawerScroll.addView(list)
+        drawerPanel.addView(drawerScroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            0,
+            1f
+        ))
+
+        rootFrame.addView(drawerScrim, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        rootFrame.addView(drawerPanel, FrameLayout.LayoutParams(
+            drawerWidthPx,
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            Gravity.START
+        ))
+        refreshSidebarContent()
+    }
+
+    private fun toggleSidebar() {
+        if (isDrawerOpen) closeSidebar() else openSidebar()
+    }
+
+    private fun openSidebar() {
+        if (isFinishing || isDestroyed) return
+        if (addressBar.hasFocus()) hideKeyboard(addressBar)
+        refreshSidebarContent()
+        isDrawerOpen = true
+        drawerScrim.animate().cancel()
+        drawerPanel.animate().cancel()
+        drawerScrim.visibility = View.VISIBLE
+        drawerPanel.visibility = View.VISIBLE
+        drawerScrim.animate().alpha(1f).setDuration(200L).start()
+        drawerPanel.animate().translationX(0f).setDuration(220L).start()
+    }
+
+    private fun closeSidebar(immediate: Boolean = false) {
+        if (!isDrawerOpen && drawerPanel.visibility == View.GONE) return
+        isDrawerOpen = false
+        drawerScrim.animate().cancel()
+        drawerPanel.animate().cancel()
+        if (immediate) {
+            drawerScrim.alpha = 0f
+            drawerScrim.visibility = View.GONE
+            drawerPanel.translationX = -drawerWidthPx.toFloat()
+            drawerPanel.visibility = View.GONE
+            return
+        }
+        drawerScrim.animate().alpha(0f).setDuration(180L).withEndAction {
+            if (!isDrawerOpen) drawerScrim.visibility = View.GONE
+        }.start()
+        drawerPanel.animate().translationX(-drawerWidthPx.toFloat()).setDuration(200L).withEndAction {
+            if (!isDrawerOpen) drawerPanel.visibility = View.GONE
+        }.start()
+    }
+
+    private fun refreshSidebarContent() {
+        val isLight = themeSpec.isLightSystemBars
+        val accent = themeSpec.accentColor
+        val cardBg = if (isLight) Color.parseColor("#FFFFFF") else Color.parseColor("#182436")
+        val titleCol = themeSpec.titleColor
+        val subCol = themeSpec.subtitleColor
+
+        // Refresh Google One-Login account card
+        drawerAccountBox.removeAllViews()
         val fbUser = FirebaseAuthManager.currentUser()
         if (fbUser != null) {
             val label = fbUser.email?.takeIf { it.isNotBlank() }
                 ?: fbUser.displayName?.takeIf { it.isNotBlank() }
                 ?: "Google Account"
-            menu.menu.add("👤 One Login: $label").setOnMenuItemClickListener {
-                Toast.makeText(this, "Unified Google Login active: $label", Toast.LENGTH_SHORT).show()
-                true
-            }
-            menu.menu.add("🚪 Sign Out Google (Whole App)").setOnMenuItemClickListener {
-                FirebaseAuthManager.signOut(
-                    context = this,
-                    scope = lifecycleScope,
-                    onSignOutComplete = {
-                        runOnUiThread {
-                            Toast.makeText(this, "Signed out of Google.", Toast.LENGTH_SHORT).show()
-                            openStudioDawDirectly()
+            drawerAccountBox.addView(TextView(this).apply {
+                text = "👤 One Login Active"
+                setTextColor(accent)
+                textSize = 11.5f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            drawerAccountBox.addView(TextView(this).apply {
+                text = label
+                setTextColor(titleCol)
+                textSize = 13f
+                setPadding(0, dp(2), 0, dp(8))
+            })
+            drawerAccountBox.addView(Button(this).apply {
+                text = "🚪 Sign Out Google (Whole App)"
+                isAllCaps = false
+                textSize = 12f
+                minHeight = dp(48)
+                setTextColor(Color.parseColor("#FFE4E6"))
+                background = makeThemedBg(Color.parseColor("#521327"), Color.parseColor("#F43F5E"), dp(10))
+                setOnClickListener {
+                    closeSidebar()
+                    FirebaseAuthManager.signOut(
+                        context = this@YouTubeActivity,
+                        scope = lifecycleScope,
+                        onSignOutComplete = {
+                            runOnUiSafe {
+                                Toast.makeText(this@YouTubeActivity, "Signed out of Google.", Toast.LENGTH_SHORT).show()
+                                openStudioDawDirectly()
+                            }
                         }
-                    }
-                )
-                true
-            }
+                    )
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
         } else {
-            menu.menu.add("👤 Sign in with Google (One Login)").setOnMenuItemClickListener {
-                FirebaseAuthManager.onGoogleSignInClicked(
-                    context = this,
-                    scope = lifecycleScope,
-                    onAuthSuccess = { user ->
-                        runOnUiThread {
-                            Toast.makeText(
-                                this,
-                                "Signed in as ${user.email ?: user.displayName ?: "Google user"}",
-                                Toast.LENGTH_SHORT
-                            ).show()
+            drawerAccountBox.addView(TextView(this).apply {
+                text = "Unified Google Account"
+                setTextColor(subCol)
+                textSize = 11.5f
+                setPadding(0, 0, 0, dp(6))
+            })
+            drawerAccountBox.addView(Button(this).apply {
+                text = "👤 Sign in with Google (One Login)"
+                isAllCaps = false
+                textSize = 12.5f
+                minHeight = dp(48)
+                setTextColor(themeSpec.playIconTintColor)
+                background = makeThemedBg(accent, LiquidThemePalette.withAlpha(Color.WHITE, 140), dp(10))
+                setOnClickListener {
+                    closeSidebar()
+                    FirebaseAuthManager.onGoogleSignInClicked(
+                        context = this@YouTubeActivity,
+                        scope = lifecycleScope,
+                        onAuthSuccess = { user ->
+                            runOnUiSafe {
+                                Toast.makeText(
+                                    this@YouTubeActivity,
+                                    "Signed in as ${user.email ?: user.displayName ?: "Google user"}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        onAuthError = { msg ->
+                            runOnUiSafe {
+                                Toast.makeText(this@YouTubeActivity, msg, Toast.LENGTH_LONG).show()
+                            }
                         }
-                    },
-                    onAuthError = { msg ->
-                        runOnUiThread {
-                            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-                        }
-                    }
-                )
-                true
-            }
+                    )
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
         }
-        menu.menu.add("🎧 Background Play / PiP Mini-Player").setOnMenuItemClickListener {
-            triggerBackgroundOrPipMiniPlayer()
+
+        refreshSpeedButtons()
+
+        val canFwd = ::webView.isInitialized && webView.canGoForward()
+        drawerBtnForward.isEnabled = canFwd
+        drawerBtnForward.alpha = if (canFwd) 1f else 0.45f
+
+        drawerBtnDesktop.text = if (desktopMode) "📱 Switch to Mobile Site" else "🖥 Desktop Site Mode"
+
+        val blocked = UBlockLiteEngine.getSessionBlockedCount()
+        drawerBtnAdShield.text = if (blocked > 0) {
+            "🛡 ARMAC-O Ad Shield · $blocked blocked"
+        } else {
+            "🛡 ARMAC-O Ad Shield (Inbuilt)"
+        }
+
+        val streamCount = synchronized(detected) { detected.size }
+        drawerBtnClearStreams.text = if (streamCount > 0) {
+            "🧹 Clear Detected Streams ($streamCount)"
+        } else {
+            "🧹 Clear Detected Streams"
+        }
+    }
+
+    private fun refreshSpeedButtons() {
+        val isLight = themeSpec.isLightSystemBars
+        val accent = themeSpec.accentColor
+        val cardBg = if (isLight) Color.parseColor("#FFFFFF") else Color.parseColor("#182436")
+        val titleCol = themeSpec.titleColor
+        for ((spd, btn) in drawerSpeedButtons) {
+            val active = abs(spd - playbackSpeed) < 0.01f
+            btn.setTextColor(if (active) themeSpec.playIconTintColor else titleCol)
+            btn.background = makeThemedBg(
+                if (active) accent else cardBg,
+                LiquidThemePalette.withAlpha(accent, if (active) 220 else 70),
+                dp(10)
+            )
+        }
+    }
+
+    private fun setVideoPlaybackSpeed(rawSpeed: Float) {
+        val normalized = normalizePlaybackSpeed(rawSpeed)
+        playbackSpeed = normalized
+        getSharedPreferences(YT_PREFS_NAME, MODE_PRIVATE)
+            .edit()
+            .putFloat(KEY_PLAYBACK_SPEED, normalized)
+            .apply()
+        refreshSpeedButtons()
+        if (::webView.isInitialized && !isFinishing && !isDestroyed) {
+            webView.evaluateJavascript(
+                "window.__tbPlaybackSpeed=$normalized;if(window.__tbSetPlaybackSpeed){window.__tbSetPlaybackSpeed($normalized);}",
+                null
+            )
+        }
+        showHudMessage("⚡ Speed ${formatSpeedLabel(normalized)}")
+    }
+
+    private fun formatSpeedLabel(speed: Float): String = when {
+        abs(speed - 1.0f) < 0.01f -> "1×"
+        abs(speed - 2.0f) < 0.01f -> "2×"
+        else -> "${speed}×"
+    }
+
+    private fun scheduleAdPillRefresh() {
+        mainHandler.removeCallbacks(pendingAdPillRefresh)
+        mainHandler.postDelayed(pendingAdPillRefresh, 160L)
+    }
+
+    private fun scheduleFabRefresh() {
+        mainHandler.removeCallbacks(pendingFabRefresh)
+        mainHandler.postDelayed(pendingFabRefresh, 140L)
+    }
+
+    private fun scheduleCookieFlush() {
+        mainHandler.removeCallbacks(pendingCookieFlush)
+        mainHandler.postDelayed(pendingCookieFlush, 900L)
+    }
+
+    private fun runBgSafe(block: () -> Unit) {
+        if (isFinishing || isDestroyed || bgExecutor.isShutdown) return
+        runCatching { bgExecutor.execute(block) }
+    }
+
+    private fun runOnUiSafe(block: () -> Unit) {
+        if (isFinishing || isDestroyed) return
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) block()
+        }
+    }
+
+    private fun showDialogSafe(dialog: AlertDialog): Boolean {
+        if (isFinishing || isDestroyed) return false
+        return runCatching {
+            dialog.show()
             true
-        }
-        menu.menu.add("🎛️ Back to Studio DAW").setOnMenuItemClickListener {
-            openStudioDawDirectly()
-            true
-        }
-        menu.menu.add("🎬 Open Liquid Cinema Player").setOnMenuItemClickListener {
-            com.example.cinema.CinemaPlayerActivity.launch(this, sourceTag = "YouTube")
-            true
-        }
-        menu.menu.add("Forward →").setEnabled(webView.canGoForward()).setOnMenuItemClickListener {
-            if (webView.canGoForward()) webView.goForward()
-            true
-        }
-        menu.menu.add(R.string.yt_reload).setOnMenuItemClickListener {
-            webView.reload()
-            true
-        }
-        menu.menu.add(if (desktopMode) "Switch to Mobile Site" else "Desktop Site Mode").setOnMenuItemClickListener {
-            desktopMode = !desktopMode
-            webView.settings.userAgentString = if (desktopMode) {
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-            } else {
-                cleanMobileUserAgent
-            }
-            webView.settings.useWideViewPort = true
-            webView.settings.loadWithOverviewMode = true
-            webView.reload()
-            true
-        }
-        menu.menu.add("🛡 ARMAC-O Ad Shield (Inbuilt)").setOnMenuItemClickListener {
-            showUBlockLiteSheet()
-            true
-        }
-        menu.menu.add("Open in Browser Tab").setOnMenuItemClickListener {
-            openInAppCustomTab(webView.url?.takeIf { isSafeHttpsUrl(it) } ?: HOME_URL)
-            true
-        }
-        menu.menu.add("SoundCloud Mobile").setOnMenuItemClickListener {
-            loadInput("https://m.soundcloud.com/")
-            true
-        }
-        menu.menu.add("Internet Archive Audio").setOnMenuItemClickListener {
-            loadInput("https://archive.org/details/audio")
-            true
-        }
-        menu.menu.add("⚡ ARMAC-O Stream Suite & Fast Engine").setOnMenuItemClickListener {
-            showReVancedAndSealSheet()
-            true
-        }
-        menu.menu.add("Clear Detected Streams").setOnMenuItemClickListener {
-            synchronized(detected) { detected.clear() }
-            refreshFab()
-            Toast.makeText(this, "Cleared detected streams.", Toast.LENGTH_SHORT).show()
-            true
-        }
-        menu.show()
+        }.getOrDefault(false)
     }
 
     private fun showHudMessage(msg: String) {
-        runOnUiThread {
+        runOnUiSafe {
+            gestureHudPill.animate().cancel()
             gestureHudPill.text = msg
             gestureHudPill.visibility = View.VISIBLE
             gestureHudPill.alpha = 1f
@@ -1424,8 +1884,11 @@ class YouTubeActivity : AppCompatActivity() {
     }
 
     private val hideHudRunnable = Runnable {
+        if (isFinishing || isDestroyed) return@Runnable
         gestureHudPill.animate().alpha(0f).setDuration(220L).withEndAction {
-            gestureHudPill.visibility = View.GONE
+            if (!isFinishing && !isDestroyed) {
+                gestureHudPill.visibility = View.GONE
+            }
         }.start()
     }
 
@@ -1510,47 +1973,66 @@ class YouTubeActivity : AppCompatActivity() {
         }
     }
 
-    private fun injectReVancedEnhancements(view: WebView, url: String?) {
+    private fun injectReVancedEnhancements(view: WebView, url: String?, forceFull: Boolean = true) {
+        if (isFinishing || isDestroyed) return
         val rv = ReVancedEngine.getSettings(this)
         val ubolCfg = UBlockLiteEngine.ensureLoaded(this)
         val ubolActiveForSite = ubolCfg.enabled && !UBlockLiteEngine.isSitePaused(this, url)
         val runYtAdClean = ubolActiveForSite && ubolCfg.ublockYouTube && ubolCfg.mode != UBlockLiteEngine.FilterMode.BASIC
-        val baseJs = if (runYtAdClean) AD_CLEAN_AND_SNIFF_JS else SNIFF_ONLY_JS
-        val ubolCosmeticJs = UBlockLiteEngine.buildCosmeticAndScriptletJs(this, url)
-        val privacyJs = UBlockLiteEngine.buildPrivacyHardeningJs(this, url)
-        val hideShortsJs = if (rv.hideShortsEnabled) HIDE_SHORTS_JS else ""
-        val bgPlayJs = if (rv.backgroundPlayEnabled) BG_PLAY_JS else ""
-        val bgHex = String.format("#%06X", 0xFFFFFF and themeSpec.windowBgColor)
-        val accentHex = String.format("#%06X", 0xFFFFFF and themeSpec.accentColor)
-        val smoothAppJs = buildSmoothYouTubeAppJs(bgHex, accentHex, themeSpec.isLightSystemBars, lightweightCompositing)
-        view.evaluateJavascript(baseJs + privacyJs + ubolCosmeticJs + smoothAppJs + PO_TOKEN_HARVEST_JS + hideShortsJs + bgPlayJs, null)
+        val spd = playbackSpeed
+
+        if (forceFull) {
+            val baseJs = if (runYtAdClean) AD_CLEAN_AND_SNIFF_JS else SNIFF_ONLY_JS
+            val ubolCosmeticJs = UBlockLiteEngine.buildCosmeticAndScriptletJs(this, url)
+            val privacyJs = UBlockLiteEngine.buildPrivacyHardeningJs(this, url)
+            val hideShortsJs = if (rv.hideShortsEnabled) HIDE_SHORTS_JS else ""
+            val bgPlayJs = if (rv.backgroundPlayEnabled) BG_PLAY_JS else ""
+            val bgHex = String.format("#%06X", 0xFFFFFF and themeSpec.windowBgColor)
+            val accentHex = String.format("#%06X", 0xFFFFFF and themeSpec.accentColor)
+            val smoothAppJs = buildSmoothYouTubeAppJs(bgHex, accentHex, themeSpec.isLightSystemBars, lightweightCompositing)
+            val speedAndPreconnectJs = buildSpeedAndPreconnectJs(spd)
+            view.evaluateJavascript(
+                "window.__tbBootstrapped=true;" + speedAndPreconnectJs + baseJs + privacyJs + ubolCosmeticJs + smoothAppJs + PO_TOKEN_HARVEST_JS + hideShortsJs + bgPlayJs,
+                null
+            )
+        } else {
+            // Fast SPA / history-delta sync avoids re-parsing ~12KB of scripts on every video tap
+            view.evaluateJavascript(
+                "window.__tbPlaybackSpeed=$spd;if(window.__tbSetPlaybackSpeed){window.__tbSetPlaybackSpeed($spd);}",
+                null
+            )
+        }
 
         val videoId = MediaLink.extractVideoId(url)
         if (videoId != null && videoId != lastReVancedVideoId) {
             lastReVancedVideoId = videoId
             if (rv.sponsorBlockEnabled) {
-                bgExecutor.execute {
+                runBgSafe {
                     val segs = ReVancedEngine.fetchSponsorSegments(videoId)
                     if (segs.isNotEmpty()) {
                         val jsonArr = ReVancedEngine.segmentsToJsonArray(segs).toString()
-                        runOnUiThread {
-                            view.evaluateJavascript(
-                                "window.__tbSponsorSegments=$jsonArr;$SPONSORBLOCK_RUNNER_JS",
-                                null
-                            )
+                        runOnUiSafe {
+                            if (::webView.isInitialized) {
+                                webView.evaluateJavascript(
+                                    "window.__tbSponsorSegments=$jsonArr;$SPONSORBLOCK_RUNNER_JS",
+                                    null
+                                )
+                            }
                         }
                     }
                 }
             }
             if (rv.returnDislikeEnabled) {
-                bgExecutor.execute {
-                    val votes = ReVancedEngine.fetchDislikeVotes(videoId) ?: return@execute
+                runBgSafe {
+                    val votes = ReVancedEngine.fetchDislikeVotes(videoId) ?: return@runBgSafe
                     val label = JSONObject.quote(votes.formattedDislikes)
-                    runOnUiThread {
-                        view.evaluateJavascript(
-                            "(function(){try{var btn=document.querySelector('dislike-button-view-model button, button[aria-label*=\"Dislike\"], button[aria-label*=\"dislike\"]');if(btn&&!btn.querySelector('.tb-ryd-cnt')){var sp=document.createElement('span');sp.className='tb-ryd-cnt';sp.style.cssText='margin-left:5px;font-size:12px;font-weight:700;color:#66E5DF;';sp.textContent=$label;btn.appendChild(sp);}}catch(e){}})();",
-                            null
-                        )
+                    runOnUiSafe {
+                        if (::webView.isInitialized) {
+                            webView.evaluateJavascript(
+                                "(function(){try{var btn=document.querySelector('dislike-button-view-model button, button[aria-label*=\"Dislike\"], button[aria-label*=\"dislike\"]');if(btn&&!btn.querySelector('.tb-ryd-cnt')){var sp=document.createElement('span');sp.className='tb-ryd-cnt';sp.style.cssText='margin-left:5px;font-size:12px;font-weight:700;color:#66E5DF;';sp.textContent=$label;btn.appendChild(sp);}}catch(e){}})();",
+                                null
+                            )
+                        }
                     }
                 }
             }
@@ -1656,7 +2138,7 @@ class YouTubeActivity : AppCompatActivity() {
             setOnClickListener {
                 Toast.makeText(this@YouTubeActivity, "Minting fresh BotGuard PO Token…", Toast.LENGTH_SHORT).show()
                 PoTokenManager.mintPoTokenAsync(this@YouTubeActivity) { bundle ->
-                    runOnUiThread {
+                    runOnUiSafe {
                         val msg = if (bundle.isFresh()) "✓ Fresh PO Token minted!" else "VisitorData refreshed (browse any video to harvest PO Token)."
                         Toast.makeText(this@YouTubeActivity, msg, Toast.LENGTH_SHORT).show()
                         statusBox.text = "PO Token: ${if (bundle.isFresh()) "ACTIVE (${bundle.source})" else "VisitorData Ready"}"
@@ -1692,7 +2174,7 @@ class YouTubeActivity : AppCompatActivity() {
             }
         })
 
-        dialog.show()
+        showDialogSafe(dialog)
     }
 
     private fun showManualPoTokenDialog() {
@@ -1772,7 +2254,7 @@ class YouTubeActivity : AppCompatActivity() {
             }
         })
         card.addView(row)
-        dialog.show()
+        showDialogSafe(dialog)
     }
 
     private inner class ReadOnlySnifferBridge {
@@ -1798,7 +2280,7 @@ class YouTubeActivity : AppCompatActivity() {
             val inc = count.coerceIn(1, 20)
             val totalSess = UBlockLiteEngine.recordBlocked(this@YouTubeActivity, inc)
             blockedAdsCount.set(totalSess)
-            runOnUiThread { refreshAdBlockPill() }
+            scheduleAdPillRefresh()
         }
     }
 
@@ -1815,7 +2297,7 @@ class YouTubeActivity : AppCompatActivity() {
         synchronized(detected) {
             if (!detected.containsKey(dedupeKey) && detected.size < 25) {
                 detected[dedupeKey] = cleanUrl to type
-                runOnUiThread { refreshFab() }
+                scheduleFabRefresh()
             }
         }
     }
@@ -1971,7 +2453,7 @@ class YouTubeActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(8) }
             setOnClickListener { dialog.dismiss() }
         })
-        dialog.show()
+        showDialogSafe(dialog)
     }
 
     private fun showQualityCardsDialog(targetUrl: String, pageTitle: String?) {
@@ -2139,22 +2621,22 @@ class YouTubeActivity : AppCompatActivity() {
         })
 
         sheet.addView(secondaryRow)
-        dialog.show()
+        showDialogSafe(dialog)
     }
 
     private fun streamVideoInBackground(videoId: String, fallbackTitle: String) {
         Toast.makeText(this, "Starting ad-free background audio…", Toast.LENGTH_SHORT).show()
-        bgExecutor.execute {
+        runBgSafe {
             val pair = YouTubeGatewayClient.resolveAudioStreamPair(videoId, fallbackTitle = fallbackTitle)
             var primary = pair.firstOrNull()
             val backup = pair.getOrNull(1)
             if (primary == null) {
                 primary = SealYtDlpEngine.resolveAudioStreamFallback(this, videoId)
             }
-            runOnUiThread {
+            runOnUiSafe {
                 if (primary == null) {
                     Toast.makeText(this, "Could not resolve audio stream right now. Try Download MP3.", Toast.LENGTH_LONG).show()
-                    return@runOnUiThread
+                    return@runOnUiSafe
                 }
                 val streamTitle = primary.title.ifBlank { fallbackTitle }
                 ArmacoPlaybackService.openTrack(
@@ -2261,6 +2743,7 @@ class YouTubeActivity : AppCompatActivity() {
         bottomNavBar.visibility = chromeVis
         fabDownload.visibility = chromeVis
         if (isInPictureInPictureMode) {
+            if (isDrawerOpen) closeSidebar(immediate = true)
             authNoticeBar.visibility = View.GONE
             downloadBanner.visibility = View.GONE
             webView.evaluateJavascript(
@@ -2271,9 +2754,9 @@ class YouTubeActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        bgExecutor.execute { try { CookieManager.getInstance().flush() } catch (_: Exception) {} }
+        scheduleCookieFlush()
         val inPip = isInPictureInPictureMode
-        if (!inPip && !ReVancedEngine.getSettings(this).backgroundPlayEnabled) {
+        if (!inPip && !ReVancedEngine.getSettings(this).backgroundPlayEnabled && ::webView.isInitialized) {
             webView.onPause()
         }
         super.onPause()
@@ -2281,23 +2764,58 @@ class YouTubeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        webView.onResume()
+        if (::webView.isInitialized) {
+            webView.onResume()
+        }
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        if (::gestureHudPill.isInitialized) {
+            gestureHudPill.removeCallbacks(hideHudRunnable)
+            gestureHudPill.animate().cancel()
+        }
+        if (::drawerPanel.isInitialized) {
+            drawerPanel.animate().cancel()
+            drawerScrim.animate().cancel()
+        }
         try { unregisterReceiver(conversionReceiver) } catch (_: Exception) {}
-        bgExecutor.shutdownNow()
+        runCatching { bgExecutor.shutdownNow() }
         exitFullscreenVideo()
-        webView.stopLoading()
-        webView.removeJavascriptInterface("TbStreamSniffer")
-        (webView.parent as? ViewGroup)?.removeView(webView)
-        webView.destroy()
+        if (::webView.isInitialized) {
+            runCatching {
+                webView.stopLoading()
+                webView.removeJavascriptInterface("TbStreamSniffer")
+                (webView.parent as? ViewGroup)?.removeView(webView)
+                webView.destroy()
+            }
+        }
         super.onDestroy()
     }
 
     companion object {
         const val EXTRA_INITIAL_URL = "extra_initial_url"
         private const val HOME_URL = "https://m.youtube.com/"
+        private const val YT_PREFS_NAME = "tigerbeats_yt_prefs"
+        private const val KEY_PLAYBACK_SPEED = "yt_playback_speed"
+        private const val DESKTOP_CHROME_UA =
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        val PLAYBACK_SPEEDS = floatArrayOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+        fun normalizePlaybackSpeed(raw: Float): Float {
+            if (!raw.isFinite()) return 1.0f
+            var best = 1.0f
+            var bestDiff = Float.MAX_VALUE
+            for (candidate in PLAYBACK_SPEEDS) {
+                val diff = abs(candidate - raw)
+                if (diff < bestDiff) {
+                    bestDiff = diff
+                    best = candidate
+                }
+            }
+            return best
+        }
+
         private val PREFERRED_CUSTOM_TAB_PACKAGES = listOf(
             "com.android.chrome",
             "com.chrome.beta",
@@ -2425,7 +2943,7 @@ class YouTubeActivity : AppCompatActivity() {
                 "var adActive=!!(player&&(player.classList.contains('ad-showing')||player.classList.contains('ad-interrupting')||document.querySelector('.ytp-ad-player-overlay-layout,.ytp-ad-preview-container')));" +
                 "var v=document.querySelector('video');" +
                 "if(adActive&&v){" +
-                "if(!wasAd){wasAd=true;adStallTicks=0;savedMuted=v.muted;savedRate=v.playbackRate||1;reportAd(1);}" +
+                "if(!wasAd){wasAd=true;adStallTicks=0;savedMuted=v.muted;savedRate=window.__tbPlaybackSpeed||v.playbackRate||1;reportAd(1);}" +
                 "adStallTicks++;" +
                 "v.muted=true;v.style.opacity='0';" +
                 "try{v.playbackRate=16;}catch(e){}" +
@@ -2436,19 +2954,20 @@ class YouTubeActivity : AppCompatActivity() {
                 "if(v.style.opacity==='0')v.style.opacity='';" +
                 "if(wasAd){" +
                 "wasAd=false;adStallTicks=0;v.muted=savedMuted;" +
-                "try{v.playbackRate=savedRate||1;}catch(e){}" +
+                "var targetRate=window.__tbPlaybackSpeed||savedRate||1;" +
+                "try{v.playbackRate=targetRate;}catch(e){}" +
                 "try{if(v.paused)v.play().catch(function(){});}catch(e){}" +
                 "}" +
                 "}" +
                 "}catch(e){}};" +
-                "var sweepPending=false;var scheduleSweep=function(){if(sweepPending)return;sweepPending=true;setTimeout(function(){sweepPending=false;sweepAds();},50);};" +
+                "var sweepPending=false;var scheduleSweep=function(){if(sweepPending)return;sweepPending=true;setTimeout(function(){sweepPending=false;sweepAds();},140);};" +
                 "var attachObserver=function(){if(!document.body)return false;if(window.__tbAdMoAttached)return true;window.__tbAdMoAttached=true;" +
                 "var mo=new MutationObserver(scheduleSweep);" +
                 "mo.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});return true;};" +
                 "if(!attachObserver()){document.addEventListener('DOMContentLoaded',attachObserver,{once:true});}" +
                 "sweepAds();" +
-                "setInterval(function(){if(wasAd||document.querySelector('.ad-showing,.ad-interrupting'))sweepAds();},180);" +
-                "setInterval(sweepAds,1000);" +
+                "setInterval(function(){if(wasAd||document.querySelector('.ad-showing,.ad-interrupting')){sweepAds();}},200);" +
+                "setInterval(function(){var p=location.pathname||'';if(wasAd||p.indexOf('/watch')===0||p.indexOf('/shorts')===0){sweepAds();}},1200);" +
                 "}catch(e){}})();"
 
         private const val PO_TOKEN_HARVEST_JS =
@@ -2489,6 +3008,28 @@ class YouTubeActivity : AppCompatActivity() {
                 "var st=document.createElement('style');st.id='tb-hide-shorts';" +
                 "st.innerHTML='ytm-reel-shelf-renderer,ytm-pivot-bar-item-renderer:has(.pivot-shorts),a[href*=\"/shorts/\"]{display:none!important;}';" +
                 "document.head&&document.head.appendChild(st);}catch(e){}})();"
+
+        private fun buildSpeedAndPreconnectJs(speed: Float): String {
+            return "(function(){try{" +
+                "window.__tbPlaybackSpeed=$speed;" +
+                "window.__tbSetPlaybackSpeed=function(r){try{" +
+                "window.__tbPlaybackSpeed=r;" +
+                "var vids=document.querySelectorAll('video');" +
+                "for(var i=0;i<vids.length;i++){" +
+                "var pl=document.querySelector('#movie_player,.html5-video-player');" +
+                "var inAd=!!(pl&&(pl.classList.contains('ad-showing')||pl.classList.contains('ad-interrupting')));" +
+                "if(!inAd&&Math.abs(vids[i].playbackRate-r)>0.02){vids[i].playbackRate=r;}" +
+                "}" +
+                "}catch(e){}};" +
+                "if(!window.__tbPreconnected){window.__tbPreconnected=true;" +
+                "var h=document.head||document.documentElement;" +
+                "if(h){var origins=['https://i.ytimg.com','https://youtubei.googleapis.com','https://rr1---sn.googlevideo.com'];" +
+                "for(var j=0;j<origins.length;j++){try{var l=document.createElement('link');l.rel='preconnect';l.href=origins[j];l.crossOrigin='anonymous';h.appendChild(l);}catch(e){}}}" +
+                "['play','loadedmetadata','durationchange'].forEach(function(ev){document.addEventListener(ev,function(){window.__tbSetPlaybackSpeed(window.__tbPlaybackSpeed||1);},true);});" +
+                "}" +
+                "window.__tbSetPlaybackSpeed($speed);" +
+                "}catch(e){}})();"
+        }
 
         private fun buildSmoothYouTubeAppJs(
             bgHex: String,

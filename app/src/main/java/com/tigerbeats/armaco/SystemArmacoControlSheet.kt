@@ -1,4 +1,4 @@
-package com.tigerbeats.systemdolby
+package com.tigerbeats.armaco
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -115,7 +115,7 @@ import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val DolbyStudioColorScheme = darkColorScheme(
+private val ArmacoStudioColorScheme = darkColorScheme(
     primary = Color(0xFF38BDF8),
     onPrimary = Color(0xFF04131E),
     primaryContainer = Color(0xFF0B3552),
@@ -137,28 +137,28 @@ private val DolbyStudioColorScheme = darkColorScheme(
  *
  * Usage inside any Compose screen:
  * ```kotlin
- * if (showDolbySheet) {
- *     SystemDolbyControlSheet(onDismissRequest = { showDolbySheet = false })
+ * if (showArmacoSheet) {
+ *     SystemArmacoControlSheet(onDismissRequest = { showArmacoSheet = false })
  * }
  * ```
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SystemDolbyControlSheet(
+fun SystemArmacoControlSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    MaterialTheme(colorScheme = DolbyStudioColorScheme) {
+    MaterialTheme(colorScheme = ArmacoStudioColorScheme) {
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
             dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.outline) },
-            modifier = modifier.testTag("dolby_control_sheet")
+            modifier = modifier.testTag("armaco_control_sheet")
         ) {
-            SystemDolbyControlContent(
+            SystemArmacoControlContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
@@ -172,27 +172,27 @@ fun SystemDolbyControlSheet(
  * dialog, or bottom sheet.
  */
 @Composable
-fun SystemDolbyControlContent(
+fun SystemArmacoControlContent(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val state by SystemDolbyEngine.state.collectAsStateWithLifecycle()
-    val soundTestPlayer = remember { DolbySoundTestPlayer() }
+    val state by SystemArmacoEngine.state.collectAsStateWithLifecycle()
+    val soundTestPlayer = remember { ArmacoSoundTestPlayer() }
     val visualizerTelemetry by soundTestPlayer.telemetry.collectAsStateWithLifecycle()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var isSoundTesting by remember { mutableStateOf(false) }
     var selectedTestMode by remember { mutableStateOf(SoundTestMode.SONG_LOVER_HIFI) }
 
     LaunchedEffect(context) {
-        SystemDolbyEngine.initialize(context)
+        SystemArmacoEngine.initialize(context)
     }
 
     // Always restore active DSP and stop sound test if the user leaves the screen
     DisposableEffect(Unit) {
         onDispose {
             soundTestPlayer.stop()
-            if (SystemDolbyEngine.state.value.isCompareBypassActive) {
-                SystemDolbyEngine.setCompareBypass(false)
+            if (SystemArmacoEngine.state.value.isCompareBypassActive) {
+                SystemArmacoEngine.setCompareBypass(false)
             }
         }
     }
@@ -217,7 +217,7 @@ fun SystemDolbyControlContent(
         }
     }
 
-    MaterialTheme(colorScheme = DolbyStudioColorScheme) {
+    MaterialTheme(colorScheme = ArmacoStudioColorScheme) {
         Box(
             modifier = modifier
                 .fillMaxWidth()
@@ -232,19 +232,21 @@ fun SystemDolbyControlContent(
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                DolbyHeaderSection(
+                ArmacoHeaderSection(
                     state = state,
                     effectiveRiseDb = effectiveRiseDb,
                     isSoundTesting = isSoundTesting,
                     onMasterToggle = { enabled ->
                         if (enabled) {
-                            SystemDolbyEngine.start(context)
+                            SystemArmacoEngine.start(context)
                         } else {
-                            SystemDolbyEngine.stop(context)
+                            SystemArmacoEngine.stop(context)
                         }
+                        MgArmacoTileService.requestSync(context)
+                        MgArmacoPresetTileService.requestSync(context)
                     },
                     onCompareToggle = { bypass ->
-                        SystemDolbyEngine.setCompareBypass(bypass)
+                        SystemArmacoEngine.setCompareBypass(bypass)
                     },
                     onSoundTestToggle = { toggleSoundcheck(selectedTestMode) }
                 )
@@ -253,20 +255,20 @@ fun SystemDolbyControlContent(
                     state = state,
                     totalCleanLiftDb = effectiveRiseDb,
                     onActivateSongLover = {
-                        SystemDolbyEngine.activateSongLoverMode(
+                        SystemArmacoEngine.activateSongLoverMode(
                             context = context,
-                            cleanBoostDb = if (state.config.preset == DolbyPreset.SONG_LOVER) {
+                            cleanBoostDb = if (state.config.preset == ArmacoPreset.SONG_LOVER) {
                                 state.config.cleanQualityBoostDb
                             } else {
-                                SystemDolbyConfig.PERFECT_SOUND_BOOST_DB
+                                SystemArmacoConfig.PERFECT_SOUND_BOOST_DB
                             }
                         )
                     },
                     onCleanBoostChange = { db ->
-                        SystemDolbyEngine.setCleanQualityBoostDb(db, context)
+                        SystemArmacoEngine.setCleanQualityBoostDb(db, context)
                     },
                     onHiResClarityToggle = { enabled ->
-                        SystemDolbyEngine.setHiResClarityEnhancerEnabled(enabled, context)
+                        SystemArmacoEngine.setHiResClarityEnhancerEnabled(enabled, context)
                     }
                 )
 
@@ -289,14 +291,21 @@ fun SystemDolbyControlContent(
                     onToggleSoundTest = { toggleSoundcheck(selectedTestMode) }
                 )
 
-                DolbyPresetSelector(
+                ArmacoPresetSelector(
                     selected = state.config.preset,
                     onSelect = { preset ->
-                        SystemDolbyEngine.setPreset(context, preset)
+                        SystemArmacoEngine.setPreset(context, preset)
+                        MgArmacoTileService.requestSync(context)
+                        MgArmacoPresetTileService.requestSync(context)
                     }
                 )
 
-                DolbySlidersCard(
+                QuickSettingsAccessCard(
+                    onAddPowerTile = { requestAddQuickTile(context, MgArmacoTileService::class.java, "MG ARMAC-O") },
+                    onAddPresetTile = { requestAddQuickTile(context, MgArmacoPresetTileService::class.java, "ARMAC-O Preset") }
+                )
+
+                ArmacoSlidersCard(
                     surroundEnabled = state.config.surroundVirtualizerEnabled,
                     virtualizerStrength = state.config.virtualizerStrength,
                     volumeLevelerEnabled = state.config.volumeLevelerEnabled,
@@ -306,39 +315,39 @@ fun SystemDolbyControlContent(
                     dialogueClarityStrength = state.config.dialogueClarityStrength,
                     bassBoostStrength = state.config.bassBoostStrength,
                     onSurroundToggle = { enabled ->
-                        SystemDolbyEngine.setSurroundVirtualizerEnabled(enabled, context)
+                        SystemArmacoEngine.setSurroundVirtualizerEnabled(enabled, context)
                     },
                     onVirtualizerChange = { value ->
-                        SystemDolbyEngine.setVirtualizerStrength(value, context)
+                        SystemArmacoEngine.setVirtualizerStrength(value, context)
                     },
                     onVolumeLevelerToggle = { enabled ->
-                        SystemDolbyEngine.setVolumeLevelerEnabled(enabled, context)
+                        SystemArmacoEngine.setVolumeLevelerEnabled(enabled, context)
                     },
                     onVolumeLevelerChange = { value ->
-                        SystemDolbyEngine.setVolumeLevelerStrength(value, context)
+                        SystemArmacoEngine.setVolumeLevelerStrength(value, context)
                     },
                     onDialogueToggle = { enabled ->
-                        SystemDolbyEngine.setDialogueEnhancerEnabled(enabled, context)
+                        SystemArmacoEngine.setDialogueEnhancerEnabled(enabled, context)
                     },
                     onDialogueClarityChange = { value ->
-                        SystemDolbyEngine.setDialogueClarityStrength(value, context)
+                        SystemArmacoEngine.setDialogueClarityStrength(value, context)
                     },
                     onBassChange = { value ->
-                        SystemDolbyEngine.setBassBoostStrength(value, context)
+                        SystemArmacoEngine.setBassBoostStrength(value, context)
                     }
                 )
 
-                DolbyEqCurveCard(
+                ArmacoEqCurveCard(
                     preset = state.config.preset,
                     eqGainsDb = effectiveEqDb,
                     customOffsetsDb = state.config.customEqOffsetsDb,
                     hasCustomTrim = state.config.hasCustomEqTrim,
                     isActive = state.isEnabled && !state.isPausedForCall && !state.isCompareBypassActive,
                     onCustomBandChange = { idx, gainDb ->
-                        SystemDolbyEngine.setCustomEqBand(idx, gainDb, context)
+                        SystemArmacoEngine.setCustomEqBand(idx, gainDb, context)
                     },
                     onResetCustomEq = {
-                        SystemDolbyEngine.resetCustomEq(context)
+                        SystemArmacoEngine.resetCustomEq(context)
                     }
                 )
 
@@ -346,26 +355,26 @@ fun SystemDolbyControlContent(
                     state = state,
                     onWakeAudioEngine = {
                         if (!state.isServiceRunning || !state.isEnabled) {
-                            SystemDolbyEngine.start(context)
+                            SystemArmacoEngine.start(context)
                         } else {
-                            SystemDolbyEngine.wakeAudioHalNow()
+                            SystemArmacoEngine.wakeAudioHalNow()
                         }
                     }
                 )
 
-                DolbyRoutingAndCompatibilityCard(
+                ArmacoRoutingAndCompatibilityCard(
                     state = state,
                     onAutoDeviceToggle = { enabled ->
-                        SystemDolbyEngine.setAutoDeviceTuning(context, enabled)
+                        SystemArmacoEngine.setAutoDeviceTuning(context, enabled)
                     },
                     onCompatSession0Toggle = { enabled ->
-                        SystemDolbyEngine.setCompatibilityMode(context, enabled)
+                        SystemArmacoEngine.setCompatibilityMode(context, enabled)
                     },
                     onCopyAdbCommand = {
                         copyAdbCommand(context)
                     },
                     onRefreshDump = {
-                        val granted = SystemDolbyEngine.refreshDumpPermissionStatus(context)
+                        val granted = SystemArmacoEngine.refreshDumpPermissionStatus(context)
                         val msg = if (granted) "ADB DUMP permission active" else "ADB DUMP permission not granted yet"
                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     }
@@ -416,8 +425,8 @@ fun SystemDolbyControlContent(
 }
 
 @Composable
-private fun DolbyHeaderSection(
-    state: SystemDolbyState,
+private fun ArmacoHeaderSection(
+    state: SystemArmacoState,
     effectiveRiseDb: Float,
     isSoundTesting: Boolean,
     onMasterToggle: (Boolean) -> Unit,
@@ -489,7 +498,7 @@ private fun DolbyHeaderSection(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.SurroundSound,
-                                contentDescription = "MGarmac-o System Engine",
+                                contentDescription = "MG ARMAC-O System Engine",
                                 tint = if (isActivelyProcessing) colors.primary else colors.onSurfaceVariant,
                                 modifier = Modifier.size(25.dp)
                             )
@@ -502,7 +511,7 @@ private fun DolbyHeaderSection(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Tiger Beats MGarmac-o",
+                                text = "TigerBeats MG ARMAC-O",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -537,7 +546,7 @@ private fun DolbyHeaderSection(
                         checkedThumbColor = colors.onPrimary,
                         checkedTrackColor = colors.primary
                     ),
-                    modifier = Modifier.testTag("dolby_master_switch")
+                    modifier = Modifier.testTag("armaco_master_switch")
                 )
             }
 
@@ -581,7 +590,7 @@ private fun DolbyHeaderSection(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .testTag("dolby_sound_test_button")
+                        .testTag("armaco_sound_test_button")
                 ) {
                     Icon(
                         imageVector = if (isSoundTesting) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
@@ -618,11 +627,11 @@ private fun DolbyHeaderSection(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
-                            .testTag("dolby_ab_compare_button")
+                            .testTag("armaco_ab_compare_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.CompareArrows,
-                            contentDescription = "A/B Compare Original vs MGarmac-o",
+                            contentDescription = "A/B Compare Original vs MG ARMAC-O",
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -721,8 +730,8 @@ private fun InfoPill(
 }
 
 @Composable
-private fun DolbyEqCurveCard(
-    preset: DolbyPreset,
+private fun ArmacoEqCurveCard(
+    preset: ArmacoPreset,
     eqGainsDb: FloatArray,
     customOffsetsDb: List<Float>,
     hasCustomTrim: Boolean,
@@ -776,7 +785,7 @@ private fun DolbyEqCurveCard(
                     ),
                     modifier = Modifier
                         .height(48.dp)
-                        .testTag("dolby_toggle_custom_eq_button")
+                        .testTag("armaco_toggle_custom_eq_button")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Tune,
@@ -856,7 +865,7 @@ private fun DolbyEqCurveCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                DolbyFrequencyBands.LABELS.forEach { freqLabel ->
+                ArmacoFrequencyBands.LABELS.forEach { freqLabel ->
                     Text(
                         text = freqLabel,
                         style = MaterialTheme.typography.labelSmall,
@@ -891,7 +900,7 @@ private fun DolbyEqCurveCard(
                             enabled = hasCustomTrim,
                             modifier = Modifier
                                 .height(48.dp)
-                                .testTag("dolby_reset_custom_eq_button")
+                                .testTag("armaco_reset_custom_eq_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.RestartAlt,
@@ -903,7 +912,7 @@ private fun DolbyEqCurveCard(
                         }
                     }
 
-                    DolbyFrequencyBands.LABELS.forEachIndexed { idx, label ->
+                    ArmacoFrequencyBands.LABELS.forEachIndexed { idx, label ->
                         val offset = customOffsetsDb.getOrElse(idx) { 0f }
                         val bandAccent = when {
                             idx <= 2 -> colors.secondary
@@ -936,7 +945,7 @@ private fun DolbyEqCurveCard(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .testTag("dolby_custom_eq_band_$idx")
+                                    .testTag("armaco_custom_eq_band_$idx")
                             )
                             Text(
                                 text = String.format(Locale.US, "%+.1f", offset),
@@ -953,9 +962,9 @@ private fun DolbyEqCurveCard(
 }
 
 @Composable
-private fun DolbyPresetSelector(
-    selected: DolbyPreset,
-    onSelect: (DolbyPreset) -> Unit
+private fun ArmacoPresetSelector(
+    selected: ArmacoPreset,
+    onSelect: (ArmacoPreset) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -968,7 +977,7 @@ private fun DolbyPresetSelector(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(horizontal = 2.dp)
         ) {
-            items(DolbyPreset.entries) { preset ->
+            items(ArmacoPreset.entries) { preset ->
                 val isSelected = preset == selected
                 FilterChip(
                     selected = isSelected,
@@ -993,7 +1002,7 @@ private fun DolbyPresetSelector(
                     ),
                     modifier = Modifier
                         .height(48.dp)
-                        .testTag("dolby_preset_${preset.name.lowercase()}")
+                        .testTag("armaco_preset_${preset.name.lowercase()}")
                 )
             }
         }
@@ -1002,7 +1011,7 @@ private fun DolbyPresetSelector(
 
 @Composable
 private fun SongLoverModeCard(
-    state: SystemDolbyState,
+    state: SystemArmacoState,
     totalCleanLiftDb: Float,
     onActivateSongLover: () -> Unit,
     onCleanBoostChange: (Float) -> Unit,
@@ -1010,7 +1019,7 @@ private fun SongLoverModeCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val config = state.config
-    val isSongLoverActive = config.preset == DolbyPreset.SONG_LOVER && state.isEnabled && state.isServiceRunning
+    val isSongLoverActive = config.preset == ArmacoPreset.SONG_LOVER && state.isEnabled && state.isServiceRunning
     val boostDb = config.cleanQualityBoostDb
     val levelTierLabel = when {
         boostDb <= 0.25f -> "Reference Flat"
@@ -1020,11 +1029,17 @@ private fun SongLoverModeCard(
     }
 
     Card(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
         border = BorderStroke(
-            width = 1.25.dp,
-            color = if (isSongLoverActive) colors.secondary.copy(alpha = 0.70f) else colors.outline
+            width = 1.4.dp,
+            brush = Brush.linearGradient(
+                listOf(
+                    if (isSongLoverActive) colors.secondary.copy(alpha = 0.85f) else colors.outline.copy(alpha = 0.9f),
+                    if (isSongLoverActive) colors.primary.copy(alpha = 0.65f) else colors.outline.copy(alpha = 0.4f),
+                    if (isSongLoverActive) colors.secondary.copy(alpha = 0.45f) else colors.outline.copy(alpha = 0.6f)
+                )
+            )
         )
     ) {
         Column(
@@ -1033,7 +1048,8 @@ private fun SongLoverModeCard(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            colors.secondary.copy(alpha = if (isSongLoverActive) 0.16f else 0.06f),
+                            colors.secondary.copy(alpha = if (isSongLoverActive) 0.20f else 0.08f),
+                            colors.primary.copy(alpha = if (isSongLoverActive) 0.08f else 0.02f),
                             Color.Transparent
                         )
                     )
@@ -1071,12 +1087,12 @@ private fun SongLoverModeCard(
                     }
                     Column {
                         Text(
-                            text = "Song Lover Mode",
+                            text = "Song Lover · Near-Ear HD",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Zero-clip sound level + adaptive Hi-Res quality boost",
+                            text = "Crystal vocals, velvet sub-bass & intimate zero-clip staging",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.onSurfaceVariant,
                             maxLines = 2
@@ -1136,12 +1152,12 @@ private fun SongLoverModeCard(
                 }
 
                 Slider(
-                    value = boostDb.coerceIn(0f, SystemDolbyConfig.MAX_CLEAN_BOOST_DB),
+                    value = boostDb.coerceIn(0f, SystemArmacoConfig.MAX_CLEAN_BOOST_DB),
                     onValueChange = { raw ->
                         val snapped = (raw * 2f).roundToInt() / 2f
                         onCleanBoostChange(snapped)
                     },
-                    valueRange = 0f..SystemDolbyConfig.MAX_CLEAN_BOOST_DB,
+                    valueRange = 0f..SystemArmacoConfig.MAX_CLEAN_BOOST_DB,
                     colors = SliderDefaults.colors(
                         thumbColor = colors.tertiary,
                         activeTrackColor = colors.tertiary,
@@ -1159,7 +1175,7 @@ private fun SongLoverModeCard(
                 ) {
                     val tiers = listOf(
                         "Ref 0dB" to 0f,
-                        "Perfect" to SystemDolbyConfig.PERFECT_SOUND_BOOST_DB,
+                        "Perfect" to SystemArmacoConfig.PERFECT_SOUND_BOOST_DB,
                         "Rich +3.5" to 3.5f,
                         "Max +6dB" to 6.0f
                     )
@@ -1204,7 +1220,7 @@ private fun SongLoverModeCard(
 }
 
 @Composable
-private fun DolbySlidersCard(
+private fun ArmacoSlidersCard(
     surroundEnabled: Boolean,
     virtualizerStrength: Int,
     volumeLevelerEnabled: Boolean,
@@ -1249,8 +1265,8 @@ private fun DolbySlidersCard(
                 sliderValue = virtualizerStrength / 1000f,
                 onValueChange = { onVirtualizerChange((it * 1000f).roundToInt()) },
                 accentColor = colors.primary,
-                switchTestTag = "dolby_surround_switch",
-                sliderTestTag = "dolby_virtualizer_slider"
+                switchTestTag = "armaco_surround_switch",
+                sliderTestTag = "armaco_virtualizer_slider"
             )
 
             HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
@@ -1269,8 +1285,8 @@ private fun DolbySlidersCard(
                 sliderValue = volumeLevelerStrength / 1000f,
                 onValueChange = { onVolumeLevelerChange((it * 1000f).roundToInt()) },
                 accentColor = colors.tertiary,
-                switchTestTag = "dolby_volume_leveler_switch",
-                sliderTestTag = "dolby_volume_rise_slider"
+                switchTestTag = "armaco_volume_leveler_switch",
+                sliderTestTag = "armaco_volume_rise_slider"
             )
 
             HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
@@ -1285,8 +1301,8 @@ private fun DolbySlidersCard(
                 sliderValue = dialogueClarityStrength / 1000f,
                 onValueChange = { onDialogueClarityChange((it * 1000f).roundToInt()) },
                 accentColor = Color(0xFFA78BFA),
-                switchTestTag = "dolby_dialogue_switch",
-                sliderTestTag = "dolby_dialogue_slider"
+                switchTestTag = "armaco_dialogue_switch",
+                sliderTestTag = "armaco_dialogue_slider"
             )
 
             HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
@@ -1298,7 +1314,7 @@ private fun DolbySlidersCard(
                 sliderValue = bassBoostStrength / 1000f,
                 onValueChange = { onBassChange((it * 1000f).roundToInt()) },
                 accentColor = colors.secondary,
-                testTag = "dolby_bass_slider"
+                testTag = "armaco_bass_slider"
             )
         }
     }
@@ -1447,8 +1463,8 @@ private fun SliderControlRow(
 }
 
 @Composable
-private fun DolbyRoutingAndCompatibilityCard(
-    state: SystemDolbyState,
+private fun ArmacoRoutingAndCompatibilityCard(
+    state: SystemArmacoState,
     onAutoDeviceToggle: (Boolean) -> Unit,
     onCompatSession0Toggle: (Boolean) -> Unit,
     onCopyAdbCommand: () -> Unit,
@@ -1457,7 +1473,7 @@ private fun DolbyRoutingAndCompatibilityCard(
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val adbCommand = remember(context.packageName) {
-        SystemDolbyEngine.getAdbDumpCommand(context)
+        SystemArmacoEngine.getAdbDumpCommand(context)
     }
     var showAdvancedAdb by remember { mutableStateOf(false) }
 
@@ -1477,7 +1493,7 @@ private fun DolbyRoutingAndCompatibilityCard(
                 subtitle = "Enhances YouTube, Spotify, Netflix, Reels & games immediately without restarting apps",
                 checked = state.config.compatibilityModeSession0,
                 onCheckedChange = onCompatSession0Toggle,
-                testTag = "dolby_compat_session0_switch"
+                testTag = "armaco_compat_session0_switch"
             )
 
             HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
@@ -1487,7 +1503,7 @@ private fun DolbyRoutingAndCompatibilityCard(
                 subtitle = "Optimizes EQ, Virtual Bass & Surround for Speakers, Headphones & Bluetooth",
                 checked = state.config.autoDeviceTuning,
                 onCheckedChange = onAutoDeviceToggle,
-                testTag = "dolby_auto_device_switch"
+                testTag = "armaco_auto_device_switch"
             )
 
             HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
@@ -1499,7 +1515,7 @@ private fun DolbyRoutingAndCompatibilityCard(
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { showAdvancedAdb = !showAdvancedAdb }
                         .padding(vertical = 4.dp)
-                        .testTag("dolby_advanced_adb_toggle"),
+                        .testTag("armaco_advanced_adb_toggle"),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1554,7 +1570,7 @@ private fun DolbyRoutingAndCompatibilityCard(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
-                                    .testTag("dolby_copy_adb_button")
+                                    .testTag("armaco_copy_adb_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.ContentCopy,
@@ -1568,7 +1584,7 @@ private fun DolbyRoutingAndCompatibilityCard(
                                 onClick = onRefreshDump,
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .testTag("dolby_refresh_dump_button")
+                                    .testTag("armaco_refresh_dump_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
@@ -1621,13 +1637,13 @@ private fun SettingToggleRow(
     }
 }
 
-private fun presetIconFor(preset: DolbyPreset): ImageVector = when (preset) {
-    DolbyPreset.SONG_LOVER -> Icons.Rounded.Favorite
-    DolbyPreset.CINEMA_3D -> Icons.Rounded.Movie
-    DolbyPreset.MUSIC_STUDIO -> Icons.Rounded.MusicNote
-    DolbyPreset.BASS_BEAST -> Icons.Rounded.Equalizer
-    DolbyPreset.GAMING_3D -> Icons.Rounded.SportsEsports
-    DolbyPreset.VOCAL_CLEAR -> Icons.Rounded.Mic
+private fun presetIconFor(preset: ArmacoPreset): ImageVector = when (preset) {
+    ArmacoPreset.SONG_LOVER -> Icons.Rounded.Favorite
+    ArmacoPreset.CINEMA_3D -> Icons.Rounded.Movie
+    ArmacoPreset.MUSIC_STUDIO -> Icons.Rounded.MusicNote
+    ArmacoPreset.BASS_BEAST -> Icons.Rounded.Equalizer
+    ArmacoPreset.GAMING_3D -> Icons.Rounded.SportsEsports
+    ArmacoPreset.VOCAL_CLEAR -> Icons.Rounded.Mic
 }
 
 private fun deviceIconFor(device: AudioOutputDevice): ImageVector = when (device) {
@@ -1640,10 +1656,128 @@ private fun deviceIconFor(device: AudioOutputDevice): ImageVector = when (device
 private fun copyAdbCommand(context: Context) {
     try {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val cmd = SystemDolbyEngine.getAdbDumpCommand(context)
+        val cmd = SystemArmacoEngine.getAdbDumpCommand(context)
         clipboard.setPrimaryClip(ClipData.newPlainText("ADB DUMP Command", cmd))
         Toast.makeText(context, "ADB command copied to clipboard", Toast.LENGTH_SHORT).show()
     } catch (_: Throwable) {
         Toast.makeText(context, "Unable to copy command", Toast.LENGTH_SHORT).show()
     }
+}
+
+@Composable
+private fun QuickSettingsAccessCard(
+    onAddPowerTile: () -> Unit,
+    onAddPresetTile: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
+        border = BorderStroke(
+            width = 1.15.dp,
+            brush = Brush.linearGradient(
+                listOf(
+                    colors.primary.copy(alpha = 0.58f),
+                    colors.outline.copy(alpha = 0.55f),
+                    colors.tertiary.copy(alpha = 0.45f)
+                )
+            )
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(colors.primary.copy(alpha = 0.10f), Color.Transparent)
+                    )
+                )
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Quick Settings Shade Access",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Toggle MG ARMAC-O ON/OFF or switch presets anytime from Android Quick Settings. Long-press a tile to open options.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = onAddPowerTile,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.primaryContainer,
+                        contentColor = colors.onPrimaryContainer
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("qs_add_power_tile_button")
+                ) {
+                    Text(
+                        text = "+ Power Tile",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+                OutlinedButton(
+                    onClick = onAddPresetTile,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("qs_add_preset_tile_button")
+                ) {
+                    Text(
+                        text = "+ Preset Tile",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun requestAddQuickTile(context: Context, serviceClass: Class<*>, label: String) {
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+        try {
+            val sbm = context.getSystemService(android.app.StatusBarManager::class.java)
+            if (sbm != null) {
+                val component = android.content.ComponentName(context.applicationContext, serviceClass)
+                val icon = android.graphics.drawable.Icon.createWithResource(context, com.example.R.drawable.ic_stat_tigerbeats)
+                sbm.requestAddTileService(
+                    component,
+                    label,
+                    icon,
+                    context.mainExecutor
+                ) { result ->
+                    val msg = when (result) {
+                        android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "$label added to Quick Settings"
+                        android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "$label is already in Quick Settings"
+                        else -> "Swipe down Quick Settings → Edit to add $label"
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+                return
+            }
+        } catch (_: Exception) {}
+    }
+    Toast.makeText(
+        context,
+        "Swipe down Quick Settings → Edit (pencil icon) → drag \"$label\" into active tiles",
+        Toast.LENGTH_LONG
+    ).show()
 }

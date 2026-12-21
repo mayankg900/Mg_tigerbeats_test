@@ -75,7 +75,7 @@ class SealReVancedPoTokenTest {
         assertTrue(mp3Args.contains("web+MnQ_VALID_PO_TOKEN_STRING_99999999999999"))
         assertTrue(mp3Spec.options.any { it.first == "--audio-format" && it.second == "mp3" })
         assertTrue(mp3Spec.options.any { it.first == "--audio-quality" && it.second == "320K" })
-        assertTrue(mp3Spec.options.any { it.first == "--http-chunk-size" && it.second == "2M" })
+        assertTrue(mp3Spec.options.any { it.first == "--http-chunk-size" && it.second == "4M" })
         assertTrue(mp3Spec.options.any { it.first == "--proxy" && it.second == "http://127.0.0.1:8080" })
 
         val mp4Spec = SealYtDlpEngine.buildCommandSpec(
@@ -590,7 +590,7 @@ class SealReVancedPoTokenTest {
             ffmpegAvailable = true,
             rawExtractOnly = true
         )
-        assertTrue(spec.options.contains("--socket-timeout" to "20"))
+        assertTrue(spec.options.contains("--socket-timeout" to "15"))
         assertTrue(spec.options.contains("--retries" to "3"))
         assertFalse(spec.options.any { it.first == "--force-ipv4" })
         assertFalse(spec.options.any { it.first == "--downloader" })
@@ -615,7 +615,7 @@ class SealReVancedPoTokenTest {
             clearCache = true
         )
         assertTrue(videoSpec.options.contains("--http-chunk-size" to "10M"))
-        assertTrue(videoSpec.options.contains("--concurrent-fragments" to "4"))
+        assertTrue(videoSpec.options.contains("--concurrent-fragments" to "6"))
         assertTrue(videoSpec.options.contains("--rm-cache-dir" to null))
         assertTrue(videoSpec.options.contains("--merge-output-format" to "mp4"))
         assertTrue(videoSpec.options.contains("--postprocessor-args" to "Merger+ffmpeg_o:-movflags +faststart"))
@@ -717,7 +717,8 @@ class SealReVancedPoTokenTest {
         assertFalse(spec4k.formatSelector.contains("vcodec^=avc1"))
         assertTrue(spec4k.options.contains("--fixup" to "detect_or_warn"))
         assertTrue(spec4k.options.contains("--remote-components" to "ejs:github"))
-        assertTrue(spec4k.options.contains("--js-runtimes" to "quickjs:/data/app/libqjs.so"))
+        // Wrapper (YoutubeDL.executeImpl) injects --js-runtimes unconditionally; app must not duplicate it
+        assertFalse(spec4k.options.any { it.first == "--js-runtimes" })
         assertTrue(spec4k.options.contains("--format-sort" to "res:2160,proto:https,acodec:mp4a,ext:mp4:m4a"))
 
         // Modern 2025/2026 yt-dlp YouTube breakage triggers

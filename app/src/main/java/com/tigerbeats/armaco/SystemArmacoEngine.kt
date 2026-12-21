@@ -1,4 +1,4 @@
-package com.tigerbeats.systemdolby
+package com.tigerbeats.armaco
 
 import android.Manifest
 import android.content.Context
@@ -19,32 +19,32 @@ import java.util.concurrent.ConcurrentHashMap
  * from anywhere inside Tiger Beats without modifying existing player or navigation logic.
  *
  * Quick 2-line usage:
- *   SystemDolbyEngine.start(context)
- *   SystemDolbyEngine.setPreset(DolbyPreset.CINEMA_3D)
+ *   SystemArmacoEngine.start(context)
+ *   SystemArmacoEngine.setPreset(ArmacoPreset.CINEMA_3D)
  *
  * Stop anytime:
- *   SystemDolbyEngine.stop(context)
+ *   SystemArmacoEngine.stop(context)
  */
-object SystemDolbyEngine {
+object SystemArmacoEngine {
 
-    private const val TAG = "SystemDolbyEngine"
-    private const val PREFS_NAME = "tigerbeats_system_dolby_prefs"
-    private const val KEY_CONFIG_VERSION = "dolby_config_version"
+    private const val TAG = "SystemArmacoEngine"
+    private const val PREFS_NAME = "tigerbeats_system_armaco_prefs"
+    private const val KEY_CONFIG_VERSION = "armaco_config_version"
     private const val CURRENT_CONFIG_VERSION = 3
-    private const val KEY_ENABLED = "dolby_enabled"
-    private const val KEY_PRESET = "dolby_preset"
-    private const val KEY_SURROUND_ENABLED = "dolby_surround_enabled"
-    private const val KEY_VIRTUALIZER = "dolby_virtualizer_strength"
-    private const val KEY_BASS_BOOST = "dolby_bass_boost_strength"
-    private const val KEY_VOLUME_LEVELER_ENABLED = "dolby_volume_leveler_enabled"
-    private const val KEY_VOLUME_LEVELER = "dolby_volume_leveler_strength"
-    private const val KEY_DIALOGUE_ENABLED = "dolby_dialogue_enabled"
-    private const val KEY_DIALOGUE_CLARITY = "dolby_dialogue_clarity_strength"
-    private const val KEY_CLEAN_QUALITY_BOOST_DB = "dolby_clean_quality_boost_db"
-    private const val KEY_HIRES_CLARITY_ENABLED = "dolby_hires_clarity_enabled"
-    private const val KEY_COMPAT_SESSION0 = "dolby_compat_session0"
-    private const val KEY_AUTO_DEVICE_TUNING = "dolby_auto_device_tuning"
-    private const val KEY_CUSTOM_EQ_CSV = "dolby_custom_eq_offsets_csv"
+    private const val KEY_ENABLED = "armaco_enabled"
+    private const val KEY_PRESET = "armaco_preset"
+    private const val KEY_SURROUND_ENABLED = "armaco_surround_enabled"
+    private const val KEY_VIRTUALIZER = "armaco_virtualizer_strength"
+    private const val KEY_BASS_BOOST = "armaco_bass_boost_strength"
+    private const val KEY_VOLUME_LEVELER_ENABLED = "armaco_volume_leveler_enabled"
+    private const val KEY_VOLUME_LEVELER = "armaco_volume_leveler_strength"
+    private const val KEY_DIALOGUE_ENABLED = "armaco_dialogue_enabled"
+    private const val KEY_DIALOGUE_CLARITY = "armaco_dialogue_clarity_strength"
+    private const val KEY_CLEAN_QUALITY_BOOST_DB = "armaco_clean_quality_boost_db"
+    private const val KEY_HIRES_CLARITY_ENABLED = "armaco_hires_clarity_enabled"
+    private const val KEY_COMPAT_SESSION0 = "armaco_compat_session0"
+    private const val KEY_AUTO_DEVICE_TUNING = "armaco_auto_device_tuning"
+    private const val KEY_CUSTOM_EQ_CSV = "armaco_custom_eq_offsets_csv"
 
     @Volatile
     private var appContext: Context? = null
@@ -52,19 +52,21 @@ object SystemDolbyEngine {
     @Volatile
     private var activeServiceBridge: ServiceBridge? = null
 
+    private val initLock = Any()
+
     /**
      * Lightweight in-memory registry of active third-party audio sessions observed even while
      * MGarmac-o was turned off, so flipping ON immediately captures already-playing sessions.
      */
     private val rememberedSessions = ConcurrentHashMap<Int, String>()
 
-    private val _state = MutableStateFlow(SystemDolbyState())
+    private val _state = MutableStateFlow(SystemArmacoState())
 
     /** Live reactive telemetry for UI controls or badges. */
-    val state: StateFlow<SystemDolbyState> = _state.asStateFlow()
+    val state: StateFlow<SystemArmacoState> = _state.asStateFlow()
 
     internal interface ServiceBridge {
-        fun onConfigChanged(config: SystemDolbyConfig)
+        fun onConfigChanged(config: SystemArmacoConfig)
         fun onEnabledChanged(enabled: Boolean)
         fun onCompareBypassChanged(bypass: Boolean)
         fun onExternalSessionBroadcast(action: String, sessionId: Int, packageName: String?)
@@ -79,77 +81,79 @@ object SystemDolbyEngine {
      */
     fun initialize(context: Context) {
         val ctx = context.applicationContext
-        appContext = ctx
-        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val savedVersion = prefs.getInt(KEY_CONFIG_VERSION, 1)
-        val rawPreset = prefs.getString(KEY_PRESET, null)
-        val preset = if (rawPreset.isNullOrBlank()) {
-            DolbyPreset.SONG_LOVER
-        } else {
-            DolbyPreset.fromNameOrDefault(rawPreset)
-        }
+        synchronized(initLock) {
+            appContext = ctx
+            val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val savedVersion = prefs.getInt(KEY_CONFIG_VERSION, 1)
+            val rawPreset = prefs.getString(KEY_PRESET, null)
+            val preset = if (rawPreset.isNullOrBlank()) {
+                ArmacoPreset.SONG_LOVER
+            } else {
+                ArmacoPreset.fromNameOrDefault(rawPreset)
+            }
 
-        val config = if (savedVersion < CURRENT_CONFIG_VERSION) {
-            val preserveV2Sliders = savedVersion >= 2 && prefs.contains(KEY_VIRTUALIZER)
-            val migrated = SystemDolbyConfig(
-                preset = preset,
-                surroundVirtualizerEnabled = prefs.getBoolean(KEY_SURROUND_ENABLED, true),
-                virtualizerStrength = if (preserveV2Sliders) {
-                    prefs.getInt(KEY_VIRTUALIZER, preset.defaultVirtualizerStrength).coerceIn(0, 1000)
-                } else {
-                    preset.defaultVirtualizerStrength
-                },
-                bassBoostStrength = if (preserveV2Sliders) {
-                    prefs.getInt(KEY_BASS_BOOST, preset.defaultBassBoostStrength).coerceIn(0, 1000)
-                } else {
-                    preset.defaultBassBoostStrength
-                },
-                volumeLevelerEnabled = prefs.getBoolean(KEY_VOLUME_LEVELER_ENABLED, true),
-                volumeLevelerStrength = if (preserveV2Sliders) {
-                    prefs.getInt(KEY_VOLUME_LEVELER, preset.defaultVolumeLevelerStrength).coerceIn(0, 1000)
-                } else {
-                    preset.defaultVolumeLevelerStrength
-                },
-                dialogueEnhancerEnabled = prefs.getBoolean(KEY_DIALOGUE_ENABLED, true),
-                dialogueClarityStrength = if (preserveV2Sliders) {
-                    prefs.getInt(KEY_DIALOGUE_CLARITY, preset.defaultDialogueClarityStrength).coerceIn(0, 1000)
-                } else {
-                    preset.defaultDialogueClarityStrength
-                },
-                cleanQualityBoostDb = prefs.getFloat(KEY_CLEAN_QUALITY_BOOST_DB, SystemDolbyConfig.PERFECT_SOUND_BOOST_DB)
-                    .coerceIn(0f, SystemDolbyConfig.MAX_CLEAN_BOOST_DB),
-                hiResClarityEnhancerEnabled = prefs.getBoolean(KEY_HIRES_CLARITY_ENABLED, true),
-                compatibilityModeSession0 = prefs.getBoolean(KEY_COMPAT_SESSION0, true),
-                autoDeviceTuning = prefs.getBoolean(KEY_AUTO_DEVICE_TUNING, true),
-                customEqOffsetsDb = parseCustomEqCsv(prefs.getString(KEY_CUSTOM_EQ_CSV, null))
-            )
-            persistConfig(ctx, migrated)
-            migrated
-        } else {
-            SystemDolbyConfig(
-                preset = preset,
-                surroundVirtualizerEnabled = prefs.getBoolean(KEY_SURROUND_ENABLED, true),
-                virtualizerStrength = prefs.getInt(KEY_VIRTUALIZER, preset.defaultVirtualizerStrength).coerceIn(0, 1000),
-                bassBoostStrength = prefs.getInt(KEY_BASS_BOOST, preset.defaultBassBoostStrength).coerceIn(0, 1000),
-                volumeLevelerEnabled = prefs.getBoolean(KEY_VOLUME_LEVELER_ENABLED, true),
-                volumeLevelerStrength = prefs.getInt(KEY_VOLUME_LEVELER, preset.defaultVolumeLevelerStrength).coerceIn(0, 1000),
-                dialogueEnhancerEnabled = prefs.getBoolean(KEY_DIALOGUE_ENABLED, true),
-                dialogueClarityStrength = prefs.getInt(KEY_DIALOGUE_CLARITY, preset.defaultDialogueClarityStrength).coerceIn(0, 1000),
-                cleanQualityBoostDb = prefs.getFloat(KEY_CLEAN_QUALITY_BOOST_DB, SystemDolbyConfig.PERFECT_SOUND_BOOST_DB)
-                    .coerceIn(0f, SystemDolbyConfig.MAX_CLEAN_BOOST_DB),
-                hiResClarityEnhancerEnabled = prefs.getBoolean(KEY_HIRES_CLARITY_ENABLED, true),
-                compatibilityModeSession0 = prefs.getBoolean(KEY_COMPAT_SESSION0, true),
-                autoDeviceTuning = prefs.getBoolean(KEY_AUTO_DEVICE_TUNING, true),
-                customEqOffsetsDb = parseCustomEqCsv(prefs.getString(KEY_CUSTOM_EQ_CSV, null))
-            )
-        }
+            val config = if (savedVersion < CURRENT_CONFIG_VERSION) {
+                val preserveV2Sliders = savedVersion >= 2 && prefs.contains(KEY_VIRTUALIZER)
+                val migrated = SystemArmacoConfig(
+                    preset = preset,
+                    surroundVirtualizerEnabled = prefs.getBoolean(KEY_SURROUND_ENABLED, true),
+                    virtualizerStrength = if (preserveV2Sliders) {
+                        prefs.getInt(KEY_VIRTUALIZER, preset.defaultVirtualizerStrength).coerceIn(0, 1000)
+                    } else {
+                        preset.defaultVirtualizerStrength
+                    },
+                    bassBoostStrength = if (preserveV2Sliders) {
+                        prefs.getInt(KEY_BASS_BOOST, preset.defaultBassBoostStrength).coerceIn(0, 1000)
+                    } else {
+                        preset.defaultBassBoostStrength
+                    },
+                    volumeLevelerEnabled = prefs.getBoolean(KEY_VOLUME_LEVELER_ENABLED, true),
+                    volumeLevelerStrength = if (preserveV2Sliders) {
+                        prefs.getInt(KEY_VOLUME_LEVELER, preset.defaultVolumeLevelerStrength).coerceIn(0, 1000)
+                    } else {
+                        preset.defaultVolumeLevelerStrength
+                    },
+                    dialogueEnhancerEnabled = prefs.getBoolean(KEY_DIALOGUE_ENABLED, true),
+                    dialogueClarityStrength = if (preserveV2Sliders) {
+                        prefs.getInt(KEY_DIALOGUE_CLARITY, preset.defaultDialogueClarityStrength).coerceIn(0, 1000)
+                    } else {
+                        preset.defaultDialogueClarityStrength
+                    },
+                    cleanQualityBoostDb = prefs.getFloat(KEY_CLEAN_QUALITY_BOOST_DB, SystemArmacoConfig.PERFECT_SOUND_BOOST_DB)
+                        .coerceIn(0f, SystemArmacoConfig.MAX_CLEAN_BOOST_DB),
+                    hiResClarityEnhancerEnabled = prefs.getBoolean(KEY_HIRES_CLARITY_ENABLED, true),
+                    compatibilityModeSession0 = prefs.getBoolean(KEY_COMPAT_SESSION0, true),
+                    autoDeviceTuning = prefs.getBoolean(KEY_AUTO_DEVICE_TUNING, true),
+                    customEqOffsetsDb = parseCustomEqCsv(prefs.getString(KEY_CUSTOM_EQ_CSV, null))
+                )
+                persistConfig(ctx, migrated)
+                migrated
+            } else {
+                SystemArmacoConfig(
+                    preset = preset,
+                    surroundVirtualizerEnabled = prefs.getBoolean(KEY_SURROUND_ENABLED, true),
+                    virtualizerStrength = prefs.getInt(KEY_VIRTUALIZER, preset.defaultVirtualizerStrength).coerceIn(0, 1000),
+                    bassBoostStrength = prefs.getInt(KEY_BASS_BOOST, preset.defaultBassBoostStrength).coerceIn(0, 1000),
+                    volumeLevelerEnabled = prefs.getBoolean(KEY_VOLUME_LEVELER_ENABLED, true),
+                    volumeLevelerStrength = prefs.getInt(KEY_VOLUME_LEVELER, preset.defaultVolumeLevelerStrength).coerceIn(0, 1000),
+                    dialogueEnhancerEnabled = prefs.getBoolean(KEY_DIALOGUE_ENABLED, true),
+                    dialogueClarityStrength = prefs.getInt(KEY_DIALOGUE_CLARITY, preset.defaultDialogueClarityStrength).coerceIn(0, 1000),
+                    cleanQualityBoostDb = prefs.getFloat(KEY_CLEAN_QUALITY_BOOST_DB, SystemArmacoConfig.PERFECT_SOUND_BOOST_DB)
+                        .coerceIn(0f, SystemArmacoConfig.MAX_CLEAN_BOOST_DB),
+                    hiResClarityEnhancerEnabled = prefs.getBoolean(KEY_HIRES_CLARITY_ENABLED, true),
+                    compatibilityModeSession0 = prefs.getBoolean(KEY_COMPAT_SESSION0, true),
+                    autoDeviceTuning = prefs.getBoolean(KEY_AUTO_DEVICE_TUNING, true),
+                    customEqOffsetsDb = parseCustomEqCsv(prefs.getString(KEY_CUSTOM_EQ_CSV, null))
+                )
+            }
 
-        val dumpGranted = hasDumpPermission(ctx)
-        _state.update { current ->
-            current.copy(
-                config = config,
-                hasDumpPermission = dumpGranted
-            )
+            val dumpGranted = hasDumpPermission(ctx)
+            _state.update { current ->
+                current.copy(
+                    config = config,
+                    hasDumpPermission = dumpGranted
+                )
+            }
         }
     }
 
@@ -162,19 +166,26 @@ object SystemDolbyEngine {
         persistEnabled(ctx, true)
         _state.update { it.copy(isEnabled = true, isCompareBypassActive = false, lastError = null) }
 
-        val intent = Intent(ctx, SystemDolbyService::class.java).apply {
-            action = SystemDolbyService.ACTION_START
+        val intent = Intent(ctx, SystemArmacoService::class.java).apply {
+            action = SystemArmacoService.ACTION_START
         }
         try {
             ContextCompat.startForegroundService(ctx, intent)
         } catch (t: Throwable) {
-            Log.e(TAG, "Failed to start SystemDolbyService: ${t.message}", t)
+            val isBgBlocked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                t is android.app.ForegroundServiceStartNotAllowedException
+            Log.e(TAG, "Failed to start SystemArmacoService: ${t.message}", t)
+            persistEnabled(ctx, false)
             _state.update {
                 it.copy(
                     isEnabled = false,
                     isServiceRunning = false,
                     isAudioEffectVerifiedActive = false,
-                    lastError = "Unable to start background MGarmac-o service: ${t.localizedMessage ?: "OEM restriction"}"
+                    lastError = if (isBgBlocked) {
+                        "Open TigerBeats on screen to start MGarmac-o background audio."
+                    } else {
+                        "Unable to start background MGarmac-o service: ${t.localizedMessage ?: "OEM restriction"}"
+                    }
                 )
             }
         }
@@ -202,9 +213,9 @@ object SystemDolbyEngine {
             )
         }
         try {
-            ctx.stopService(Intent(ctx, SystemDolbyService::class.java))
+            ctx.stopService(Intent(ctx, SystemArmacoService::class.java))
         } catch (t: Throwable) {
-            Log.w(TAG, "Error stopping SystemDolbyService: ${t.message}")
+            Log.w(TAG, "Error stopping SystemArmacoService: ${t.message}")
         }
     }
 
@@ -246,11 +257,11 @@ object SystemDolbyEngine {
     }
 
     /**
-     * Switches the active acoustic preset (e.g., [DolbyPreset.CINEMA_3D], [DolbyPreset.MUSIC_STUDIO],
-     * [DolbyPreset.BASS_BEAST], [DolbyPreset.GAMING_3D], [DolbyPreset.VOCAL_CLEAR]) and updates
+     * Switches the active acoustic preset (e.g., [ArmacoPreset.CINEMA_3D], [ArmacoPreset.MUSIC_STUDIO],
+     * [ArmacoPreset.BASS_BEAST], [ArmacoPreset.GAMING_3D], [ArmacoPreset.VOCAL_CLEAR]) and updates
      * all attached audio sessions in real time.
      */
-    fun setPreset(preset: DolbyPreset) {
+    fun setPreset(preset: ArmacoPreset) {
         applyConfigUpdate(appContext) { current ->
             current.copy(
                 preset = preset,
@@ -269,21 +280,21 @@ object SystemDolbyEngine {
      */
     fun activateSongLoverMode(
         context: Context,
-        cleanBoostDb: Float = SystemDolbyConfig.PERFECT_SOUND_BOOST_DB
+        cleanBoostDb: Float = SystemArmacoConfig.PERFECT_SOUND_BOOST_DB
     ) {
         val ctx = context.applicationContext
         appContext = ctx
-        val safeBoost = cleanBoostDb.coerceIn(0f, SystemDolbyConfig.MAX_CLEAN_BOOST_DB)
+        val safeBoost = cleanBoostDb.coerceIn(0f, SystemArmacoConfig.MAX_CLEAN_BOOST_DB)
         applyConfigUpdate(ctx) { current ->
             current.copy(
-                preset = DolbyPreset.SONG_LOVER,
+                preset = ArmacoPreset.SONG_LOVER,
                 surroundVirtualizerEnabled = true,
-                virtualizerStrength = DolbyPreset.SONG_LOVER.defaultVirtualizerStrength,
-                bassBoostStrength = DolbyPreset.SONG_LOVER.defaultBassBoostStrength,
+                virtualizerStrength = ArmacoPreset.SONG_LOVER.defaultVirtualizerStrength,
+                bassBoostStrength = ArmacoPreset.SONG_LOVER.defaultBassBoostStrength,
                 volumeLevelerEnabled = true,
-                volumeLevelerStrength = DolbyPreset.SONG_LOVER.defaultVolumeLevelerStrength,
+                volumeLevelerStrength = ArmacoPreset.SONG_LOVER.defaultVolumeLevelerStrength,
                 dialogueEnhancerEnabled = true,
-                dialogueClarityStrength = DolbyPreset.SONG_LOVER.defaultDialogueClarityStrength,
+                dialogueClarityStrength = ArmacoPreset.SONG_LOVER.defaultDialogueClarityStrength,
                 cleanQualityBoostDb = safeBoost,
                 hiResClarityEnhancerEnabled = true
             )
@@ -296,7 +307,7 @@ object SystemDolbyEngine {
     /**
      * Overload accepting an explicit [Context] when calling before [start].
      */
-    fun setPreset(context: Context, preset: DolbyPreset) {
+    fun setPreset(context: Context, preset: ArmacoPreset) {
         appContext = context.applicationContext
         setPreset(preset)
     }
@@ -341,7 +352,7 @@ object SystemDolbyEngine {
     }
 
     /**
-     * Adjusts Dolby Volume Rise / Dynamic Leveler intensity (`0..1000`), controlling MBC makeup lift,
+     * Adjusts ARMAC-O Volume Rise / Dynamic Leveler intensity (`0..1000`), controlling MBC makeup lift,
      * zero-clip brickwall limiter rise, and parallel hardware LoudnessEnhancer gain.
      */
     fun setVolumeLevelerStrength(strength: Int, context: Context? = null) {
@@ -375,7 +386,7 @@ object SystemDolbyEngine {
      * peak protection and adaptive clarity sculpting.
      */
     fun setCleanQualityBoostDb(boostDb: Float, context: Context? = null) {
-        val clamped = boostDb.coerceIn(0f, SystemDolbyConfig.MAX_CLEAN_BOOST_DB)
+        val clamped = boostDb.coerceIn(0f, SystemArmacoConfig.MAX_CLEAN_BOOST_DB)
         applyConfigUpdate(context ?: appContext) { current ->
             current.copy(cleanQualityBoostDb = clamped)
         }
@@ -401,7 +412,7 @@ object SystemDolbyEngine {
      * Adjusts a single band (0..9, 31 Hz..16 kHz) of the user's custom 10-band EQ trim (`-6..+6 dB`).
      */
     fun setCustomEqBand(bandIndex: Int, gainDb: Float, context: Context? = null) {
-        val bandCount = DolbyFrequencyBands.FREQUENCIES_HZ.size
+        val bandCount = ArmacoFrequencyBands.FREQUENCIES_HZ.size
         if (bandIndex !in 0 until bandCount) return
         val clamped = gainDb.coerceIn(-6f, 6f)
         applyConfigUpdate(context ?: appContext) { current ->
@@ -415,7 +426,7 @@ object SystemDolbyEngine {
      * Resets all 10 custom graphic EQ trim bands back to 0 dB flat.
      */
     fun resetCustomEq(context: Context? = null) {
-        val bandCount = DolbyFrequencyBands.FREQUENCIES_HZ.size
+        val bandCount = ArmacoFrequencyBands.FREQUENCIES_HZ.size
         applyConfigUpdate(context ?: appContext) { current ->
             current.copy(customEqOffsetsDb = List(bandCount) { 0f })
         }
@@ -488,7 +499,7 @@ object SystemDolbyEngine {
         }
     }
 
-    internal fun currentConfig(context: Context): SystemDolbyConfig {
+    internal fun currentConfig(context: Context): SystemArmacoConfig {
         if (appContext == null) {
             initialize(context)
         }
@@ -526,13 +537,13 @@ object SystemDolbyEngine {
         return true
     }
 
-    internal fun updateServiceTelemetry(transform: (SystemDolbyState) -> SystemDolbyState) {
+    internal fun updateServiceTelemetry(transform: (SystemArmacoState) -> SystemArmacoState) {
         _state.update(transform)
     }
 
     private fun applyConfigUpdate(
         context: Context?,
-        transform: (SystemDolbyConfig) -> SystemDolbyConfig
+        transform: (SystemArmacoConfig) -> SystemArmacoConfig
     ) {
         val ctx = context?.applicationContext ?: appContext
         if (ctx != null && appContext == null) {
@@ -546,7 +557,7 @@ object SystemDolbyEngine {
         activeServiceBridge?.onConfigChanged(updated)
     }
 
-    private fun persistConfig(context: Context, config: SystemDolbyConfig) {
+    private fun persistConfig(context: Context, config: SystemArmacoConfig) {
         try {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
@@ -569,12 +580,12 @@ object SystemDolbyEngine {
                 )
                 .apply()
         } catch (t: Throwable) {
-            Log.w(TAG, "Failed persisting SystemDolbyConfig: ${t.message}")
+            Log.w(TAG, "Failed persisting SystemArmacoConfig: ${t.message}")
         }
     }
 
     private fun parseCustomEqCsv(raw: String?): List<Float> {
-        val count = DolbyFrequencyBands.FREQUENCIES_HZ.size
+        val count = ArmacoFrequencyBands.FREQUENCIES_HZ.size
         if (raw.isNullOrBlank()) return List(count) { 0f }
         val parts = raw.split(",")
         return List(count) { i ->

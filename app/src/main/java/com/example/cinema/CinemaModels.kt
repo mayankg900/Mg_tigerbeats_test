@@ -119,6 +119,9 @@ data class CinemaUiState(
     val recentVideos: List<CinemaVideoItem> = emptyList(),
     val downloadedVideos: List<CinemaVideoItem> = emptyList(),
     val isResolvingStream: Boolean = false,
+    val webTheaterUrl: String? = null,
+    val isWebTheaterMode: Boolean = false,
+    val lastFailedStreamUrl: String? = null,
     val errorMessage: String? = null,
     val toastMessage: String? = null
 )

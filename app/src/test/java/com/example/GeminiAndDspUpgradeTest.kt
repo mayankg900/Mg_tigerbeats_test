@@ -67,7 +67,7 @@ class GeminiAndDspUpgradeTest {
     }
 
     @Test
-    fun `ListeningEffects profiles deliver Dolby Atmos, boAt Bass, Viral Slowed+Reverb, and 8D Spatial hardware DSP`() {
+    fun `ListeningEffects profiles deliver ARMAC-O 3D, boAt Bass, Viral Slowed+Reverb, and 8D Spatial hardware DSP`() {
         val slowed = ListeningEffects.Profile.SLOWED
         assertEquals(0.84f, slowed.rate, 0.001f)
         assertTrue(slowed.tapePitch)

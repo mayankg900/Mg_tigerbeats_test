@@ -17,11 +17,11 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 
 /**
- * Studio-Grade Android Hardware DSP Chain (Dolby Atmos 3D + boAt Signature Bass + Viral Slowed+Reverb)
+ * Studio-Grade Android Hardware DSP Chain (ARMAC-O 3D + Signature Sub-Bass + Slowed+Reverb)
  * attached directly to Media3 ExoPlayer's audio session:
- * - 5-band Hardware Equalizer (7 studio profiles + custom Dolby Bass/Treble tuning)
+ * - 5-band Hardware Equalizer (9 studio profiles + custom ARMAC-O Bass/Treble tuning)
  * - Hardware BassBoost (0..1000 punchy sub-bass drive)
- * - Hardware Virtualizer (0..1000 3D Dolby spatial soundstage widening)
+ * - Hardware Virtualizer (0..1000 3D ARMAC-O spatial soundstage widening)
  * - PresetReverb spatial hall/plate send via Media3 AuxEffectInfo
  * - EarGuard™ high-frequency fatigue limiter (>= 3.5 kHz / 8 kHz attenuation)
  * - LoudnessEnhancer hardware volume boost (0..+9 dB, safely bounded under EarGuard)
@@ -64,20 +64,20 @@ class ListeningEffects {
             headroom = 0.96f,
             room = PresetReverb.PRESET_NONE,
             send = 0f,
-            millibels = intArrayOf(180, -60, 75, 165, 195),
-            bassBoostStrength = 340,
-            virtualizerStrength = 480
+            millibels = intArrayOf(220, -60, 95, 195, 235),
+            bassBoostStrength = 400,
+            virtualizerStrength = 540
         ),
         CINEMA(
-            id = "dolby_cinema",
+            id = "armaco_cinema",
             rate = 1f,
             tapePitch = false,
             headroom = 0.92f,
             room = PresetReverb.PRESET_PLATE,
-            send = 0.14f,
-            millibels = intArrayOf(310, -105, 195, 355, 320),
-            bassBoostStrength = 640,
-            virtualizerStrength = 960
+            send = 0.16f,
+            millibels = intArrayOf(360, -110, 225, 395, 370),
+            bassBoostStrength = 700,
+            virtualizerStrength = 980
         ),
         SLOWED(
             id = "slowed_reverb",
@@ -85,10 +85,10 @@ class ListeningEffects {
             tapePitch = true,
             headroom = 0.78f,
             room = PresetReverb.PRESET_LARGEHALL,
-            send = 0.30f,
-            millibels = intArrayOf(260, -90, 80, 110, -80),
-            bassBoostStrength = 760,
-            virtualizerStrength = 820
+            send = 0.32f,
+            millibels = intArrayOf(300, -90, 95, 130, -60),
+            bassBoostStrength = 820,
+            virtualizerStrength = 860
         ),
         LOFI(
             id = "lofi_chill",
@@ -108,9 +108,9 @@ class ListeningEffects {
             headroom = 0.68f,
             room = PresetReverb.PRESET_SMALLROOM,
             send = 0.06f,
-            millibels = intArrayOf(460, 140, -30, 95, 160),
-            bassBoostStrength = 980,
-            virtualizerStrength = 620
+            millibels = intArrayOf(520, 170, -30, 120, 190),
+            bassBoostStrength = 1000,
+            virtualizerStrength = 660
         ),
         VOCAL_STUDIO(
             id = "vocal_studio",
@@ -119,9 +119,9 @@ class ListeningEffects {
             headroom = 0.88f,
             room = PresetReverb.PRESET_PLATE,
             send = 0.08f,
-            millibels = intArrayOf(-60, -90, 195, 320, 190),
-            bassBoostStrength = 140,
-            virtualizerStrength = 460
+            millibels = intArrayOf(-60, -90, 225, 355, 220),
+            bassBoostStrength = 160,
+            virtualizerStrength = 500
         ),
         NIGHTCORE(
             id = "nightcore",
@@ -141,8 +141,8 @@ class ListeningEffects {
             headroom = 0.90f,
             room = PresetReverb.PRESET_PLATE,
             send = 0.18f,
-            millibels = intArrayOf(290, -110, 185, 340, 310),
-            bassBoostStrength = 620,
+            millibels = intArrayOf(340, -110, 210, 380, 350),
+            bassBoostStrength = 680,
             virtualizerStrength = 1000
         );
 
@@ -356,24 +356,24 @@ class ListeningEffects {
                 DynamicsProcessing(0, sessionId, cfg).also { dynamicsProcessing = it }
             }
 
-            // Dolby-style 3-band upward mastering glue (Low < 220 Hz, Mid 220–3500 Hz, High > 3500 Hz)
+            // ARMAC-O 3-band upward mastering glue (Low < 220 Hz, Mid 220–3500 Hz, High > 3500 Hz)
             // Adds smooth presence & volume lift while brickwall limiter keeps peaks strictly distortion-free.
             val mbc = DynamicsProcessing.Mbc(true, true, 3)
             val cutoffs = floatArrayOf(220f, 3500f, 20000f)
             val thresholds = when (profile) {
-                Profile.BASS -> floatArrayOf(-20f, -21f, -20f)
-                Profile.CINEMA, Profile.SPATIAL_8D -> floatArrayOf(-21f, -23f, -22f)
-                Profile.VOCAL_STUDIO -> floatArrayOf(-19f, -24f, -21f)
-                else -> floatArrayOf(-20f, -21f, -20f)
+                Profile.BASS -> floatArrayOf(-21f, -22f, -21f)
+                Profile.CINEMA, Profile.SPATIAL_8D -> floatArrayOf(-22f, -24f, -23f)
+                Profile.VOCAL_STUDIO -> floatArrayOf(-20f, -25f, -22f)
+                else -> floatArrayOf(-21f, -22f, -21f)
             }
-            val ratios = floatArrayOf(1.9f, 1.75f, 1.85f)
+            val ratios = floatArrayOf(2.0f, 1.85f, 1.95f)
             val postGains = when (profile) {
                 Profile.ORIGINAL -> floatArrayOf(0f, 0f, 0f)
-                Profile.CINEMA, Profile.SPATIAL_8D -> floatArrayOf(2.0f, 2.2f, 2.1f)
-                Profile.BASS -> floatArrayOf(2.6f, 1.6f, 1.8f)
-                Profile.VOCAL_STUDIO -> floatArrayOf(0.8f, 2.5f, 1.6f)
-                Profile.ARMACO_REFERENCE -> floatArrayOf(1.3f, 1.4f, 1.5f)
-                else -> floatArrayOf(1.5f, 1.5f, 1.4f)
+                Profile.CINEMA, Profile.SPATIAL_8D -> floatArrayOf(2.7f, 2.8f, 2.8f)
+                Profile.BASS -> floatArrayOf(3.4f, 2.1f, 2.3f)
+                Profile.VOCAL_STUDIO -> floatArrayOf(1.1f, 3.1f, 2.1f)
+                Profile.ARMACO_REFERENCE -> floatArrayOf(1.9f, 2.0f, 2.2f)
+                else -> floatArrayOf(2.0f, 2.0f, 1.9f)
             }
             val highTrim = if (earGuardEnabled) -1.2f else 0f
             for (b in 0 until 3) {

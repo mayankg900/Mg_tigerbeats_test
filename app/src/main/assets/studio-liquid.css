@@ -413,7 +413,7 @@ html:not(.light-theme) #app {
   background: var(--tb-bg-deep);
 }
 
-html:not(.light-theme) body #v7Deck {
+html:not(.light-theme) body #v01Deck {
   background:
     radial-gradient(circle at 30% 20%, rgba(var(--tb-accent-rgb), 0.18), transparent 56%),
     radial-gradient(circle at 78% 82%, rgba(var(--tb-accent-2-rgb), 0.12), transparent 54%),
@@ -426,13 +426,13 @@ html:not(.light-theme) body #v7Deck {
     0 0 28px rgba(var(--tb-accent-rgb), 0.18);
 }
 
-html:not(.light-theme) body #v7Profiles {
+html:not(.light-theme) body #v01Profiles {
   background: linear-gradient(165deg, var(--tb-surface-1), var(--tb-surface-2));
   border: 1px solid var(--tb-chrome-dim);
   border-radius: var(--tb-radius-card);
 }
 
-html:not(.light-theme) body #v94MainBottomNav {
+html:not(.light-theme) body #v01MainBottomNav {
   background: linear-gradient(180deg, var(--liquid-nav-1), var(--liquid-nav-2));
   border: 1px solid var(--tb-chrome-dim);
   border-top: 1px solid rgba(var(--tb-accent-rgb), 0.40);
@@ -445,9 +445,9 @@ html:not(.light-theme) body #v94MainBottomNav {
 }
 
 /* Screen containment for fast tab switching and smooth scrolling */
-#v7ScreenPlayer,
-#v7ScreenLibrary,
-#v7ScreenYoutube,
+#v01ScreenPlayer,
+#v01ScreenLibrary,
+#v01ScreenYoutube,
 #app {
   contain: layout style;
 }
@@ -466,7 +466,7 @@ html:not(.light-theme) body .vibe-version-btn.active {
 }
 
 body .vibe-version-btn:disabled { opacity: 0.52; }
-body :is(.daw-btn, .vibe-version-btn, .v7-nav-tab):focus-visible {
+body :is(.daw-btn, .vibe-version-btn, .v01-nav-tab):focus-visible {
   outline: 2px solid var(--tb-accent) !important;
   outline-offset: 2px;
 }
@@ -475,18 +475,18 @@ body :is(.daw-btn, .vibe-version-btn, .v7-nav-tab):focus-visible {
   body .vibe-version-btn { min-height: 40px; }
 }
 
-html.low-ram-guard #v7MeshBackdrop,
-body.audio-load-guard #v7MeshBackdrop,
-body.v94-pip-mode #v7MeshBackdrop {
+html.low-ram-guard #v01MeshBackdrop,
+body.audio-load-guard #v01MeshBackdrop,
+body.v01-pip-mode #v01MeshBackdrop {
   animation: none !important;
   opacity: 0.16 !important;
 }
 
 html.low-ram-guard :is(#bgfx, #nova),
 body.audio-load-guard :is(#bgfx, #nova),
-body.v94-pip-mode :is(#bgfx, #nova) { visibility: hidden !important; }
+body.v01-pip-mode :is(#bgfx, #nova) { visibility: hidden !important; }
 
-html.low-ram-guard :is(.v94-wf-bar, .armaco-vinyl-spin),
-body.audio-load-guard :is(.v94-wf-bar, .armaco-vinyl-spin) {
+html.low-ram-guard :is(.v01-wf-bar, .armaco-vinyl-spin),
+body.audio-load-guard :is(.v01-wf-bar, .armaco-vinyl-spin) {
   animation: none !important;
 }

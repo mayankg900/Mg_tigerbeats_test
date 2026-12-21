@@ -11,7 +11,7 @@ function pcmWav(buf, bitDepth = 16, title = 'Master Export', stream = null) {
   const bytesPer = bitDepth / 8, dataSize = len * numCh * bytesPer;
   const blockAlign = numCh * bytesPer, byteRate = sr * blockAlign;
   const info = [
-    ['IART', 'MG Studio DAW V6.0'],
+    ['IART', 'MG Studio DAW v0.1'],
     ['INAM', title],
     ['ICOP', '© MG. All Rights Reserved.']
   ];

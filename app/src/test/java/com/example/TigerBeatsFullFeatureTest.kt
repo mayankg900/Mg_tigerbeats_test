@@ -309,11 +309,11 @@ class TigerBeatsFullFeatureTest {
         assertEquals(200, optionsResp!!.statusCode)
     }
 
-    // ── 5. Hardware DSP Profiles, EarGuard, and Custom Dolby Tuning ────────────────
+    // ── 5. Hardware DSP Profiles, EarGuard, and Custom ARMAC-O Tuning ────────────────
 
     @Test
     fun `ListeningEffects profiles, EarGuard, and CustomTuning compute bounded gains`() {
-        assertEquals(ListeningEffects.Profile.CINEMA, ListeningEffects.Profile.fromId("dolby_cinema"))
+        assertEquals(ListeningEffects.Profile.CINEMA, ListeningEffects.Profile.fromId("armaco_cinema"))
         assertEquals(ListeningEffects.Profile.SLOWED, ListeningEffects.Profile.fromId("slowed_reverb"))
         assertNull(ListeningEffects.Profile.fromId("nonexistent"))
 
@@ -323,7 +323,7 @@ class TigerBeatsFullFeatureTest {
         assertTrue(cinemaHighNoGuard > 0)
         assertEquals(-150, cinemaHighGuard)
 
-        // Custom Dolby tuning boosts low/high bands and clamps extreme input values
+        // Custom ARMAC-O tuning boosts low/high bands and clamps extreme input values
         val custom = ListeningEffects.CustomTuning(bassMb = 900, trebleMb = 200, spatialSendBoost = 0.12f)
         assertTrue(custom.isActive)
         // Bass boost clamped to +450 mB on ORIGINAL (0 mB base)
@@ -424,13 +424,13 @@ class TigerBeatsFullFeatureTest {
             context = ctx,
             title = "Midnight Synth",
             artist = "Armaco",
-            status = "Playing · Dolby Cinema",
+            status = "Playing · ARMAC-O Cinema",
             isPlaying = true
         )
         val prefs = ctx.getSharedPreferences("tigerbeats_widget_state", Context.MODE_PRIVATE)
         assertEquals("Midnight Synth", prefs.getString("title", null))
         assertEquals("Armaco", prefs.getString("artist", null))
-        assertEquals("Playing · Dolby Cinema", prefs.getString("status", null))
+        assertEquals("Playing · ARMAC-O Cinema", prefs.getString("status", null))
         assertTrue(prefs.getBoolean("is_playing", false))
     }
 
@@ -449,11 +449,11 @@ class TigerBeatsFullFeatureTest {
         assertFalse(html.contains("5qap5aO4i9A"))
         // Load-in-Player supports .m4a, .webm, .ogg, .opus, .mp3
         assertTrue(html.contains("mp3|m4a|aac|ogg|opus|webm|wav|flac"))
-        // Built-in themes and V10 polish assets preserved
+        // Built-in themes and v0.1 polish assets preserved
         assertTrue(html.contains("light-theme"))
         assertTrue(html.contains("diwali-theme"))
-        assertTrue(html.contains("studio-liquid-v10-polish.css"))
-        assertTrue(html.contains("armaco-v10-enhancements.js"))
+        assertTrue(html.contains("studio-liquid-polish.css"))
+        assertTrue(html.contains("armaco-enhancements.js"))
     }
 
     private fun fakeWebRequest(url: String, method: String = "GET"): WebResourceRequest =

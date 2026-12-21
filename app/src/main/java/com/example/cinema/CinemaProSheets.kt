@@ -60,7 +60,7 @@ import kotlin.math.roundToInt
  * Pro Modal Sheets for Liquid Cinema:
  * - Tracks & Subtitles (Audio tracks, Subtitle tracks, External SRT/VTT/ASS loader, Size/Delay/Opacity)
  * - Playback Speed (0.25x..4.0x) & A-B Loop pins
- * - Audio Boost (100%..200% LoudnessEnhancer), ARMAC-O System Dolby EQ shortcut, and Sleep Timer
+ * - Audio Boost (100%..200% LoudnessEnhancer), ARMAC-O System EQ shortcut, and Sleep Timer
  * - Network / HLS / DASH / YouTube URL Stream Launcher
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,8 +82,9 @@ fun CinemaProSheets(
     onVolumeBoostChange: (Int) -> Unit,
     onSleepTimerMinutes: (Int) -> Unit,
     onSleepEndOfVideo: (Boolean) -> Unit,
-    onOpenDolbyEq: () -> Unit,
-    onSubmitStreamUrl: (String) -> Unit
+    onOpenArmacoEq: () -> Unit,
+    onSubmitStreamUrl: (String) -> Unit,
+    onOpenWebTheater: ((String) -> Unit)? = null
 ) {
     if (state.activeSheet == CinemaSheet.NONE) return
     val colors = LocalCinemaColors.current
@@ -127,10 +128,11 @@ fun CinemaProSheets(
                     onVolumeBoostChange = onVolumeBoostChange,
                     onSleepTimerMinutes = onSleepTimerMinutes,
                     onSleepEndOfVideo = onSleepEndOfVideo,
-                    onOpenDolbyEq = onOpenDolbyEq
+                    onOpenArmacoEq = onOpenArmacoEq
                 )
                 CinemaSheet.URL_STREAM -> UrlStreamContent(
-                    onSubmitStreamUrl = onSubmitStreamUrl
+                    onSubmitStreamUrl = onSubmitStreamUrl,
+                    onOpenWebTheater = { url -> onOpenWebTheater?.invoke(url) }
                 )
                 CinemaSheet.NONE -> Unit
             }
@@ -422,7 +424,7 @@ private fun AudioAndTimerContent(
     onVolumeBoostChange: (Int) -> Unit,
     onSleepTimerMinutes: (Int) -> Unit,
     onSleepEndOfVideo: (Boolean) -> Unit,
-    onOpenDolbyEq: () -> Unit
+    onOpenArmacoEq: () -> Unit
 ) {
     val colors = LocalCinemaColors.current
     val boostColor = when {
@@ -431,7 +433,7 @@ private fun AudioAndTimerContent(
         else -> colors.accent
     }
 
-    SheetHeader("Audio Boost, Dolby EQ & Sleep", "Hardware LoudnessEnhancer overdrive + ARMAC-O audio link")
+    SheetHeader("Audio Boost, ARMAC-O EQ & Sleep", "Hardware LoudnessEnhancer overdrive + ARMAC-O 3D audio link")
 
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text("Volume Boost", style = MaterialTheme.typography.titleSmall, color = colors.title)
@@ -457,7 +459,7 @@ private fun AudioAndTimerContent(
     )
 
     Button(
-        onClick = onOpenDolbyEq,
+        onClick = onOpenArmacoEq,
         colors = ButtonDefaults.buttonColors(
             containerColor = colors.secondaryAccent.copy(alpha = 0.22f),
             contentColor = colors.secondaryAccent
@@ -466,11 +468,11 @@ private fun AudioAndTimerContent(
         modifier = Modifier
             .fillMaxWidth()
             .height(52.dp)
-            .testTag("cinema_sheet_dolby_eq_button")
+            .testTag("cinema_sheet_armaco_eq_button")
     ) {
         Icon(Icons.Rounded.Equalizer, contentDescription = null, modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(8.dp))
-        Text("Open ARMAC-O System Dolby & Equalizer", fontWeight = FontWeight.Bold)
+        Text("Open ARMAC-O System 3D & Equalizer", fontWeight = FontWeight.Bold)
     }
 
     HorizontalDivider(color = colors.glassBorder)
@@ -516,7 +518,8 @@ private fun AudioAndTimerContent(
 
 @Composable
 private fun UrlStreamContent(
-    onSubmitStreamUrl: (String) -> Unit
+    onSubmitStreamUrl: (String) -> Unit,
+    onOpenWebTheater: (String) -> Unit = {}
 ) {
     val colors = LocalCinemaColors.current
     var urlInput by remember { mutableStateOf("") }
@@ -568,7 +571,33 @@ private fun UrlStreamContent(
             .height(52.dp)
             .testTag("cinema_url_stream_play_button")
     ) {
-        Text("Play Stream Now", fontWeight = FontWeight.Bold)
+        Text("Play Native Stream", fontWeight = FontWeight.Bold)
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    Button(
+        onClick = {
+            val raw = urlInput.trim()
+            val normalized = when {
+                raw.startsWith("https://", true) -> raw
+                raw.startsWith("http://", true) -> "https://" + raw.removePrefix("http://").removePrefix("HTTP://")
+                raw.contains(".") && !raw.contains(" ") -> "https://$raw"
+                else -> "https://m.youtube.com/"
+            }
+            onOpenWebTheater(normalized)
+        },
+        colors = ButtonDefaults.buttonColors(
+            containerColor = colors.glassSurface,
+            contentColor = colors.title
+        ),
+        border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag("cinema_url_open_web_theater_button")
+    ) {
+        Text("Transparent Video-Only Web Theater", fontWeight = FontWeight.SemiBold)
     }
 }
 

@@ -69,7 +69,7 @@ import kotlin.math.roundToInt
 /**
  * Pro Foreground Audio Playback Service (ARMaco MG Edition — Powered by Jetpack Media3 ExoPlayer):
  * - Native Opus, WebM, M4A, FLAC, WAV, MP3, HLS (.m3u8), and DASH playback via OkHttpDataSource.
- * - Hardware 5-band Equalizer + PresetReverb + EarGuard™ + Dolby tuning + LoudnessEnhancer.
+ * - Hardware 5-band Equalizer + PresetReverb + EarGuard™ + ARMAC-O tuning + LoudnessEnhancer.
  * - OuterTune/ReVanced superpowers: Skip Silence, Sleep Timer with 5s fade-out, SponsorBlock
  *   automatic non-music/sponsor segment skipping, real ID3/YouTube artwork, automatic failover
  *   to backup stream URL, live progress sync, and Home-Screen Widget sync.
@@ -679,7 +679,7 @@ class ArmacoPlaybackService : Service() {
                 applyVolume()
                 if (player != null) updateMediaSessionAndNotification()
             }
-            ACTION_DOLBY_TUNING -> {
+            ACTION_ARMACO_TUNING -> {
                 val enabled = intent.getBooleanExtra("enabled", true)
                 val bass = intent.getIntExtra("bass", 0).coerceIn(-12, 12)
                 val treble = intent.getIntExtra("treble", 0).coerceIn(-12, 12)
@@ -1530,7 +1530,7 @@ class ArmacoPlaybackService : Service() {
             val metaBuilder = MediaMetadataCompat.Builder()
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
                 .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
-                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "MGarmac-o · $eqTag")
+                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "MG ARMAC-O · $eqTag")
                 .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
                 .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, effectiveArt)
                 .putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, effectiveArt)
@@ -1565,17 +1565,21 @@ class ArmacoPlaybackService : Service() {
         val wStatus = if (playing) "Playing" else if (ready) "Paused" else "Buffering"
         val wPlaying = playing
         val wArt = currentArtwork
-        bgExecutor.execute {
-            try {
-                TigerBeatsStudioWidgetProvider.updateAllWidgets(
-                    appCtx,
-                    wTitle,
-                    wArtist,
-                    wStatus,
-                    wPlaying,
-                    wArt
-                )
-            } catch (_: Exception) {}
+        if (!bgExecutor.isShutdown) {
+            runCatching {
+                bgExecutor.execute {
+                    try {
+                        TigerBeatsStudioWidgetProvider.updateAllWidgets(
+                            appCtx,
+                            wTitle,
+                            wArtist,
+                            wStatus,
+                            wPlaying,
+                            wArt
+                        )
+                    } catch (_: Exception) {}
+                }
+            }
         }
     }
 
@@ -1605,7 +1609,7 @@ class ArmacoPlaybackService : Service() {
             .setSmallIcon(R.drawable.ic_stat_tigerbeats)
             .setContentTitle(title)
             .setContentText(artist)
-            .setSubText("MGarmac-o · $badgeTag")
+            .setSubText("MG ARMAC-O · $badgeTag")
             .setColor(themeSpec.accentColor)
             .setColorized(true)
             .setLargeIcon(effectiveArt)
@@ -1637,7 +1641,7 @@ class ArmacoPlaybackService : Service() {
                 )
         } else {
             // Android 7.1 – Android 11: Custom Liquid 3D Media Notification bar with rounded artwork,
-            // theme-synced accents, MGarmac-o DSP badge, and API 25-safe pre-tinted PNG transport controls.
+            // theme-synced accents, MG ARMAC-O DSP badge, and API 25-safe pre-tinted PNG transport controls.
             val roundedSmall = try {
                 LiquidThemePalette.createRoundedBitmap(effectiveArt, 128, 24f)
             } catch (_: Throwable) {
@@ -1728,7 +1732,7 @@ class ArmacoPlaybackService : Service() {
                 MediaMetadataCompat.Builder()
                     .putString(MediaMetadataCompat.METADATA_KEY_TITLE, webAudioTitle)
                     .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, webAudioArtist)
-                    .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "MGarmac-o · Studio Mix")
+                    .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "MG ARMAC-O · Studio Mix")
                     .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, effectiveArt)
                     .putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, effectiveArt)
                     .build()
@@ -1738,7 +1742,7 @@ class ArmacoPlaybackService : Service() {
             title = webAudioTitle,
             artist = webAudioArtist,
             badgeTag = "Studio Mix",
-            engineDetail = "MGarmac-o DAW Live Mix",
+            engineDetail = "MG ARMAC-O DAW Live Mix",
             playing = true,
             effectiveArt = effectiveArt,
             themeSpec = themeSpec,
@@ -1933,7 +1937,7 @@ class ArmacoPlaybackService : Service() {
         const val ACTION_RATE = "com.example.ACTION_RATE"
         const val ACTION_EARGUARD = "com.example.ACTION_EARGUARD"
         const val ACTION_NOISE_CANCEL = "com.example.ACTION_NOISE_CANCEL"
-        const val ACTION_DOLBY_TUNING = "com.example.ACTION_DOLBY_TUNING"
+        const val ACTION_ARMACO_TUNING = "com.example.ACTION_ARMACO_TUNING"
         const val ACTION_SKIP_SILENCE = "com.example.ACTION_SKIP_SILENCE"
         const val ACTION_LOUDNESS_BOOST = "com.example.ACTION_LOUDNESS_BOOST"
         const val ACTION_SLEEP_TIMER = "com.example.ACTION_SLEEP_TIMER"

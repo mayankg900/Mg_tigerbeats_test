@@ -668,9 +668,9 @@ class ConversionService : Service() {
             raw.file.delete()
             DownloadedMedia(dest, raw.title, mimeForExtension(fmt), fmt)
         } else {
-            // Preserve playable M4A/MP3 raw download if FFmpeg binary is unavailable on an exotic ABI
-            Log.w("TigerBeats", "FFmpeg stage skipped (${SealYtDlpEngine.getLastFfmpegError()}); keeping ${raw.extension}")
-            raw
+            val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder failed with no stderr output" }
+            Log.w("TigerBeats", "FFmpeg audio transcode failed ($fmt): $ffErr")
+            throw IllegalStateException("FFmpeg transcode to ${fmt.uppercase(Locale.ROOT)} failed: $ffErr")
         }
     }
 
@@ -772,8 +772,9 @@ class ConversionService : Service() {
             raw.file.delete()
             DownloadedMedia(dest, raw.title, "video/mp4", "mp4")
         } else {
-            Log.w("TigerBeats", "FFmpeg MP4 remux skipped (${SealYtDlpEngine.getLastFfmpegError()}); keeping ${raw.extension}")
-            raw
+            val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder failed with no stderr output" }
+            Log.w("TigerBeats", "FFmpeg MP4 transcode failed: $ffErr")
+            throw IllegalStateException("FFmpeg transcode to MP4 failed: $ffErr")
         }
     }
 
@@ -1975,7 +1976,7 @@ class ConversionService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(text)
-            .setSubText("MGarmac-o · yt-dlp × FFmpeg")
+            .setSubText("MG ARMAC-O · yt-dlp × FFmpeg")
             .setSmallIcon(R.drawable.ic_stat_tigerbeats)
             .setLargeIcon(LiquidThemePalette.createFallbackArtwork(this, themeSpec))
             .setColor(themeSpec.accentColor)

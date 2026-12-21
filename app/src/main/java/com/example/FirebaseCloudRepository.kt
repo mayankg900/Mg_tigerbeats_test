@@ -34,7 +34,7 @@ data class UserStudioProfile(
     val email: String? = null,
     val photoUrl: String? = null,
     val activeTheme: String = "obsidian-fury",
-    val listeningProfile: String = "dolby_cinema",
+    val listeningProfile: String = "armaco_cinema",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -46,7 +46,7 @@ data class StudioCloudBackup(
     val userId: String = "",
     val title: String = "Primary Studio Backup",
     val activeTheme: String = "obsidian-fury",
-    val listeningProfile: String = "dolby_cinema",
+    val listeningProfile: String = "armaco_cinema",
     val favoriteCount: Long = 0L,
     val playlistCount: Long = 0L,
     val payload: String = "{}",
@@ -60,7 +60,7 @@ data class StudioPreset(
     @DocumentId val id: String = "",
     val userId: String = "",
     val name: String = "",
-    val profileId: String = "dolby_cinema",
+    val profileId: String = "armaco_cinema",
     val bass: Long = 0L,
     val treble: Long = 0L,
     val spatial: Long = 800L,
@@ -119,7 +119,7 @@ class FirebaseCloudRepository(
             val safeEmail = email?.trim()?.takeIf { it.isNotBlank() }?.take(120)
             val safePhoto = photoUrl?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) }?.take(500)
             val safeTheme = activeTheme.trim().ifBlank { "obsidian-fury" }.take(40)
-            val safeProfile = listeningProfile.trim().ifBlank { "dolby_cinema" }.take(40)
+            val safeProfile = listeningProfile.trim().ifBlank { "armaco_cinema" }.take(40)
 
             val docRef = db.collection("users").document(uid)
             val updates = mapOf<String, Any?>(
@@ -354,7 +354,7 @@ class FirebaseCloudRepository(
         val path = "users/$uid/presets/$safeId"
         return try {
             val safeName = name.trim().ifBlank { "Custom Preset" }.take(80)
-            val safeProfile = profileId.trim().ifBlank { "dolby_cinema" }.take(40)
+            val safeProfile = profileId.trim().ifBlank { "armaco_cinema" }.take(40)
             val safeBass = bass.coerceIn(-1000, 1000).toLong()
             val safeTreble = treble.coerceIn(-1000, 1000).toLong()
             val safeSpatial = spatial.coerceIn(0, 1000).toLong()

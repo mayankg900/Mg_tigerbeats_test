@@ -46,7 +46,7 @@ class TigerBeatsMiniWidgetProvider : AppWidgetProvider() {
         try {
             val prefs = appCtx.getSharedPreferences(TigerBeatsStudioWidgetProvider.PREFS_WIDGET, Context.MODE_PRIVATE)
             val title = prefs.getString("title", "TigerBeats Studio") ?: "TigerBeats Studio"
-            val artist = prefs.getString("artist", "MGarmac-o Edition") ?: "MGarmac-o Edition"
+            val artist = prefs.getString("artist", "MG ARMAC-O Edition") ?: "MG ARMAC-O Edition"
             val isPlaying = prefs.getBoolean("is_playing", false)
             val spec = LiquidThemePalette.forContext(appCtx)
             val views = buildMiniRemoteViews(appCtx, title, artist, isPlaying, TigerBeatsStudioWidgetProvider.latestArtwork(), spec)

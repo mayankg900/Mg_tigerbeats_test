@@ -48,7 +48,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.LiquidThemePalette
-import com.tigerbeats.systemdolby.SystemDolbyActivity
+import com.tigerbeats.armaco.SystemArmacoActivity
 import kotlinx.coroutines.delay
 
 /**
@@ -135,8 +135,8 @@ class CinemaPlayerActivity : ComponentActivity() {
                     onLoadExternalSubtitle = {
                         externalSubLauncher.launch(arrayOf("*/*"))
                     },
-                    onOpenDolbyEq = {
-                        startActivity(Intent(this, SystemDolbyActivity::class.java))
+                    onOpenArmacoEq = {
+                        startActivity(Intent(this, SystemArmacoActivity::class.java))
                     },
                     onEnterPip = { enterPipModeCompat() },
                     onEnterBackgroundAudio = {
@@ -423,7 +423,7 @@ private fun CinemaRootScreen(
     onPickVideo: () -> Unit,
     onBrowseFiles: () -> Unit,
     onLoadExternalSubtitle: () -> Unit,
-    onOpenDolbyEq: () -> Unit,
+    onOpenArmacoEq: () -> Unit,
     onEnterPip: () -> Unit,
     onEnterBackgroundAudio: () -> Unit,
     onRotateScreen: () -> Unit,
@@ -443,12 +443,13 @@ private fun CinemaRootScreen(
     val state by CinemaPlayerController.uiState.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    val isPlayingScreen = state.currentVideo != null || state.isResolvingStream
+    val isWebTheater = state.isWebTheaterMode && !state.webTheaterUrl.isNullOrBlank()
+    val isPlayingScreen = !isWebTheater && (state.currentVideo != null || state.isResolvingStream)
     var hudVisible by remember { mutableStateOf(true) }
     var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    LaunchedEffect(isPlayingScreen) {
-        onUpdateSystemBars(isPlayingScreen)
+    LaunchedEffect(isPlayingScreen, isWebTheater) {
+        onUpdateSystemBars(isPlayingScreen || isWebTheater)
         if (isPlayingScreen) {
             hudVisible = true
             lastInteractionMs = System.currentTimeMillis()
@@ -468,9 +469,10 @@ private fun CinemaRootScreen(
         }
     }
 
-    BackHandler(enabled = isPlayingScreen || state.activeSheet != CinemaSheet.NONE) {
+    BackHandler(enabled = isWebTheater || isPlayingScreen || state.activeSheet != CinemaSheet.NONE) {
         when {
             state.activeSheet != CinemaSheet.NONE -> CinemaPlayerController.setActiveSheet(CinemaSheet.NONE)
+            isWebTheater -> CinemaPlayerController.closeWebTheater()
             state.isLocked -> {
                 hudVisible = true
                 lastInteractionMs = System.currentTimeMillis()
@@ -484,7 +486,20 @@ private fun CinemaRootScreen(
         }
     }
 
-    if (!isPlayingScreen) {
+    if (isWebTheater) {
+        CinemaWebTheater(
+            initialUrl = state.webTheaterUrl.orEmpty(),
+            onBack = { CinemaPlayerController.closeWebTheater() },
+            onTryNativeStream = { url ->
+                CinemaPlayerController.openVideo(
+                    context = context,
+                    uri = Uri.parse(url),
+                    sourceTag = "YouTube",
+                    resumeFromSaved = false
+                )
+            }
+        )
+    } else if (!isPlayingScreen) {
         CinemaHubScreen(
             state = state,
             onBack = onFinishActivity,
@@ -492,7 +507,7 @@ private fun CinemaRootScreen(
             onPickVideo = onPickVideo,
             onBrowseFiles = onBrowseFiles,
             onOpenUrlStream = { CinemaPlayerController.setActiveSheet(CinemaSheet.URL_STREAM) },
-            onOpenDolbyEq = onOpenDolbyEq,
+            onOpenArmacoEq = onOpenArmacoEq,
             onCycleAspect = { CinemaPlayerController.cycleAspectMode() },
             onPlayItem = { item ->
                 CinemaPlayerController.openVideo(
@@ -504,6 +519,9 @@ private fun CinemaRootScreen(
             },
             onRemoveRecent = { item ->
                 CinemaPlayerController.removeHistoryItem(context, item.uri)
+            },
+            onOpenWebTheater = {
+                CinemaPlayerController.openYouTubeWebTheater("https://m.youtube.com/")
             }
         )
     } else {
@@ -603,7 +621,7 @@ private fun CinemaRootScreen(
                 onEnterBackgroundAudio = onEnterBackgroundAudio,
                 onToggleCodecStats = { CinemaPlayerController.toggleCodecStats() },
                 onRotateScreen = onRotateScreen,
-                onOpenDolbyEq = onOpenDolbyEq,
+                onOpenArmacoEq = onOpenArmacoEq,
                 onRetryError = {
                     val v = state.currentVideo
                     if (v != null) {
@@ -611,6 +629,9 @@ private fun CinemaRootScreen(
                     } else {
                         CinemaPlayerController.dismissError()
                     }
+                },
+                onOpenWebTheater = {
+                    CinemaPlayerController.openYouTubeWebTheater(state.lastFailedStreamUrl)
                 }
             )
         }
@@ -634,9 +655,9 @@ private fun CinemaRootScreen(
         onVolumeBoostChange = { CinemaPlayerController.setVolumeBoostPercent(it) },
         onSleepTimerMinutes = { CinemaPlayerController.setSleepTimerMinutes(it) },
         onSleepEndOfVideo = { CinemaPlayerController.setSleepEndOfVideo(it) },
-        onOpenDolbyEq = {
+        onOpenArmacoEq = {
             CinemaPlayerController.setActiveSheet(CinemaSheet.NONE)
-            onOpenDolbyEq()
+            onOpenArmacoEq()
         },
         onSubmitStreamUrl = { url ->
             CinemaPlayerController.openVideo(
@@ -645,6 +666,9 @@ private fun CinemaRootScreen(
                 sourceTag = "Stream",
                 resumeFromSaved = false
             )
+        },
+        onOpenWebTheater = { url ->
+            CinemaPlayerController.openYouTubeWebTheater(url)
         }
     )
 }

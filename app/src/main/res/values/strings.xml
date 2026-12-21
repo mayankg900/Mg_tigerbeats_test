@@ -40,4 +40,6 @@
     <string name="auth_skip_for_now">Continue without signing in</string>
     <string name="auth_browser_sign_in_cta">Sign in via Browser (Phone Fallback)</string>
     <string name="cinema_player_label">Liquid Cinema</string>
+    <string name="qs_tile_mgarmaco_label">MG ARMAC-O</string>
+    <string name="qs_tile_preset_label">ARMAC-O Preset</string>
 </resources>

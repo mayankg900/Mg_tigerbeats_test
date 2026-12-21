@@ -1,4 +1,4 @@
-package com.tigerbeats.systemdolby
+package com.tigerbeats.armaco
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -27,7 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
  * Self-contained 1-screen host Activity for the MGarmac-o whole-device audio engine panel.
  * Can be launched from any button or notification tap without altering existing app navigation.
  */
-class SystemDolbyActivity : ComponentActivity() {
+class SystemArmacoActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,24 +36,28 @@ class SystemDolbyActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
-        SystemDolbyEngine.initialize(this)
+        SystemArmacoEngine.initialize(this)
 
+        val themeSpec = com.example.LiquidThemePalette.forContext(this)
         setContent {
+            val accent = Color(themeSpec.accentColor)
+            val bg = if (themeSpec.isLightSystemBars) Color(0xFF0C1220) else Color(themeSpec.windowBgColor)
+            val surface = if (themeSpec.isLightSystemBars) Color(0xFF141B2D) else Color(themeSpec.surfaceStartColor)
             val darkScheme = darkColorScheme(
-                primary = Color(0xFF38BDF8),
-                background = Color(0xFF070B14),
-                surface = Color(0xFF0C1220),
+                primary = accent,
+                background = bg,
+                surface = surface,
                 onBackground = Color(0xFFF1F5F9),
                 onSurface = Color(0xFFF1F5F9)
             )
             MaterialTheme(colorScheme = darkScheme) {
                 Scaffold(
-                    containerColor = Color(0xFF0C1220),
+                    containerColor = surface,
                     topBar = {
                         TopAppBar(
                             title = {
                                 Text(
-                                    text = "MGarmac-o System Audio",
+                                    text = "MG ARMAC-O Audio",
                                     fontWeight = FontWeight.Bold
                                 )
                             },
@@ -76,7 +80,7 @@ class SystemDolbyActivity : ComponentActivity() {
                         )
                     }
                 ) { innerPadding ->
-                    SystemDolbyControlContent(
+                    SystemArmacoControlContent(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)

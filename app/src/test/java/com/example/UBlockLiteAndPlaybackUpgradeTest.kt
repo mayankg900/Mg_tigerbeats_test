@@ -78,4 +78,19 @@ class UBlockLiteAndPlaybackUpgradeTest {
         assertEquals("9 years ago", first.getString("publishedText"))
         assertEquals(208L, first.getLong("duration"))
     }
+
+    @Test
+    fun uBlockLiteFastAllowsStaticCdnAssetsAndNormalizesPlaybackSpeed() {
+        val cfg = UBlockLiteEngine.Config(enabled = true, mode = UBlockLiteEngine.FilterMode.COMPLETE)
+        assertFalse(UBlockLiteEngine.evaluateRequest("https://i.ytimg.com/vi/K4DyBUG242c/mqdefault.jpg", "https://m.youtube.com/watch?v=K4DyBUG242c", cfg).blocked)
+        assertFalse(UBlockLiteEngine.evaluateRequest("https://yt3.ggpht.com/ytc/avatar=s88-c-k-c0x00ffffff-no-rj", "https://m.youtube.com/", cfg).blocked)
+        assertFalse(UBlockLiteEngine.evaluateRequest("https://fonts.gstatic.com/s/roboto/v30/KFOmCnqEu92Fr1Mu4mxK.woff2", "https://m.youtube.com/", cfg).blocked)
+        assertTrue(UBlockLiteEngine.evaluateRequest("https://www.youtube.com/youtubei/v1/log_event?alt=json", "https://m.youtube.com/", cfg).blocked)
+
+        assertEquals(1.0f, YouTubeActivity.normalizePlaybackSpeed(Float.NaN), 0.001f)
+        assertEquals(0.75f, YouTubeActivity.normalizePlaybackSpeed(0.25f), 0.001f)
+        assertEquals(1.25f, YouTubeActivity.normalizePlaybackSpeed(1.24f), 0.001f)
+        assertEquals(1.5f, YouTubeActivity.normalizePlaybackSpeed(1.55f), 0.001f)
+        assertEquals(2.0f, YouTubeActivity.normalizePlaybackSpeed(4.0f), 0.001f)
+    }
 }

@@ -98,10 +98,11 @@ fun CinemaHubScreen(
     onPickVideo: () -> Unit,
     onBrowseFiles: () -> Unit,
     onOpenUrlStream: () -> Unit,
-    onOpenDolbyEq: () -> Unit,
+    onOpenArmacoEq: () -> Unit,
     onCycleAspect: () -> Unit,
     onPlayItem: (CinemaVideoItem) -> Unit,
-    onRemoveRecent: (CinemaVideoItem) -> Unit
+    onRemoveRecent: (CinemaVideoItem) -> Unit,
+    onOpenWebTheater: (() -> Unit)? = null
 ) {
     val colors = LocalCinemaColors.current
     val geminiBlackBlueBackdrop = Brush.verticalGradient(
@@ -224,7 +225,7 @@ fun CinemaHubScreen(
             item(key = "header") {
                 FloatingLiquidTopBar(
                     onBack = onBack,
-                    onOpenDolbyEq = onOpenDolbyEq,
+                    onOpenArmacoEq = onOpenArmacoEq,
                     onRefresh = onRefresh
                 )
             }
@@ -270,7 +271,7 @@ fun CinemaHubScreen(
                             color = Color.White
                         )
                         Text(
-                            text = "4K Hardware Decoder · MX Gestures · ARMAC-O Dolby",
+                            text = "4K Hardware Decoder · MX Gestures · ARMAC-O 3D",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFC8DAEE),
                             maxLines = 1,
@@ -339,11 +340,80 @@ fun CinemaHubScreen(
             item(key = "studio_controls_grid") {
                 CinemaStudioControlGrid(
                     state = state,
-                    onOpenDolbyEq = onOpenDolbyEq,
+                    onOpenArmacoEq = onOpenArmacoEq,
                     onOpenUrlStream = onOpenUrlStream,
                     onCycleAspect = onCycleAspect,
                     onPickVideo = onPickVideo
                 )
+            }
+
+            if (onOpenWebTheater != null) {
+                item(key = "web_theater_banner") {
+                    LiquidGlassContainer(
+                        shape = RoundedCornerShape(22.dp),
+                        fillBrush = Brush.horizontalGradient(
+                            listOf(Color(0xC20D2448), Color(0xC4161E3A), Color(0xC2091A38))
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable(onClick = onOpenWebTheater)
+                            .testTag("cinema_hub_web_theater_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF0EA5E9).copy(alpha = 0.22f))
+                                    .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Movie,
+                                    contentDescription = "YouTube Transparent Web Theater",
+                                    tint = Color(0xFF7DD3FC),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "YouTube Web Theater",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "Video-only transparent mode · hides comments, bars & clutter",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFA8CCF0),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0xFF38BDF8).copy(alpha = 0.20f))
+                                    .border(0.8.dp, Color(0xFF7DD3FC).copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                            ) {
+                                Text(
+                                    text = "OPEN",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFE0F2FE),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // TigerBeats Video Vault (Downloaded MP4s or Refined Liquid Glass Vault Stage)
@@ -430,7 +500,7 @@ private fun LiquidGlassContainer(
 @Composable
 private fun CinemaStudioControlGrid(
     state: CinemaUiState,
-    onOpenDolbyEq: () -> Unit,
+    onOpenArmacoEq: () -> Unit,
     onOpenUrlStream: () -> Unit,
     onCycleAspect: () -> Unit,
     onPickVideo: () -> Unit
@@ -445,13 +515,13 @@ private fun CinemaStudioControlGrid(
         ) {
             GeminiControlTile(
                 icon = Icons.Rounded.Equalizer,
-                title = "Dolby Spatial",
-                subtitle = "ARMAC-O EQ",
+                title = "ARMAC-O 3D",
+                subtitle = "Spatial EQ",
                 badge = "LIVE",
                 glowColor = Color(0xFF38BDF8),
-                testTag = "cinema_grid_dolby_tile",
+                testTag = "cinema_grid_armaco_tile",
                 modifier = Modifier.weight(1f),
-                onClick = onOpenDolbyEq
+                onClick = onOpenArmacoEq
             )
             GeminiControlTile(
                 icon = Icons.Rounded.Link,
@@ -666,7 +736,7 @@ private fun GeminiLiquidVaultCard(
 @Composable
 private fun FloatingLiquidTopBar(
     onBack: () -> Unit,
-    onOpenDolbyEq: () -> Unit,
+    onOpenArmacoEq: () -> Unit,
     onRefresh: () -> Unit
 ) {
     val colors = LocalCinemaColors.current
@@ -692,8 +762,8 @@ private fun FloatingLiquidTopBar(
                 modifier = Modifier
                     .height(48.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .clickable(onClick = onOpenDolbyEq)
-                    .testTag("cinema_hub_dolby_button")
+                    .clickable(onClick = onOpenArmacoEq)
+                    .testTag("cinema_hub_armaco_button")
             ) {
                 Row(
                     modifier = Modifier
@@ -704,12 +774,12 @@ private fun FloatingLiquidTopBar(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Equalizer,
-                        contentDescription = "Open ARMAC-O System Dolby Equalizer",
+                        contentDescription = "Open ARMAC-O System Equalizer",
                         tint = colors.secondaryAccent,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Dolby EQ",
+                        text = "ARMAC-O EQ",
                         style = MaterialTheme.typography.labelLarge,
                         color = Color(0xFFF2F7FF)
                     )

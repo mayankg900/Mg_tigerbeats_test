@@ -74,8 +74,19 @@ object UBlockLiteEngine {
     private var cachedConfig: Config = Config()
     @Volatile
     private var initialized = false
+    @Volatile
+    private var cachedPageHostPair: Pair<String, String>? = null
     private val sessionBlocked = AtomicInteger(0)
     private val lifetimeBlocked = AtomicLong(0L)
+
+    // Pure thumbnail / avatar / font CDNs — zero ad/tracker payloads, safe O(1) fast-allow in hot path
+    private val STATIC_ALLOW_CDN_HOSTS = setOf(
+        "i.ytimg.com",
+        "yt3.ggpht.com",
+        "yt3.googleusercontent.com",
+        "fonts.gstatic.com",
+        "fonts.googleapis.com"
+    )
 
     // URL Tracking Parameters stripped automatically before navigation (excluding OAuth/auth URLs)
     private val TRACKING_QUERY_PARAMS = setOf(
@@ -500,12 +511,17 @@ object UBlockLiteEngine {
 
     /**
      * Evaluates a network URL against active uBlock Origin Lite declarative rules.
-     * Safe for high-frequency calls from WebViewClient.shouldInterceptRequest.
+     * Optimized for high-frequency calls from WebViewClient.shouldInterceptRequest.
      */
     fun evaluateRequest(rawUrl: String?, pageUrlOrHost: String? = null, config: Config = cachedConfig): BlockDecision {
         if (rawUrl.isNullOrBlank() || !config.enabled) return BlockDecision(false)
-        if (!pageUrlOrHost.isNullOrBlank()) {
-            val pageHost = normalizeHost(pageUrlOrHost)
+        if (!pageUrlOrHost.isNullOrBlank() && config.pausedHosts.isNotEmpty()) {
+            val cached = cachedPageHostPair
+            val pageHost = if (cached != null && cached.first == pageUrlOrHost) {
+                cached.second
+            } else {
+                normalizeHost(pageUrlOrHost).also { cachedPageHostPair = pageUrlOrHost to it }
+            }
             if (pageHost.isNotEmpty() && config.pausedHosts.contains(pageHost)) {
                 return BlockDecision(false)
             }
@@ -513,22 +529,32 @@ object UBlockLiteEngine {
 
         val lower = rawUrl.lowercase(Locale.ROOT)
         val host = extractRawHost(lower)
+        if (host.isNotEmpty() && STATIC_ALLOW_CDN_HOSTS.contains(host)) {
+            return BlockDecision(false)
+        }
+
+        val isYtOrGoogleOrGooglevideo = host.endsWith("youtube.com") ||
+            host.endsWith("google.com") ||
+            host.endsWith("googlevideo.com")
 
         // 1) ARMAC-O Ad Shield Video & Stream Ad Rules
         if (config.ublockYouTube) {
             if (host.isNotEmpty() && matchesHostSet(host, YOUTUBE_AD_HOSTS)) {
                 return BlockDecision(true, "ARMAC-O Ad Shield", host)
             }
-            for (pathRule in YOUTUBE_AD_PATHS) {
-                if (lower.contains(pathRule)) {
-                    return BlockDecision(true, "ARMAC-O Ad Shield", pathRule)
+            if (isYtOrGoogleOrGooglevideo) {
+                for (pathRule in YOUTUBE_AD_PATHS) {
+                    if (lower.contains(pathRule)) {
+                        return BlockDecision(true, "ARMAC-O Ad Shield", pathRule)
+                    }
                 }
-            }
-            if (lower.contains("googlevideo.com/videoplayback") &&
-                (lower.contains("&oad=") || lower.contains("?oad=") || lower.contains("adformat=") ||
-                    lower.contains("&ad_type=") || lower.contains("is_ad=1") || lower.contains("&adurl="))
-            ) {
-                return BlockDecision(true, "ARMAC-O Ad Shield", "googlevideo:adformat")
+                if (host.endsWith("googlevideo.com") &&
+                    lower.contains("googlevideo.com/videoplayback") &&
+                    (lower.contains("&oad=") || lower.contains("?oad=") || lower.contains("adformat=") ||
+                        lower.contains("&ad_type=") || lower.contains("is_ad=1") || lower.contains("&adurl="))
+                ) {
+                    return BlockDecision(true, "ARMAC-O Ad Shield", "googlevideo:adformat")
+                }
             }
         }
 
@@ -542,9 +568,15 @@ object UBlockLiteEngine {
             if (host.isNotEmpty() && matchesHostSet(host, EASYPRIVACY_HOSTS)) {
                 return BlockDecision(true, "EasyPrivacy", host)
             }
-            for (pathRule in PRIVACY_PATHS) {
-                if (lower.contains(pathRule)) {
-                    return BlockDecision(true, "EasyPrivacy", pathRule)
+            if (host.endsWith("youtube.com") ||
+                host == "play.google.com" ||
+                host.endsWith("facebook.com") ||
+                lower.contains("/collect")
+            ) {
+                for (pathRule in PRIVACY_PATHS) {
+                    if (lower.contains(pathRule)) {
+                        return BlockDecision(true, "EasyPrivacy", pathRule)
+                    }
                 }
             }
         }

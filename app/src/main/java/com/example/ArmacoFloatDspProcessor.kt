@@ -125,7 +125,7 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
     private val eqBands = Array(EQ_FREQS.size) { StereoBiquad() }
     private var eqEnabled = false
 
-    // Stage 4.5: MGarmac-o Upward Dynamic Rise Leveler + Psychoacoustic Sub-Bass Harmonic Warmth
+    // Stage 4.5: MG ARMAC-O Upward Dynamic Rise Leveler + Psychoacoustic Sub-Bass Harmonic Warmth
     private val bassExciterLp = MonoBiquad()
     private var bassWarmthMix = 0.0f
     private var dynamicRiseMaxGain = 1.0f
@@ -578,32 +578,32 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
         }
         eqEnabled = anyEqActive
 
-        // Stage 4.5: MGarmac-o Upward Dynamic Rise & Sub-Bass Harmonic Exciter
+        // Stage 4.5: MG ARMAC-O Upward Dynamic Rise & Sub-Bass Harmonic Exciter
         bassExciterLp.setLowPass(sr, 125f, 0.7071f)
         riseAttackCoef = (1.0 - exp(-1.0 / (0.018 * sr))).toFloat()
         riseReleaseCoef = (1.0 - exp(-1.0 / (0.180 * sr))).toFloat()
 
-        val bassExtra = if (cfg.tuning.bassMb > 0) (cfg.tuning.bassMb / 450f) * 0.08f else 0f
+        val bassExtra = if (cfg.tuning.bassMb > 0) (cfg.tuning.bassMb / 450f) * 0.09f else 0f
         bassWarmthMix = when (cfg.profile) {
             ListeningEffects.Profile.ORIGINAL -> if (cfg.tuning.bassMb > 100) bassExtra else 0f
-            ListeningEffects.Profile.ARMACO_REFERENCE -> (0.09f + bassExtra).coerceAtMost(0.24f)
-            ListeningEffects.Profile.CINEMA, ListeningEffects.Profile.SPATIAL_8D -> (0.14f + bassExtra).coerceAtMost(0.26f)
-            ListeningEffects.Profile.BASS -> (0.22f + bassExtra).coerceAtMost(0.30f)
-            ListeningEffects.Profile.SLOWED -> (0.16f + bassExtra).coerceAtMost(0.26f)
-            ListeningEffects.Profile.VOCAL_STUDIO -> 0.04f
-            else -> (0.10f + bassExtra).coerceAtMost(0.24f)
+            ListeningEffects.Profile.ARMACO_REFERENCE -> (0.13f + bassExtra).coerceAtMost(0.28f)
+            ListeningEffects.Profile.CINEMA, ListeningEffects.Profile.SPATIAL_8D -> (0.18f + bassExtra).coerceAtMost(0.30f)
+            ListeningEffects.Profile.BASS -> (0.26f + bassExtra).coerceAtMost(0.34f)
+            ListeningEffects.Profile.SLOWED -> (0.20f + bassExtra).coerceAtMost(0.30f)
+            ListeningEffects.Profile.VOCAL_STUDIO -> 0.05f
+            else -> (0.13f + bassExtra).coerceAtMost(0.27f)
         }
 
         val riseDb = when (cfg.profile) {
             ListeningEffects.Profile.ORIGINAL -> 0.0f
-            ListeningEffects.Profile.ARMACO_REFERENCE -> 2.0f
-            ListeningEffects.Profile.CINEMA -> 3.0f
-            ListeningEffects.Profile.SPATIAL_8D -> 3.0f
-            ListeningEffects.Profile.BASS -> 3.2f
-            ListeningEffects.Profile.VOCAL_STUDIO -> 2.5f
-            ListeningEffects.Profile.SLOWED -> 2.4f
-            ListeningEffects.Profile.LOFI -> 1.8f
-            ListeningEffects.Profile.NIGHTCORE -> 2.0f
+            ListeningEffects.Profile.ARMACO_REFERENCE -> 2.5f
+            ListeningEffects.Profile.CINEMA -> 3.6f
+            ListeningEffects.Profile.SPATIAL_8D -> 3.6f
+            ListeningEffects.Profile.BASS -> 3.8f
+            ListeningEffects.Profile.VOCAL_STUDIO -> 2.9f
+            ListeningEffects.Profile.SLOWED -> 2.8f
+            ListeningEffects.Profile.LOFI -> 2.1f
+            ListeningEffects.Profile.NIGHTCORE -> 2.4f
         }
         val effectiveRiseDb = if (cfg.earGuardEnabled) riseDb * 0.65f else riseDb
         dynamicRiseMaxGain = if (effectiveRiseDb > 0.05f) {
@@ -631,10 +631,10 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
             spatialHaloMix = if (desiredVirt > 0.20f) (desiredVirt * 0.08f).coerceAtMost(0.08f) else 0.0f
             crossfeedMix = 0.0f
         } else {
-            // Headphones / Wired DAC / Bluetooth: expansive holographic Dolby 3D soundstage
-            stereoWidth = (1.0f + desiredVirt * 0.62f).coerceIn(1.0f, 1.62f)
-            spatialHaloMix = if (desiredVirt > 0.15f) (desiredVirt * 0.16f).coerceAtMost(0.16f) else 0.0f
-            crossfeedMix = if (desiredVirt > 0.20f) (0.025f + desiredVirt * 0.02f) else 0.0f
+            // Headphones / Wired DAC / Bluetooth: expansive holographic ARMAC-O 3D soundstage
+            stereoWidth = (1.0f + desiredVirt * 0.68f).coerceIn(1.0f, 1.68f)
+            spatialHaloMix = if (desiredVirt > 0.14f) (desiredVirt * 0.18f).coerceAtMost(0.18f) else 0.0f
+            crossfeedMix = if (desiredVirt > 0.20f) (0.025f + desiredVirt * 0.022f) else 0.0f
         }
 
         // Loudness boost & clean headroom (in 32-bit float; -1.0 dBTP true-peak limiter catches every overshoot)
@@ -745,8 +745,8 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
         fun setLowPass(sr: Float, freq: Float, q: Float) {
             bypass = false
             val w0 = 2.0 * PI * (freq.coerceIn(10f, sr * 0.45f) / sr)
-            val cosW = cos(w0); val alpha = sin(w0) / (2.0 * q)
-            val a0 = 1.0 + alpha
+            val cosW = cos(w0); val alpha = sin(w0) / (2.0 * q.coerceAtLeast(0.05f))
+            val a0 = (1.0 + alpha).coerceAtLeast(1e-6)
             b0 = ((1.0 - cosW) * 0.5 / a0).toFloat()
             b1 = ((1.0 - cosW) / a0).toFloat()
             b2 = ((1.0 - cosW) * 0.5 / a0).toFloat()
@@ -757,8 +757,8 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
         fun setHighPass(sr: Float, freq: Float, q: Float) {
             bypass = false
             val w0 = 2.0 * PI * (freq.coerceIn(10f, sr * 0.45f) / sr)
-            val cosW = cos(w0); val alpha = sin(w0) / (2.0 * q)
-            val a0 = 1.0 + alpha
+            val cosW = cos(w0); val alpha = sin(w0) / (2.0 * q.coerceAtLeast(0.05f))
+            val a0 = (1.0 + alpha).coerceAtLeast(1e-6)
             b0 = ((1.0 + cosW) * 0.5 / a0).toFloat()
             b1 = (-(1.0 + cosW) / a0).toFloat()
             b2 = ((1.0 + cosW) * 0.5 / a0).toFloat()
@@ -769,8 +769,8 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
         fun setNotch(sr: Float, freq: Float, q: Float) {
             bypass = false
             val w0 = 2.0 * PI * (freq.coerceIn(10f, sr * 0.45f) / sr)
-            val cosW = cos(w0); val alpha = sin(w0) / (2.0 * q)
-            val a0 = 1.0 + alpha
+            val cosW = cos(w0); val alpha = sin(w0) / (2.0 * q.coerceAtLeast(0.05f))
+            val a0 = (1.0 + alpha).coerceAtLeast(1e-6)
             b0 = (1.0 / a0).toFloat()
             b1 = (-2.0 * cosW / a0).toFloat()
             b2 = (1.0 / a0).toFloat()
@@ -780,10 +780,10 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
 
         fun setPeaking(sr: Float, freq: Float, gainDb: Float, q: Float) {
             bypass = false
-            val a = 10.0.pow(gainDb / 40.0)
+            val a = 10.0.pow(gainDb.coerceIn(-36f, 36f) / 40.0)
             val w0 = 2.0 * PI * (freq.coerceIn(10f, sr * 0.45f) / sr)
-            val cosW = cos(w0); val alpha = sin(w0) / (2.0 * q)
-            val a0 = 1.0 + alpha / a
+            val cosW = cos(w0); val alpha = sin(w0) / (2.0 * q.coerceAtLeast(0.05f))
+            val a0 = (1.0 + alpha / a).coerceAtLeast(1e-6)
             b0 = ((1.0 + alpha * a) / a0).toFloat()
             b1 = (-2.0 * cosW / a0).toFloat()
             b2 = ((1.0 - alpha * a) / a0).toFloat()
@@ -793,12 +793,14 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
 
         fun setLowShelf(sr: Float, freq: Float, gainDb: Float, slope: Float) {
             bypass = false
-            val a = 10.0.pow(gainDb / 40.0)
+            val a = 10.0.pow(gainDb.coerceIn(-36f, 36f) / 40.0)
+            val safeSlope = slope.coerceAtLeast(0.05f)
             val w0 = 2.0 * PI * (freq.coerceIn(10f, sr * 0.45f) / sr)
             val cosW = cos(w0)
-            val alpha = sin(w0) / 2.0 * sqrt((a + 1.0 / a) * (1.0 / slope - 1.0) + 2.0)
+            val inner = ((a + 1.0 / a) * (1.0 / safeSlope - 1.0) + 2.0).coerceAtLeast(1e-6)
+            val alpha = sin(w0) / 2.0 * sqrt(inner)
             val twoSqrtAAlpha = 2.0 * sqrt(a) * alpha
-            val a0 = (a + 1.0) + (a - 1.0) * cosW + twoSqrtAAlpha
+            val a0 = ((a + 1.0) + (a - 1.0) * cosW + twoSqrtAAlpha).coerceAtLeast(1e-6)
             b0 = (a * ((a + 1.0) - (a - 1.0) * cosW + twoSqrtAAlpha) / a0).toFloat()
             b1 = (2.0 * a * ((a - 1.0) - (a + 1.0) * cosW) / a0).toFloat()
             b2 = (a * ((a + 1.0) - (a - 1.0) * cosW - twoSqrtAAlpha) / a0).toFloat()
@@ -808,12 +810,14 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
 
         fun setHighShelf(sr: Float, freq: Float, gainDb: Float, slope: Float) {
             bypass = false
-            val a = 10.0.pow(gainDb / 40.0)
+            val a = 10.0.pow(gainDb.coerceIn(-36f, 36f) / 40.0)
+            val safeSlope = slope.coerceAtLeast(0.05f)
             val w0 = 2.0 * PI * (freq.coerceIn(10f, sr * 0.45f) / sr)
             val cosW = cos(w0)
-            val alpha = sin(w0) / 2.0 * sqrt((a + 1.0 / a) * (1.0 / slope - 1.0) + 2.0)
+            val inner = ((a + 1.0 / a) * (1.0 / safeSlope - 1.0) + 2.0).coerceAtLeast(1e-6)
+            val alpha = sin(w0) / 2.0 * sqrt(inner)
             val twoSqrtAAlpha = 2.0 * sqrt(a) * alpha
-            val a0 = (a + 1.0) - (a - 1.0) * cosW + twoSqrtAAlpha
+            val a0 = ((a + 1.0) - (a - 1.0) * cosW + twoSqrtAAlpha).coerceAtLeast(1e-6)
             b0 = (a * ((a + 1.0) + (a - 1.0) * cosW + twoSqrtAAlpha) / a0).toFloat()
             b1 = (-2.0 * a * ((a - 1.0) + (a + 1.0) * cosW) / a0).toFloat()
             b2 = (a * ((a + 1.0) + (a - 1.0) * cosW - twoSqrtAAlpha) / a0).toFloat()

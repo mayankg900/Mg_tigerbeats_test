@@ -21,7 +21,7 @@
   } catch (_) {}
 
   // 1. Resilient ad-free YouTube stream resolver backed by MainActivity's multi-node Piped/Invidious/InnerTube pool
-  window.ArmacoYouTubeV10 = {
+  window.ArmacoYouTube = {
     resolveBestAudioStream(videoId) {
       if (!window.AndroidBridge || !window.AndroidBridge.resolveYouTubeAudioStreamJson) return null;
       try {
@@ -92,7 +92,7 @@
         ? window.AndroidBridge.getSavedStudioTheme() : 'dark';
       const hyper = document.documentElement.classList.contains('hyper-liquid-fx');
       hud.textContent =
-        `ENGINE : ARMaco V10.5\n` +
+        `ENGINE : ARMaco v0.1\n` +
         `OUTPUT : ${String(hp).toUpperCase()}\n` +
         `RENDER : ${fps}\n` +
         `THEME  : ${String(theme).toUpperCase()}\n` +
@@ -105,15 +105,15 @@
   function wireMiniPlayerProgressRail() {
     const syncRail = () => {
       if (document.hidden) return;
-      const mini = document.getElementById('v7MiniPlayer');
-      const slider = document.getElementById('v7SeekSlider');
+      const mini = document.getElementById('v01MiniPlayer');
+      const slider = document.getElementById('v01SeekSlider');
       if (!mini || !slider || mini.classList.contains('hidden')) return;
       const max = Number(slider.max) || 1000;
       const val = Number(slider.value) || 0;
       const pct = Math.max(0, Math.min(100, (val / max) * 100));
-      mini.style.setProperty('--v10-progress', pct.toFixed(2) + '%');
+      mini.style.setProperty('--armaco-progress', pct.toFixed(2) + '%');
     };
-    const slider = document.getElementById('v7SeekSlider');
+    const slider = document.getElementById('v01SeekSlider');
     if (slider) {
       slider.addEventListener('input', syncRail);
       slider.addEventListener('change', syncRail);
@@ -124,8 +124,8 @@
   // 4. Just Player-style long-press (650ms) on Settings gear opens Stats HUD cleanly without firing click
   function wireShortcuts() {
     const gear = document.getElementById('btnSettingsPrimary');
-    if (!gear || gear.dataset.v10HudWired === '1') return;
-    gear.dataset.v10HudWired = '1';
+    if (!gear || gear.dataset.armacoHudWired === '1') return;
+    gear.dataset.armacoHudWired = '1';
     let pressTimer = null;
     let suppressNextClick = false;
 
@@ -160,7 +160,7 @@
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = label;
-    b.className = 'v10-studio-btn';
+    b.className = 'armaco-studio-btn';
     b.addEventListener('click', onClick);
     return b;
   }
@@ -172,7 +172,7 @@
   // 5. Silent Background Sync for On-Device yt-dlp + FFmpeg Engine Status (Controls moved to Settings)
   function mountSealAndReVancedCard() {
     const bridge = window.AndroidBridge;
-    const oldCard = document.getElementById('v10SealProCard');
+    const oldCard = document.getElementById('armacoSealProCard');
     if (oldCard && oldCard.parentNode) oldCard.parentNode.removeChild(oldCard);
     if (!bridge) return;
 
@@ -381,15 +381,15 @@
   }
 
   function mountGeminiDawCoProducerCard() {
-    const oldPlayerCard = document.getElementById('v10GeminiStudioCard');
+    const oldPlayerCard = document.getElementById('armacoGeminiStudioCard');
     if (oldPlayerCard && oldPlayerCard.parentNode) oldPlayerCard.parentNode.removeChild(oldPlayerCard);
 
     const bridge = window.AndroidBridge;
     const dawHost = document.getElementById('app');
-    if (!dawHost || document.getElementById('v10GeminiDawCard')) return;
+    if (!dawHost || document.getElementById('armacoGeminiDawCard')) return;
 
     const card = document.createElement('section');
-    card.id = 'v10GeminiDawCard';
+    card.id = 'armacoGeminiDawCard';
     card.className = 'studio-panel tb-gem-chat-card mx-2 mt-1.5 rounded-xl';
     card.setAttribute('aria-label', 'Studio AI Chat');
 
@@ -409,7 +409,7 @@
       const hitBtn = document.getElementById('btnHit');
       if (hitBtn) {
         hitBtn.click();
-        appendChatMsg('ai', 'Running 6-Take Make It Hit on your active DAW track.');
+        appendChatMsg('ai', 'Running Make It Hit 3 (+ Original) on your active DAW track.');
       } else {
         appendChatMsg('ai', 'Load a track in DAW first, then tap Make It Hit.');
       }
@@ -436,7 +436,7 @@
 
     // Compact Chat Feed (Hidden until first interaction to keep DAW ultra-clean)
     const feed = document.createElement('div');
-    feed.id = 'v10GeminiChatFeed';
+    feed.id = 'armacoGeminiChatFeed';
     feed.className = 'tb-gem-chat-feed hidden';
     card.appendChild(feed);
 
@@ -445,7 +445,7 @@
     form.className = 'tb-gem-chat-form';
     const chatInput = document.createElement('input');
     chatInput.type = 'text';
-    chatInput.id = 'v10GeminiUpgradeGoal';
+    chatInput.id = 'armacoGeminiUpgradeGoal';
     chatInput.className = 'tb-gem-chat-input';
     chatInput.placeholder = 'Ask to upgrade mix, vocals, bass, or compose a beat…';
     chatInput.autocomplete = 'off';
@@ -461,7 +461,7 @@
     function readDawTrackTelemetry() {
       const txt = (id) => (document.getElementById(id)?.textContent || '').trim();
       const s = window.S;
-      const title = (s && (s.trackTitle || s.nativeTitle || s.trackName || s.fileName)) || txt('v7PlayerTitle') || txt('trackTitleLabel') || 'Loaded Studio Track';
+      const title = (s && (s.trackTitle || s.nativeTitle || s.trackName || s.fileName)) || txt('v01PlayerTitle') || txt('trackTitleLabel') || 'Loaded Studio Track';
       const bpmRaw = txt('iBpm') || String((s && s.analysis && s.analysis.bpm) || (s && s.bpm) || '');
       const keyRaw = txt('iKey') || String((s && s.analysis && s.analysis.key && s.analysis.key.name) || (s && s.key) || '');
       const lufsRaw = txt('iLufs') || '';
@@ -686,7 +686,7 @@
                   if (typeof window.setReverbMixSmooth === 'function') {
                     window.setReverbMixSmooth(pct);
                   } else {
-                    ['v7ReverbSlider', 'playerReverbSlider'].forEach((id) => {
+                    ['v01ReverbSlider', 'playerReverbSlider'].forEach((id) => {
                       const sl = document.getElementById(id);
                       if (sl) {
                         sl.value = String(pct);
@@ -754,8 +754,8 @@
   }
 
   function mountPlayerListeningEnhancements() {
-    if (document.getElementById('v12ListeningStrip')) return;
-    const utilDock = document.getElementById('v11UtilityDock');
+    if (document.getElementById('v01ListeningStrip')) return;
+    const utilDock = document.getElementById('v01UtilityDock');
     if (!utilDock || !utilDock.parentNode) return;
 
     let skipSilenceOn = false;
@@ -776,24 +776,24 @@
     } catch (_) {}
 
     const strip = document.createElement('div');
-    strip.id = 'v12ListeningStrip';
-    strip.className = 'v12-listening-strip relative z-10 w-full max-w-xl flex flex-wrap items-center justify-center gap-1.5';
+    strip.id = 'v01ListeningStrip';
+    strip.className = 'v01-listening-strip relative z-10 w-full max-w-xl flex flex-wrap items-center justify-center gap-1.5';
 
     const makePill = (id, html, title) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.id = id;
-      b.className = 'daw-btn v11-util-pill v12-listen-pill py-1.5 px-2.5 text-[10.5px] rounded-full font-semibold';
+      b.className = 'daw-btn v01-util-pill v01-listen-pill py-1.5 px-2.5 text-[10.5px] rounded-full font-semibold';
       b.innerHTML = html;
       b.title = title;
       return b;
     };
 
-    const btnRew10 = makePill('btnV12Rew10', '⏪ -10s', 'Rewind 10 seconds');
-    const btnFwd10 = makePill('btnV12Fwd10', '+10s ⏩', 'Forward 10 seconds');
-    const btnSkipSil = makePill('btnV12SkipSilence', '⚡ Silence: ' + (skipSilenceOn ? 'ON' : 'Off'), 'Skip silent gaps automatically');
-    const btnBoost = makePill('btnV12LoudnessBoost', '🔊 Boost: ' + (loudnessDb > 0 ? `+${loudnessDb}dB` : '0dB'), 'Hardware Loudness Enhancer (+0/+3/+6/+9 dB)');
-    const btnLyrics = makePill('btnV12LyricsToggle', '🎙 Lyrics', 'Show Live Synced Lyrics');
+    const btnRew10 = makePill('btnV01Rew10', '⏪ -10s', 'Rewind 10 seconds');
+    const btnFwd10 = makePill('btnV01Fwd10', '+10s ⏩', 'Forward 10 seconds');
+    const btnSkipSil = makePill('btnV01SkipSilence', '⚡ Silence: ' + (skipSilenceOn ? 'ON' : 'Off'), 'Skip silent gaps automatically');
+    const btnBoost = makePill('btnV01LoudnessBoost', '🔊 Boost: ' + (loudnessDb > 0 ? `+${loudnessDb}dB` : '0dB'), 'Hardware Loudness Enhancer (+0/+3/+6/+9 dB)');
+    const btnLyrics = makePill('btnV01LyricsToggle', '🎙 Lyrics', 'Show Live Synced Lyrics');
 
     btnSkipSil.classList.toggle('is-active-pill', skipSilenceOn);
     btnBoost.classList.toggle('is-active-pill', loudnessDb > 0);
@@ -806,8 +806,8 @@
         return;
       }
       if (typeof window.seek === 'function') {
-        const curEl = document.getElementById('v7TimeCur');
-        const durEl = document.getElementById('v7TimeDur');
+        const curEl = document.getElementById('v01TimeCur');
+        const durEl = document.getElementById('v01TimeDur');
         const cur = parseTimeToSec(curEl ? curEl.textContent : '0:00');
         const dur = parseTimeToSec(durEl ? durEl.textContent : '0:00');
         const target = Math.max(0, Math.min(dur > 0 ? dur : cur + Math.abs(deltaSec), cur + deltaSec));
@@ -847,7 +847,7 @@
 
     // Unified Modern Player Stage Controller: Deck | Lyrics | Up Next
     const CUSTOM_LRC_KEY = 'tb_custom_lrc_v1';
-    const deckEl = document.getElementById('v7Deck');
+    const deckEl = document.getElementById('v01Deck');
     const lyricsStage = document.getElementById('tbLyricsStage');
     const lyricsBody = document.getElementById('tbLyricsStageBody');
     const lyricsMeta = document.getElementById('tbLyricsStageMeta');
@@ -887,9 +887,9 @@
     }
 
     function collectActiveTrackLyricsContext() {
-      const titleEl = document.getElementById('v7PlayerTitle');
-      const artistEl = document.getElementById('v7PlayerArtist') || document.getElementById('v7MiniArtist');
-      const durEl = document.getElementById('v7TimeDur');
+      const titleEl = document.getElementById('v01PlayerTitle');
+      const artistEl = document.getElementById('v01PlayerArtist') || document.getElementById('v01MiniArtist');
+      const durEl = document.getElementById('v01TimeDur');
       const rawTitle = (titleEl ? titleEl.textContent : '').trim();
       let rawArtist = (artistEl ? artistEl.textContent : '').trim();
       if (/^(TigerBeats Studio|Local Audio|Unknown|ARMaco|ARMAC-O|No Track|Ready|Round YouTube)/i.test(rawArtist)) {
@@ -913,8 +913,8 @@
           if (!rawArtist && s.nativeArtist) rawArtist = String(s.nativeArtist);
           if (!trackUri && (s.currentTrackUri || s.nativeTrackUri)) trackUri = String(s.currentTrackUri || s.nativeTrackUri);
           if (!durationSec && s.nativeDuration > 0) durationSec = Math.round(s.nativeDuration);
-          if (typeof window.getV7LibraryItems === 'function' && s.currentCrateId) {
-            const curItem = window.getV7LibraryItems().find((it) => it && it.id === s.currentCrateId);
+          if (typeof window.getV01LibraryItems === 'function' && s.currentCrateId) {
+            const curItem = window.getV01LibraryItems().find((it) => it && it.id === s.currentCrateId);
             if (curItem) {
               if (!rawArtist && curItem.artist) rawArtist = String(curItem.artist);
               if (!videoId && curItem.ytId) videoId = String(curItem.ytId);
@@ -957,13 +957,13 @@
 
       const btnBrowse = document.createElement('button');
       btnBrowse.type = 'button';
-      btnBrowse.className = 'daw-btn v11-util-pill py-2 px-3.5 text-xs font-extrabold rounded-full';
+      btnBrowse.className = 'daw-btn v01-util-pill py-2 px-3.5 text-xs font-extrabold rounded-full';
       btnBrowse.textContent = '🌐 Open Inbuilt Lyrics Browser';
       btnBrowse.addEventListener('click', () => openLyricsBrowserForCurrentTrack(searchHint || cleaned));
 
       const btnRetry = document.createElement('button');
       btnRetry.type = 'button';
-      btnRetry.className = 'daw-btn v11-util-pill py-2 px-3 text-xs font-semibold rounded-full';
+      btnRetry.className = 'daw-btn v01-util-pill py-2 px-3 text-xs font-semibold rounded-full';
       btnRetry.textContent = '↻ Retry Harsh Scan';
       btnRetry.addEventListener('click', () => fetchLiveLyrics(true));
 
@@ -1154,7 +1154,7 @@
 
     function syncActiveLyricLine() {
       if (!lyricsOpen || !syncedLines.length || !lyricsBody) return;
-      const curEl = document.getElementById('v7TimeCur');
+      const curEl = document.getElementById('v01TimeCur');
       const curSec = parseTimeToSec(curEl ? curEl.textContent : '0:00');
       let found = -1;
       for (let i = 0; i < syncedLines.length; i++) {
@@ -1178,7 +1178,7 @@
     function renderUpNextStage() {
       if (!upNextList) return;
       upNextList.replaceChildren();
-      const allItems = typeof window.getV7LibraryItems === 'function' ? window.getV7LibraryItems() : [];
+      const allItems = typeof window.getV01LibraryItems === 'function' ? window.getV01LibraryItems() : [];
       const byId = new Map(allItems.map((it) => [it.id, it]));
       let queueIds = [];
       try { queueIds = JSON.parse(localStorage.getItem('mg_tigerbeats_playback_queue_v1') || '[]'); } catch (_) {}
@@ -1247,7 +1247,7 @@
         fetchLiveLyrics(false);
         if (!lyricsTicker) {
           lyricsTicker = setInterval(() => {
-            const t = cleanTrackQuery(document.getElementById('v7PlayerTitle')?.textContent || '');
+            const t = cleanTrackQuery(document.getElementById('v01PlayerTitle')?.textContent || '');
             if (t && t !== loadedLyricsTrack) fetchLiveLyrics(false);
             syncActiveLyricLine();
           }, 300);
@@ -1275,7 +1275,7 @@
     document.getElementById('btnTbLyricsRefresh')?.addEventListener('click', () => fetchLiveLyrics(true));
     document.getElementById('btnTbLyricsEdit')?.addEventListener('click', () => {
       if (!editorPane || !editorArea) return;
-      const cleaned = cleanTrackQuery(document.getElementById('v7PlayerTitle')?.textContent || '');
+      const cleaned = cleanTrackQuery(document.getElementById('v01PlayerTitle')?.textContent || '');
       const customMap = readCustomLrcMap();
       editorArea.value = customMap[cleaned] || syncedLines.map((l) => {
         const mm = String(Math.floor(l.time / 60)).padStart(2, '0');
@@ -1288,7 +1288,7 @@
       if (editorPane) editorPane.classList.add('hidden');
     });
     document.getElementById('btnTbLyricsClear')?.addEventListener('click', () => {
-      const cleaned = cleanTrackQuery(document.getElementById('v7PlayerTitle')?.textContent || '');
+      const cleaned = cleanTrackQuery(document.getElementById('v01PlayerTitle')?.textContent || '');
       writeCustomLrc(cleaned, '');
       if (editorArea) editorArea.value = '';
       if (editorPane) editorPane.classList.add('hidden');
@@ -1327,7 +1327,7 @@
       });
     }
     document.getElementById('btnTbUpNextLibrary')?.addEventListener('click', () => {
-      if (typeof window.switchV7Screen === 'function') window.switchV7Screen('library');
+      if (typeof window.switchV01Screen === 'function') window.switchV01Screen('library');
     });
 
     // Wire Transparent Studio Volume Leveler Segmented Control
@@ -1448,14 +1448,14 @@
   function mountYouTubeHubEnhancements() {
     wireSettingsYouTubeShield();
 
-    const oldUbol = document.getElementById('v12UbolBar');
+    const oldUbol = document.getElementById('v01UbolBar');
     if (oldUbol && oldUbol.parentNode) oldUbol.parentNode.removeChild(oldUbol);
 
-    if (document.getElementById('v12YtHubExtras')) return;
-    const statusBanner = document.getElementById('v7YtStatusBanner');
+    if (document.getElementById('v01YtHubExtras')) return;
+    const statusBanner = document.getElementById('v01YtStatusBanner');
     if (!statusBanner || !statusBanner.parentNode) return;
 
-    const RECENT_KEY = 'armaco_v12_yt_recent_searches';
+    const RECENT_KEY = 'armaco_v01_yt_recent_searches';
     const MOOD_CHIPS = [
       { label: '🔥 Trending', query: 'Trending Music Hits 2025' },
       { label: '🌙 Slowed + Reverb', query: 'Slowed and Reverb Best Songs' },
@@ -1468,20 +1468,20 @@
     ];
 
     const wrap = document.createElement('div');
-    wrap.id = 'v12YtHubExtras';
-    wrap.className = 'v12-yt-hub-extras flex flex-col gap-2';
+    wrap.id = 'v01YtHubExtras';
+    wrap.className = 'v01-yt-hub-extras flex flex-col gap-2';
 
     const moodRow = document.createElement('div');
-    moodRow.id = 'v12YtMoodRow';
-    moodRow.className = 'v12-yt-chip-scroll flex items-center gap-1.5 overflow-x-auto pb-1';
+    moodRow.id = 'v01YtMoodRow';
+    moodRow.className = 'v01-yt-chip-scroll flex items-center gap-1.5 overflow-x-auto pb-1';
     MOOD_CHIPS.forEach((chip) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'v12-mood-chip shrink-0 px-3 py-1.5 rounded-full text-[11px] font-semibold transition-all';
+      btn.className = 'v01-mood-chip shrink-0 px-3 py-1.5 rounded-full text-[11px] font-semibold transition-all';
       btn.textContent = chip.label;
       btn.dataset.moodQuery = chip.query;
       btn.addEventListener('click', () => {
-        moodRow.querySelectorAll('.v12-mood-chip').forEach((c) => c.classList.remove('is-active-chip'));
+        moodRow.querySelectorAll('.v01-mood-chip').forEach((c) => c.classList.remove('is-active-chip'));
         btn.classList.add('is-active-chip');
         triggerHubSearch(chip.query);
       });
@@ -1489,7 +1489,7 @@
     });
 
     const recentRow = document.createElement('div');
-    recentRow.id = 'v12YtRecentRow';
+    recentRow.id = 'v01YtRecentRow';
     recentRow.className = 'hidden flex items-center gap-1.5 flex-wrap';
 
     wrap.append(moodRow, recentRow);
@@ -1519,14 +1519,14 @@
       items.forEach((q) => {
         const pill = document.createElement('button');
         pill.type = 'button';
-        pill.className = 'v12-recent-chip px-2.5 py-0.5 rounded-full text-[10px] mono';
+        pill.className = 'v01-recent-chip px-2.5 py-0.5 rounded-full text-[10px] mono';
         pill.textContent = '◷ ' + q;
         pill.addEventListener('click', () => triggerHubSearch(q));
         recentRow.appendChild(pill);
       });
       const clr = document.createElement('button');
       clr.type = 'button';
-      clr.className = 'v12-recent-chip px-2 py-0.5 rounded-full text-[10px] opacity-70';
+      clr.className = 'v01-recent-chip px-2 py-0.5 rounded-full text-[10px] opacity-70';
       clr.textContent = '✕ Clear';
       clr.addEventListener('click', () => {
         try { localStorage.removeItem(RECENT_KEY); } catch (_) {}
@@ -1536,14 +1536,14 @@
     }
 
     function triggerHubSearch(query) {
-      const input = document.getElementById('v7YtInput');
+      const input = document.getElementById('v01YtInput');
       if (input) input.value = query;
-      if (typeof window.runV7YoutubeSearchOrExtract === 'function') {
-        window.runV7YoutubeSearchOrExtract();
+      if (typeof window.runV01YoutubeSearchOrExtract === 'function') {
+        window.runV01YoutubeSearchOrExtract();
       }
     }
 
-    window.__v12RecordYtSearch = (query) => {
+    window.__v01RecordYtSearch = (query) => {
       const clean = String(query || '').trim();
       if (!clean || clean.length < 2) return;
       const list = loadRecentSearches().filter((x) => x.toLowerCase() !== clean.toLowerCase());
@@ -1552,29 +1552,29 @@
       renderRecentSearches();
     };
 
-    window.__v12ShowYtSkeletons = () => {
-      const grid = document.getElementById('v7YtResultsGrid');
+    window.__v01ShowYtSkeletons = () => {
+      const grid = document.getElementById('v01YtResultsGrid');
       if (!grid) return;
       grid.innerHTML = '';
       for (let i = 0; i < 4; i++) {
         const sk = document.createElement('div');
-        sk.className = 'v12-yt-skeleton rounded-xl p-3 flex items-center gap-3';
-        sk.innerHTML = '<div class="v12-skel-thumb w-28 h-16 rounded-xl shrink-0"></div><div class="flex-1 space-y-2"><div class="v12-skel-line h-3 w-4/5 rounded"></div><div class="v12-skel-line h-2.5 w-3/5 rounded"></div></div>';
+        sk.className = 'v01-yt-skeleton rounded-xl p-3 flex items-center gap-3';
+        sk.innerHTML = '<div class="v01-skel-thumb w-28 h-16 rounded-xl shrink-0"></div><div class="flex-1 space-y-2"><div class="v01-skel-line h-3 w-4/5 rounded"></div><div class="v01-skel-line h-2.5 w-3/5 rounded"></div></div>';
         grid.appendChild(sk);
       }
     };
 
     let autoHydrated = false;
-    const ytTabBtn = document.querySelector('[data-v7-tab="youtube"]');
+    const ytTabBtn = document.querySelector('[data-v01-tab="youtube"]');
     if (ytTabBtn) {
       ytTabBtn.addEventListener('click', () => {
         if (autoHydrated) return;
         autoHydrated = true;
-        const input = document.getElementById('v7YtInput');
+        const input = document.getElementById('v01YtInput');
         if (input && !input.value.trim()) {
           const recents = loadRecentSearches();
           const initialQ = recents[0] || 'Trending Music Hits 2025';
-          const firstChip = moodRow.querySelector('.v12-mood-chip');
+          const firstChip = moodRow.querySelector('.v01-mood-chip');
           if (!recents[0] && firstChip) firstChip.classList.add('is-active-chip');
           setTimeout(() => triggerHubSearch(initialQ), 180);
         }
@@ -1585,9 +1585,9 @@
   }
 
   function initUpperBarCollapseArrow() {
-    const wrap = document.getElementById('v7UpperHeaderWrap');
-    const btn = document.getElementById('btnV7ToggleUpperBar');
-    const txt = document.getElementById('v7UpperBarToggleText');
+    const wrap = document.getElementById('v01UpperHeaderWrap');
+    const btn = document.getElementById('btnV01ToggleUpperBar');
+    const txt = document.getElementById('v01UpperBarToggleText');
     if (!wrap || !btn || btn.dataset.wiredUpperBar === '1') return;
     btn.dataset.wiredUpperBar = '1';
 
@@ -1914,7 +1914,7 @@
         playing = !!(
           (S && (S.playing || S.isPlaying)) ||
           window.__armacoGeminiSynthPlaying ||
-          document.querySelector('#v7Deck.is-playing-deck')
+          document.querySelector('#v01Deck.is-playing-deck')
         );
         const rawRate = Number((S && (S.rate || S.playbackRate)) || 1.0);
         if (Number.isFinite(rawRate) && rawRate >= 0.5 && rawRate <= 2.2) {
@@ -2164,14 +2164,14 @@
   }
 
   function initMgArmacoSystemAudioButton() {
-    const btn = document.getElementById('btnV7MgArmacoSystem');
-    const stateEl = document.getElementById('v7MgArmacoState');
+    const btn = document.getElementById('btnV01MgArmacoSystem');
+    const stateEl = document.getElementById('v01MgArmacoState');
     if (!btn) return;
 
     function refreshStatus() {
       try {
-        if (window.AndroidBridge && typeof window.AndroidBridge.getSystemDolbyStatusJson === 'function') {
-          const parsed = JSON.parse(window.AndroidBridge.getSystemDolbyStatusJson() || '{}');
+        if (window.AndroidBridge && typeof window.AndroidBridge.getSystemArmacoStatusJson === 'function') {
+          const parsed = JSON.parse(window.AndroidBridge.getSystemArmacoStatusJson() || '{}');
           const active = !!parsed.enabled;
           const isSongLover = !!parsed.songLover;
           if (stateEl) {
@@ -2179,7 +2179,7 @@
               ? 'CALL'
               : (active ? (isSongLover ? 'HI-FI' : 'ON') : 'OFF');
           }
-          btn.classList.toggle('dolby-pill-active', active);
+          btn.classList.toggle('armaco-pill-active', active);
           const presetLabel = parsed.preset || 'Song Lover';
           const boostLabel = typeof parsed.cleanBoostDb === 'number' && parsed.cleanBoostDb > 0
             ? ` · Clean +${parsed.cleanBoostDb.toFixed(1)} dB`
@@ -2193,8 +2193,8 @@
 
     btn.addEventListener('click', () => {
       try {
-        if (window.AndroidBridge && typeof window.AndroidBridge.openSystemDolbyPanel === 'function') {
-          window.AndroidBridge.openSystemDolbyPanel();
+        if (window.AndroidBridge && typeof window.AndroidBridge.openSystemArmacoPanel === 'function') {
+          window.AndroidBridge.openSystemArmacoPanel();
         }
       } catch (_) {}
     });
@@ -2207,27 +2207,27 @@
   }
 
   function mountRoundDiscYouTubeFlipPortal() {
-    const deck = document.getElementById('v7Deck');
-    const slot = document.getElementById('v7RoundYtSlot');
-    const controls = document.getElementById('v7DiscYtControls');
-    const btnFlip = document.getElementById('btnV7DiscFlip');
-    const btnPower = document.getElementById('btnV7DiscYtPower');
-    const canvas = document.getElementById('v7DiscCanvas');
-    const mgSpin = document.getElementById('v7CenterMgSpin');
-    const playBadge = document.getElementById('v7DiscPlayBadge');
-    const tonearm = document.getElementById('v7Tonearm');
-    const tonearmRest = document.getElementById('v7TonearmRest');
+    const deck = document.getElementById('v01Deck');
+    const slot = document.getElementById('v01RoundYtSlot');
+    const controls = document.getElementById('v01DiscYtControls');
+    const btnFlip = document.getElementById('btnV01DiscFlip');
+    const btnPower = document.getElementById('btnV01DiscYtPower');
+    const canvas = document.getElementById('v01DiscCanvas');
+    const mgSpin = document.getElementById('v01CenterMgSpin');
+    const playBadge = document.getElementById('v01DiscPlayBadge');
+    const tonearm = document.getElementById('v01Tonearm');
+    const tonearmRest = document.getElementById('v01TonearmRest');
     if (!deck || !slot || !controls) return;
 
     if (!document.getElementById('tb-round-yt-flip-css')) {
       const style = document.createElement('style');
       style.id = 'tb-round-yt-flip-css';
       style.textContent =
-        '#v7Deck{transition:transform 360ms cubic-bezier(.22,1,.36,1);transform-style:preserve-3d;}' +
-        '#v7Deck.tb-yt-flip-anim{transform:perspective(800px) rotateY(90deg) scale(0.95);}' +
-        '#v7Deck.is-yt-backside #v7DiscCanvas,#v7Deck.is-yt-backside #v7CenterMgSpin,#v7Deck.is-yt-backside #v7DiscPlayBadge,#v7Deck.is-yt-backside #v7Tonearm,#v7Deck.is-yt-backside #v7TonearmRest{opacity:0!important;pointer-events:none!important;}' +
-        '#v7Deck.is-yt-backside #v7RoundYtSlot{display:flex!important;}' +
-        '#btnV7DiscFlip,#btnV7DiscYtPower{min-height:32px;backdrop-filter:blur(10px);}';
+        '#v01Deck{transition:transform 360ms cubic-bezier(.22,1,.36,1);transform-style:preserve-3d;}' +
+        '#v01Deck.tb-yt-flip-anim{transform:perspective(800px) rotateY(90deg) scale(0.95);}' +
+        '#v01Deck.is-yt-backside #v01DiscCanvas,#v01Deck.is-yt-backside #v01CenterMgSpin,#v01Deck.is-yt-backside #v01DiscPlayBadge,#v01Deck.is-yt-backside #v01Tonearm,#v01Deck.is-yt-backside #v01TonearmRest{opacity:0!important;pointer-events:none!important;}' +
+        '#v01Deck.is-yt-backside #v01RoundYtSlot{display:flex!important;}' +
+        '#btnV01DiscFlip,#btnV01DiscYtPower{min-height:32px;backdrop-filter:blur(10px);}';
       document.head.appendChild(style);
     }
 
@@ -2250,7 +2250,7 @@
     }
 
     function isDeckScreenVisible() {
-      const playerScreen = document.getElementById('v7ScreenPlayer');
+      const playerScreen = document.getElementById('v01ScreenPlayer');
       if (!playerScreen || playerScreen.classList.contains('hidden') || playerScreen.style.display === 'none') {
         return false;
       }
@@ -2288,16 +2288,16 @@
 
       if (state.active) {
         const icon = state.playing ? '⏸' : '▶';
-        const playBtn = document.getElementById('btnV7PlayPause');
-        const miniPlay = document.getElementById('btnV7MiniPlay');
+        const playBtn = document.getElementById('btnV01PlayPause');
+        const miniPlay = document.getElementById('btnV01MiniPlay');
         if (playBtn) playBtn.textContent = icon;
         if (miniPlay) miniPlay.textContent = icon;
         if (playBadge) playBadge.textContent = icon;
-        const liveTxt = document.getElementById('v10DeckLiveText');
+        const liveTxt = document.getElementById('armacoDeckLiveText');
         if (liveTxt) liveTxt.textContent = state.playing ? 'YT DISC LIVE' : 'YT PAUSED';
         deck.classList.toggle('is-playing-deck', state.playing);
-        const curEl = document.getElementById('v7TimeCur');
-        const durEl = document.getElementById('v7TimeDur');
+        const curEl = document.getElementById('v01TimeCur');
+        const durEl = document.getElementById('v01TimeDur');
         if (curEl && state.currentTime >= 0) curEl.textContent = formatClock(state.currentTime);
         if (durEl && state.duration > 0) durEl.textContent = formatClock(state.duration);
         if (typeof window.__setTonearmState === 'function' && !state.showingBack) {
@@ -2446,7 +2446,7 @@
 
   function initTHubModeSwitcher() {
     // Re-sync circular YouTube mini-browser whenever the player upper bar collapses or expands
-    const upperToggleBtn = document.getElementById('btnV7ToggleUpperBar');
+    const upperToggleBtn = document.getElementById('btnV01ToggleUpperBar');
     if (upperToggleBtn && upperToggleBtn.dataset.tbSyncWired !== '1') {
       upperToggleBtn.dataset.tbSyncWired = '1';
       upperToggleBtn.addEventListener('click', () => {
@@ -2461,13 +2461,13 @@
     const modeSearchBtn = document.getElementById('btnTbYtModeSearch');
     const modeConvertBtn = document.getElementById('btnTbYtModeConvert');
     const searchPane = document.getElementById('tbYtSearchPane');
-    const convertPane = document.getElementById('v9NativeConverter');
-    const ytInput = document.getElementById('v7YtInput');
-    const convUrlInput = document.getElementById('v9YtUrl');
-    const ytBitrateSel = document.getElementById('v7YtBitrateSel');
+    const convertPane = document.getElementById('v01NativeConverter');
+    const ytInput = document.getElementById('v01YtInput');
+    const convUrlInput = document.getElementById('v01YtUrl');
+    const ytBitrateSel = document.getElementById('v01YtBitrateSel');
     const ytBackHubBtn = document.getElementById('btnTbYtBackToLanding');
     const ytChooseToolsBtn = document.getElementById('ytChooseTools');
-    const v9JobPanel = document.getElementById('v9JobPanel');
+    const v01JobPanel = document.getElementById('v01JobPanel');
 
     function setYtHubMode(mode, { scrollIntoView = false, focusInput = false } = {}) {
       const isConvert = mode === 'convert';
@@ -2482,7 +2482,7 @@
       if (searchPane) searchPane.classList.toggle('hidden', isConvert);
       if (convertPane) convertPane.classList.toggle('hidden', !isConvert);
 
-      const suggestList = document.getElementById('v7YtSuggestList');
+      const suggestList = document.getElementById('v01YtSuggestList');
       if (isConvert && suggestList) suggestList.classList.add('hidden');
 
       // Sync YouTube URL cleanly between Search & Converter
@@ -2526,7 +2526,7 @@
       ytBitrateSel.dataset.tbWired = '1';
       ytBitrateSel.addEventListener('change', () => {
         const val = ytBitrateSel.value;
-        const pill = document.querySelector(`#v9BitratePills button[data-bitrate="${val}"]`);
+        const pill = document.querySelector(`#v01BitratePills button[data-bitrate="${val}"]`);
         if (pill) pill.click();
       });
     }
@@ -2549,14 +2549,14 @@
     }
 
     // Auto-switch to Converter mode if a background conversion job panel activates
-    if (v9JobPanel && typeof MutationObserver === 'function') {
+    if (v01JobPanel && typeof MutationObserver === 'function') {
       try {
         const jobObs = new MutationObserver(() => {
-          if (!v9JobPanel.classList.contains('hidden') && convertPane && convertPane.classList.contains('hidden')) {
+          if (!v01JobPanel.classList.contains('hidden') && convertPane && convertPane.classList.contains('hidden')) {
             setYtHubMode('convert');
           }
         });
-        jobObs.observe(v9JobPanel, { attributes: true, attributeFilter: ['class'] });
+        jobObs.observe(v01JobPanel, { attributes: true, attributeFilter: ['class'] });
       } catch (_) {}
     }
 

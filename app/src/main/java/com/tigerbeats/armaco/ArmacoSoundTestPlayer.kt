@@ -1,4 +1,4 @@
-package com.tigerbeats.systemdolby
+package com.tigerbeats.armaco
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -19,12 +19,12 @@ import kotlin.math.sqrt
  * Surround Visualizer telemetry.
  *
  * Supports three specialized auditioning modes routed through [AudioAttributes.USAGE_MEDIA] so the
- * whole-device MGarmac-o hardware DSP processes them live:
+ * whole-device MG ARMAC-O hardware DSP processes them live:
  *  - [SoundTestMode.SONG_LOVER_HIFI]: Velvet sub-bass + Dmaj9/Bm9 studio mastering chords + vocal lead + air sheen
  *  - [SoundTestMode.SURROUND_3D]: 360° orbital L/R soundstage sweep + tight kick + wide spatial harmonics
  *  - [SoundTestMode.DIALOGUE_VOCAL]: Warm human vocal-formant phrases centered over a gentle stereo bed
  */
-internal class DolbySoundTestPlayer {
+internal class ArmacoSoundTestPlayer {
 
     private val running = AtomicBoolean(false)
 

@@ -181,20 +181,46 @@
         </receiver>
 
         <activity
-            android:name="com.tigerbeats.systemdolby.SystemDolbyActivity"
-            android:exported="false"
+            android:name="com.tigerbeats.armaco.SystemArmacoActivity"
+            android:exported="true"
             android:label="@string/mgarmaco_activity_label"
-            android:theme="@style/Theme.TigerBeatsStudio" />
+            android:theme="@style/Theme.TigerBeatsStudio">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
+        </activity>
 
         <service
-            android:name="com.tigerbeats.systemdolby.SystemDolbyService"
+            android:name="com.tigerbeats.armaco.MgArmacoTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_tigerbeats"
+            android:label="@string/qs_tile_mgarmaco_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name="com.tigerbeats.armaco.MgArmacoPresetTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_tigerbeats"
+            android:label="@string/qs_tile_preset_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name="com.tigerbeats.armaco.SystemArmacoService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback"
             android:stopWithTask="false" />
 
         <receiver
-            android:name="com.tigerbeats.systemdolby.SystemDolbySessionReceiver"
+            android:name="com.tigerbeats.armaco.SystemArmacoSessionReceiver"
             android:enabled="true"
             android:exported="true">
             <intent-filter>

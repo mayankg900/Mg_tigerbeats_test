@@ -75,7 +75,7 @@ html.light-theme .tb-rose-corner-svg { display: block; }
 }
 
 /* Layout Containers & Responsive Widths */
-#v7ScreenPlayer {
+#v01ScreenPlayer {
   width: 100%;
   max-width: 720px;
   margin-left: auto !important;
@@ -84,8 +84,8 @@ html.light-theme .tb-rose-corner-svg { display: block; }
   box-sizing: border-box;
 }
 
-#v7ScreenLibrary,
-#v7ScreenYoutube {
+#v01ScreenLibrary,
+#v01ScreenYoutube {
   width: 100%;
   max-width: 820px;
   margin-left: auto !important;
@@ -94,9 +94,9 @@ html.light-theme .tb-rose-corner-svg { display: block; }
 }
 
 /* ----------------------------------------------------------------------------
-   2. 5-THEME CURATED SELECTOR DOCK (#v10ThemeDock) — Adapts Shape Per Theme
+   2. 5-THEME CURATED SELECTOR DOCK (#armacoThemeDock) — Adapts Shape Per Theme
    ---------------------------------------------------------------------------- */
-#v10ThemeDock {
+#armacoThemeDock {
   width: 100%;
   max-width: 660px;
   padding: 6px 9px;
@@ -116,7 +116,7 @@ html.light-theme .tb-rose-corner-svg { display: block; }
   transition: border-radius 260ms ease, background 260ms ease, border-color 260ms ease;
 }
 
-#v10ThemeDock .tb-dock-label {
+#armacoThemeDock .tb-dock-label {
   font-size: 9.5px;
   font-weight: 800;
   letter-spacing: 0.14em;
@@ -126,7 +126,7 @@ html.light-theme .tb-rose-corner-svg { display: block; }
   user-select: none;
 }
 
-#v10ThemeDock .v10-theme-chip {
+#armacoThemeDock .armaco-theme-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -151,11 +151,11 @@ html.light-theme .tb-rose-corner-svg { display: block; }
     box-shadow 200ms ease;
 }
 
-#v10ThemeDock .v10-theme-chip:active {
+#armacoThemeDock .armaco-theme-chip:active {
   transform: scale(0.95);
 }
 
-#v10ThemeDock .v10-theme-chip.active {
+#armacoThemeDock .armaco-theme-chip.active {
   opacity: 1;
   background: linear-gradient(135deg, rgba(var(--tb-accent-rgb), 0.30), rgba(var(--tb-accent-2-rgb), 0.16)) !important;
   border-color: rgba(var(--tb-accent-rgb), 0.86) !important;
@@ -165,7 +165,7 @@ html.light-theme .tb-rose-corner-svg { display: block; }
     inset 0 1px 0 rgba(255, 255, 255, 0.32) !important;
 }
 
-#v10ThemeDock .v10-theme-dot {
+#armacoThemeDock .armaco-theme-dot {
   width: 9px;
   height: 9px;
   border-radius: 999px;
@@ -178,7 +178,7 @@ html.light-theme .tb-rose-corner-svg { display: block; }
    3. TOKEN-DRIVEN SHARED GEOMETRY & ERGONOMICS ACROSS ALL DARK THEMES
    (Every radius, surface fill, and blur comes from per-theme tokens!)
    ---------------------------------------------------------------------------- */
-html:not(.light-theme) #v7ScreenPlayer > .studio-panel {
+html:not(.light-theme) #v01ScreenPlayer > .studio-panel {
   border-radius: var(--tb-radius-stage) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -186,12 +186,12 @@ html:not(.light-theme) #v7ScreenPlayer > .studio-panel {
   transition: border-radius 240ms ease, border-color 240ms ease;
 }
 
-#v7PlayerBrandRow {
+#v01PlayerBrandRow {
   min-width: 0;
   gap: 10px !important;
 }
 
-html:not(.light-theme) #v7PlayerBrandRow > div.w-10.h-10 {
+html:not(.light-theme) #v01PlayerBrandRow > div.w-10.h-10 {
   border-radius: var(--tb-radius-btn) !important;
   border: 1px solid var(--tb-chrome-dim) !important;
   background: var(--tb-bg-deep) !important;
@@ -200,11 +200,11 @@ html:not(.light-theme) #v7PlayerBrandRow > div.w-10.h-10 {
     0 0 0 1px rgba(var(--tb-accent-rgb), 0.28) !important;
 }
 
-html:not(.light-theme) #v7PlayerBrandRow .font-display {
+html:not(.light-theme) #v01PlayerBrandRow .font-display {
   letter-spacing: var(--tb-brand-tracking, 0.16em) !important;
 }
 
-html:not(.light-theme) #v7DolbyStatusText {
+html:not(.light-theme) #armacoStatusText {
   color: var(--tb-text-muted) !important;
   font-weight: 600 !important;
   letter-spacing: 0.03em !important;
@@ -215,12 +215,12 @@ html:not(.light-theme) #v7DolbyStatusText {
   vertical-align: middle;
 }
 
-html:not(.light-theme) #v7PlayerBrandRow .animate-pulse {
+html:not(.light-theme) #v01PlayerBrandRow .animate-pulse {
   background-color: var(--tb-accent) !important;
   box-shadow: 0 0 8px rgba(var(--tb-accent-rgb), 0.80);
 }
 
-#v7PlayerActions {
+#v01PlayerActions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -228,7 +228,7 @@ html:not(.light-theme) #v7PlayerBrandRow .animate-pulse {
 }
 
 @media (max-width: 640px) {
-  #v7PlayerActions {
+  #v01PlayerActions {
     width: 100%;
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -237,16 +237,16 @@ html:not(.light-theme) #v7PlayerBrandRow .animate-pulse {
     scrollbar-width: none;
     padding-bottom: 2px;
   }
-  #v7PlayerActions::-webkit-scrollbar {
+  #v01PlayerActions::-webkit-scrollbar {
     display: none;
   }
-  #v7PlayerActions > * {
+  #v01PlayerActions > * {
     flex-shrink: 0;
   }
 }
 
 html:not(.light-theme) #btnBackToPortalPlayer,
-html:not(.light-theme) #v7PlayerActions .daw-btn {
+html:not(.light-theme) #v01PlayerActions .daw-btn {
   min-height: 34px;
   padding: 6px 10px !important;
   border-radius: var(--tb-radius-chip) !important;
@@ -260,19 +260,19 @@ html:not(.light-theme) #v7PlayerActions .daw-btn {
 }
 
 html:not(.light-theme) #btnBackToPortalPlayer:active,
-html:not(.light-theme) #v7PlayerActions .daw-btn:active {
+html:not(.light-theme) #v01PlayerActions .daw-btn:active {
   transform: scale(0.95);
 }
 
-html:not(.light-theme) #btnV7DolbyToggle.dolby-pill-active,
-html:not(.light-theme) #btnV7DolbyToggle.v11-spatial-pill {
+html:not(.light-theme) #btnArmacoSpatialToggle.armaco-pill-active,
+html:not(.light-theme) #btnArmacoSpatialToggle.v01-spatial-pill {
   background: linear-gradient(135deg, rgba(var(--tb-accent-rgb), 0.26), rgba(var(--tb-accent-2-rgb), 0.14)) !important;
   border: 1px solid rgba(var(--tb-accent-rgb), 0.65) !important;
   color: #FFFFFF !important;
   box-shadow: 0 4px 16px rgba(var(--tb-accent-rgb), 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
 }
 
-html:not(.light-theme) .v11-spatial-icon {
+html:not(.light-theme) .v01-spatial-icon {
   color: var(--tb-accent-2) !important;
   filter: none !important;
 }
@@ -283,7 +283,7 @@ html:not(.light-theme) #btnEarGuardPlayer {
   color: #BBF7D0 !important;
 }
 
-html:not(.light-theme) #btnV7ActionSheet,
+html:not(.light-theme) #btnV01ActionSheet,
 html:not(.light-theme) #btnSettingsQuick {
   min-width: 34px;
   min-height: 34px;
@@ -294,7 +294,7 @@ html:not(.light-theme) #btnSettingsQuick {
 }
 
 /* Vinyl Deck Base Dimensions + Normal Medium Square Box Silhouette */
-html:not(.light-theme) #v7Deck {
+html:not(.light-theme) #v01Deck {
   width: clamp(204px, 52vw, 236px) !important;
   height: clamp(204px, 52vw, 236px) !important;
   aspect-ratio: 1 / 1;
@@ -321,24 +321,24 @@ html:not(.light-theme) #v7Deck {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
 }
 
-html:not(.light-theme) .v10-deck-live-pill {
+html:not(.light-theme) .armaco-deck-live-pill {
   background: var(--liquid-pill-bg) !important;
   border: 1px solid var(--tb-chrome-dim) !important;
   border-radius: var(--tb-radius-chip) !important;
   color: var(--tb-chrome) !important;
 }
-html:not(.light-theme) .v10-deck-live-pill.is-live {
+html:not(.light-theme) .armaco-deck-live-pill.is-live {
   border-color: rgba(var(--tb-accent-rgb), 0.70) !important;
   color: #FFFFFF !important;
   box-shadow: 0 0 14px rgba(var(--tb-accent-rgb), 0.30) !important;
 }
-html:not(.light-theme) .v10-deck-live-pill.is-live .v10-deck-live-dot {
+html:not(.light-theme) .armaco-deck-live-pill.is-live .armaco-deck-live-dot {
   background: var(--tb-accent) !important;
   box-shadow: 0 0 8px rgba(var(--tb-accent-rgb), 0.90) !important;
 }
 
 /* Track Info & Waveform Card (Uses Theme Surface + Radius) */
-html:not(.light-theme) #v11ModernGlassCard {
+html:not(.light-theme) #v01ModernGlassCard {
   width: 100%;
   padding: 14px 12px !important;
   border-radius: var(--tb-radius-card) !important;
@@ -351,7 +351,7 @@ html:not(.light-theme) #v11ModernGlassCard {
   transition: border-radius 260ms ease, background 260ms ease;
 }
 
-html:not(.light-theme) #v11ModernGlassCard.is-live {
+html:not(.light-theme) #v01ModernGlassCard.is-live {
   border-top-color: rgba(var(--tb-accent-rgb), 0.72) !important;
   box-shadow:
     inset 0 1px 0 var(--liquid-specular),
@@ -359,7 +359,7 @@ html:not(.light-theme) #v11ModernGlassCard.is-live {
     0 0 22px rgba(var(--tb-accent-rgb), 0.16) !important;
 }
 
-html:not(.light-theme) #v7PlayerTitle {
+html:not(.light-theme) #v01PlayerTitle {
   font-family: 'ArmacoEditorial', Georgia, serif !important;
   color: var(--tb-text) !important;
   font-size: clamp(1.06rem, 4.1vw, 1.28rem) !important;
@@ -373,7 +373,7 @@ html:not(.light-theme) #v7PlayerTitle {
   white-space: nowrap;
 }
 
-html.light-theme #v7PlayerTitle {
+html.light-theme #v01PlayerTitle {
   font-family: 'ArmacoEditorial', Georgia, serif !important;
   color: #F4F8FF !important;
   font-size: clamp(1.06rem, 4.1vw, 1.28rem) !important;
@@ -382,27 +382,27 @@ html.light-theme #v7PlayerTitle {
   text-shadow: 0 2px 12px rgba(8, 16, 40, 0.85), 0 0 18px rgba(255, 114, 182, 0.42) !important;
 }
 
-html:not(.light-theme) #v7PlayerSub {
+html:not(.light-theme) #v01PlayerSub {
   color: var(--tb-text-muted) !important;
   font-size: 10.5px !important;
   letter-spacing: 0.035em !important;
 }
 
-html:not(.light-theme) #v7TimeCur {
+html:not(.light-theme) #v01TimeCur {
   color: var(--tb-accent) !important;
   font-variant-numeric: tabular-nums;
 }
 
-html:not(.light-theme) #v7TimeDur {
+html:not(.light-theme) #v01TimeDur {
   color: var(--tb-text-muted) !important;
   font-variant-numeric: tabular-nums;
 }
 
 /* Sliders */
-html:not(.light-theme) #v7SeekSlider,
-html:not(.light-theme) #v7SpeedSlider,
-html:not(.light-theme) #v7PitchSlider,
-html:not(.light-theme) #v7ReverbSlider {
+html:not(.light-theme) #v01SeekSlider,
+html:not(.light-theme) #v01SpeedSlider,
+html:not(.light-theme) #v01PitchSlider,
+html:not(.light-theme) #v01ReverbSlider {
   -webkit-appearance: none;
   appearance: none;
   height: 4px !important;
@@ -412,10 +412,10 @@ html:not(.light-theme) #v7ReverbSlider {
   cursor: pointer;
 }
 
-html:not(.light-theme) #v7SeekSlider::-webkit-slider-thumb,
-html:not(.light-theme) #v7SpeedSlider::-webkit-slider-thumb,
-html:not(.light-theme) #v7PitchSlider::-webkit-slider-thumb,
-html:not(.light-theme) #v7ReverbSlider::-webkit-slider-thumb {
+html:not(.light-theme) #v01SeekSlider::-webkit-slider-thumb,
+html:not(.light-theme) #v01SpeedSlider::-webkit-slider-thumb,
+html:not(.light-theme) #v01PitchSlider::-webkit-slider-thumb,
+html:not(.light-theme) #v01ReverbSlider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 15px;
@@ -427,13 +427,13 @@ html:not(.light-theme) #v7ReverbSlider::-webkit-slider-thumb {
 }
 
 /* Playback Controls & Play Button */
-#v11UtilityDock {
+#v01UtilityDock {
   gap: 8px !important;
   padding-top: 6px !important;
 }
 
-html:not(.light-theme) #btnV7PlayPause,
-html:not(.light-theme) #btnV7PlayPause.v11-play-orb-modern {
+html:not(.light-theme) #btnV01PlayPause,
+html:not(.light-theme) #btnV01PlayPause.v01-play-orb-modern {
   width: 58px !important;
   height: 58px !important;
   border-radius: var(--tb-radius-play) !important;
@@ -448,7 +448,7 @@ html:not(.light-theme) #btnV7PlayPause.v11-play-orb-modern {
   transition: transform 150ms ease, border-radius 280ms ease, box-shadow 220ms ease;
 }
 
-html:not(.light-theme) #btnV7PlayPause.is-playing-orb {
+html:not(.light-theme) #btnV01PlayPause.is-playing-orb {
   box-shadow:
     0 16px 34px rgba(0, 0, 0, 0.72),
     0 0 38px rgba(var(--tb-accent-rgb), 0.64),
@@ -456,7 +456,7 @@ html:not(.light-theme) #btnV7PlayPause.is-playing-orb {
     inset 0 2px 3px rgba(255, 255, 255, 0.72) !important;
 }
 
-html:not(.light-theme) .v11-transport-ghost {
+html:not(.light-theme) .v01-transport-ghost {
   min-width: 44px !important;
   min-height: 44px !important;
   border-radius: var(--tb-radius-btn) !important;
@@ -466,7 +466,7 @@ html:not(.light-theme) .v11-transport-ghost {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
 }
 
-html:not(.light-theme) .v11-util-pill {
+html:not(.light-theme) .v01-util-pill {
   min-height: 36px;
   border-radius: var(--tb-radius-chip) !important;
   background: rgba(255, 255, 255, 0.05) !important;
@@ -475,7 +475,7 @@ html:not(.light-theme) .v11-util-pill {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
 }
 
-html:not(.light-theme) .v11-neon-heart-btn {
+html:not(.light-theme) .v01-neon-heart-btn {
   min-width: 44px !important;
   min-height: 44px !important;
   border-radius: var(--tb-radius-btn) !important;
@@ -484,14 +484,14 @@ html:not(.light-theme) .v11-neon-heart-btn {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
 }
 
-html:not(.light-theme) .v11-neon-heart-btn[aria-pressed="true"] {
+html:not(.light-theme) .v01-neon-heart-btn[aria-pressed="true"] {
   border-color: rgba(255, 92, 154, 0.88) !important;
   box-shadow: 0 0 18px rgba(255, 92, 154, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
 }
 
-html:not(.light-theme) #btnV7Shuffle[aria-pressed="true"],
-html:not(.light-theme) #btnV7Repeat[data-repeat-mode="all"],
-html:not(.light-theme) #btnV7Repeat[data-repeat-mode="one"] {
+html:not(.light-theme) #btnV01Shuffle[aria-pressed="true"],
+html:not(.light-theme) #btnV01Repeat[data-repeat-mode="all"],
+html:not(.light-theme) #btnV01Repeat[data-repeat-mode="one"] {
   background: rgba(var(--tb-accent-rgb), 0.26) !important;
   border-color: rgba(var(--tb-accent-rgb), 0.78) !important;
   color: #FFFFFF !important;
@@ -499,7 +499,7 @@ html:not(.light-theme) #btnV7Repeat[data-repeat-mode="one"] {
 }
 
 /* DSP Profiles Panel */
-html:not(.light-theme) #v7Profiles {
+html:not(.light-theme) #v01Profiles {
   padding: 12px !important;
   border-radius: var(--tb-radius-card) !important;
   background: linear-gradient(170deg, var(--tb-surface-1), var(--tb-surface-2)) !important;
@@ -507,7 +507,7 @@ html:not(.light-theme) #v7Profiles {
   box-shadow: inset 0 1px 0 var(--liquid-specular), 0 10px 26px -14px rgba(0, 0, 0, 0.78) !important;
 }
 
-html:not(.light-theme) #v7Profiles .vibe-version-btn {
+html:not(.light-theme) #v01Profiles .vibe-version-btn {
   background: rgba(255, 255, 255, 0.045) !important;
   border: 1px solid var(--tb-chrome-dim) !important;
   border-radius: var(--tb-radius-btn) !important;
@@ -518,8 +518,8 @@ html:not(.light-theme) #v7Profiles .vibe-version-btn {
   transition: transform 140ms ease, border-radius 220ms ease, background 180ms ease, border-color 180ms ease;
 }
 
-html:not(.light-theme) #v7Profiles .vibe-version-btn.active,
-html:not(.light-theme) #v7Profiles .vibe-version-btn[aria-pressed="true"] {
+html:not(.light-theme) #v01Profiles .vibe-version-btn.active,
+html:not(.light-theme) #v01Profiles .vibe-version-btn[aria-pressed="true"] {
   opacity: 1;
   background: linear-gradient(135deg, rgba(var(--tb-accent-rgb), 0.30), rgba(var(--tb-accent-2-rgb), 0.14)) !important;
   border-color: rgba(var(--tb-accent-rgb), 0.80) !important;
@@ -527,12 +527,12 @@ html:not(.light-theme) #v7Profiles .vibe-version-btn[aria-pressed="true"] {
   box-shadow: 0 4px 16px rgba(var(--tb-accent-rgb), 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
 }
 
-html:not(.light-theme) #v7SpeedVal { color: var(--tb-chrome) !important; }
-html:not(.light-theme) #v7PitchVal { color: var(--tb-accent) !important; }
-html:not(.light-theme) #v7ReverbVal { color: var(--tb-accent-2) !important; }
+html:not(.light-theme) #v01SpeedVal { color: var(--tb-chrome) !important; }
+html:not(.light-theme) #v01PitchVal { color: var(--tb-accent) !important; }
+html:not(.light-theme) #v01ReverbVal { color: var(--tb-accent-2) !important; }
 
 /* Bottom Navigation */
-html:not(.light-theme) #v94MainBottomNav {
+html:not(.light-theme) #v01MainBottomNav {
   border-radius: var(--tb-radius-nav) !important;
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)) 8px !important;
   background: linear-gradient(180deg, var(--liquid-nav-1), var(--liquid-nav-2)) !important;
@@ -543,7 +543,7 @@ html:not(.light-theme) #v94MainBottomNav {
     inset 0 1px 0 var(--liquid-specular) !important;
 }
 
-html:not(.light-theme) #v94MainBottomNav .v7-nav-tab {
+html:not(.light-theme) #v01MainBottomNav .v01-nav-tab {
   min-height: 48px;
   min-width: 54px;
   border-radius: var(--tb-radius-nav-tab) !important;
@@ -552,12 +552,12 @@ html:not(.light-theme) #v94MainBottomNav .v7-nav-tab {
   transition: background 180ms ease, border-radius 220ms ease, border-color 180ms ease, color 180ms ease, transform 140ms ease;
 }
 
-html:not(.light-theme) #v94MainBottomNav .v7-nav-tab:active {
+html:not(.light-theme) #v01MainBottomNav .v01-nav-tab:active {
   transform: scale(0.95);
 }
 
-html:not(.light-theme) #v94MainBottomNav .v7-nav-tab[aria-selected="true"],
-html:not(.light-theme) #v94MainBottomNav .v7-nav-tab.active {
+html:not(.light-theme) #v01MainBottomNav .v01-nav-tab[aria-selected="true"],
+html:not(.light-theme) #v01MainBottomNav .v01-nav-tab.active {
   background: linear-gradient(140deg, rgba(var(--tb-accent-rgb), 0.28), rgba(var(--tb-accent-2-rgb), 0.14)) !important;
   border: 1px solid rgba(var(--tb-accent-rgb), 0.66) !important;
   color: #FFFFFF !important;
@@ -639,7 +639,7 @@ html.low-ram-guard #tbLamboAuroraCanvas {
 }
 
 /* Keep the photorealistic Lambo + Moon + Water Waves scene razor-sharp without hazy mesh or wireframe wash */
-html.obsidian-fury-armaco #v7MeshBackdrop {
+html.obsidian-fury-armaco #v01MeshBackdrop {
   display: none !important;
 }
 html.obsidian-fury-armaco .tb-lambo-svg {
@@ -647,7 +647,7 @@ html.obsidian-fury-armaco .tb-lambo-svg {
 }
 
 /* Crystal-clear transparent stage (ZERO blur) so the Red Lambo, Moon, solid water waves & rose petals shine clearly behind controls */
-html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel {
+html.obsidian-fury-armaco #v01ScreenPlayer > .studio-panel {
   background:
     linear-gradient(180deg, rgba(4, 9, 22, 0.18) 0%, rgba(4, 9, 20, 0.05) 36%, rgba(4, 10, 24, 0.16) 66%, rgba(4, 10, 24, 0.42) 100%) !important;
   backdrop-filter: none !important;
@@ -662,7 +662,7 @@ html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel {
     0 0 28px -14px rgba(232, 36, 75, 0.24) !important;
 }
 
-html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel::before {
+html.obsidian-fury-armaco #v01ScreenPlayer > .studio-panel::before {
   content: "";
   position: absolute;
   top: 0;
@@ -675,11 +675,11 @@ html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel::before {
 }
 
 /* Remove synthetic stripe overlay so the photorealistic rolling water waves stay completely natural */
-html.obsidian-fury-armaco #v7ScreenPlayer > .studio-panel::after {
+html.obsidian-fury-armaco #v01ScreenPlayer > .studio-panel::after {
   display: none !important;
 }
 
-html.obsidian-fury-armaco #v7PlayerBrandRow .font-display {
+html.obsidian-fury-armaco #v01PlayerBrandRow .font-display {
   background: linear-gradient(95deg, #F8FBFF 0%, #D4E5FA 32%, #7CC4FF 64%, #FF4D6D 100%) !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
@@ -687,7 +687,7 @@ html.obsidian-fury-armaco #v7PlayerBrandRow .font-display {
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.70);
 }
 
-html.obsidian-fury-armaco #v7Deck {
+html.obsidian-fury-armaco #v01Deck {
   background:
     radial-gradient(circle at 22% 18%, rgba(232, 36, 75, 0.22), transparent 50%),
     radial-gradient(circle at 82% 20%, rgba(94, 168, 255, 0.28), transparent 52%),
@@ -702,7 +702,7 @@ html.obsidian-fury-armaco #v7Deck {
     inset 0 1px 0 rgba(232, 244, 255, 0.34) !important;
 }
 
-html.obsidian-fury-armaco #v7Deck.is-playing-deck {
+html.obsidian-fury-armaco #v01Deck.is-playing-deck {
   border-color: rgba(125, 211, 252, 0.82) !important;
   box-shadow:
     0 24px 54px rgba(0, 0, 0, 0.92),
@@ -711,7 +711,7 @@ html.obsidian-fury-armaco #v7Deck.is-playing-deck {
     inset 0 1px 0 rgba(236, 246, 255, 0.44) !important;
 }
 
-html.obsidian-fury-armaco #v7CenterMgSpin {
+html.obsidian-fury-armaco #v01CenterMgSpin {
   background: linear-gradient(135deg, #F8FBFF 0%, #93C5FD 26%, #DCE9FA 48%, #F43F5E 76%, #2563EB 100%) !important;
   box-shadow:
     0 0 0 2px rgba(3, 5, 12, 0.96),
@@ -720,10 +720,10 @@ html.obsidian-fury-armaco #v7CenterMgSpin {
 }
 
 /* Crisp low-overhead obsidian-slate glass with brushed silver-blue rim (zero harsh red boxes) */
-html.obsidian-fury-armaco #v11ModernGlassCard,
-html.obsidian-fury-armaco #v10ThemeDock,
-html.obsidian-fury-armaco #v7BottomNav,
-html.obsidian-fury-armaco #v94MainBottomNav {
+html.obsidian-fury-armaco #v01ModernGlassCard,
+html.obsidian-fury-armaco #armacoThemeDock,
+html.obsidian-fury-armaco #v01BottomNav,
+html.obsidian-fury-armaco #v01MainBottomNav {
   background: linear-gradient(165deg, rgba(9, 14, 28, 0.74) 0%, rgba(3, 6, 14, 0.88) 100%) !important;
   border-color: rgba(164, 204, 248, 0.32) !important;
   backdrop-filter: none !important;
@@ -731,13 +731,13 @@ html.obsidian-fury-armaco #v94MainBottomNav {
 }
 
 html.obsidian-fury-armaco #btnBackToPortalPlayer,
-html.obsidian-fury-armaco #v7PlayerActions .daw-btn {
+html.obsidian-fury-armaco #v01PlayerActions .daw-btn {
   background: rgba(7, 12, 24, 0.72) !important;
   border-color: rgba(176, 208, 246, 0.30) !important;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
 }
 
-html.obsidian-fury-armaco .v11-play-btn {
+html.obsidian-fury-armaco .v01-play-btn {
   background: linear-gradient(145deg, #DCE9FA 0%, #F43F5E 32%, #BE123C 66%, #2563EB 100%) !important;
   box-shadow:
     0 0 26px rgba(94, 168, 255, 0.44),
@@ -746,10 +746,10 @@ html.obsidian-fury-armaco .v11-play-btn {
     inset 0 1px 0 rgba(255, 255, 255, 0.54) !important;
 }
 
-html.obsidian-fury-armaco #v7SeekSlider,
-html.obsidian-fury-armaco #v7SpeedSlider,
-html.obsidian-fury-armaco #v7PitchSlider,
-html.obsidian-fury-armaco #v7ReverbSlider {
+html.obsidian-fury-armaco #v01SeekSlider,
+html.obsidian-fury-armaco #v01SpeedSlider,
+html.obsidian-fury-armaco #v01PitchSlider,
+html.obsidian-fury-armaco #v01ReverbSlider {
   background: linear-gradient(90deg, rgba(59, 130, 246, 0.94) 0%, rgba(125, 211, 252, 0.92) 30%, rgba(220, 233, 250, 0.92) 52%, rgba(244, 63, 94, 0.90) 78%, rgba(190, 18, 60, 0.94) 100%) !important;
 }
 
@@ -801,7 +801,7 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
     linear-gradient(180deg, rgba(3, 7, 18, 0.16) 0%, rgba(3, 7, 18, 0.03) 36%, rgba(3, 7, 18, 0.24) 68%, rgba(3, 7, 18, 0.72) 100%);
 }
 
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v7MeshBackdrop {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01MeshBackdrop {
   display: none !important;
 }
 html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) .tb-obsidian3d-svg {
@@ -809,7 +809,7 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
 }
 
 /* Crystal-clear cockpit stage panel (ZERO blur) so the F1 car shines razor-sharp with Player seated on middle roof */
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v7ScreenPlayer > .studio-panel {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01ScreenPlayer > .studio-panel {
   background:
     linear-gradient(180deg, rgba(4, 11, 24, 0.28) 0%, rgba(3, 8, 18, 0.10) 35%, rgba(3, 9, 20, 0.38) 60%, rgba(3, 7, 18, 0.80) 100%) !important;
   backdrop-filter: none !important;
@@ -823,7 +823,7 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
     0 0 38px -12px rgba(0, 242, 254, 0.30) !important;
 }
 
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v7ScreenPlayer > .studio-panel::before {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01ScreenPlayer > .studio-panel::before {
   content: "";
   position: absolute;
   top: 0;
@@ -835,7 +835,7 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
   z-index: 4;
 }
 
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v7PlayerBrandRow .font-display {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01PlayerBrandRow .font-display {
   background: linear-gradient(95deg, #F8FAFC 0%, #DCE8F5 30%, #22D3EE 66%, #34D399 100%) !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
@@ -844,7 +844,7 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
 }
 
 /* Translucent carbon-cyan turntable bezel seated directly onto the F1 middle roof */
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v7Deck {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01Deck {
   background:
     radial-gradient(circle at 28% 20%, rgba(0, 242, 254, 0.24), transparent 52%),
     radial-gradient(circle at 76% 80%, rgba(16, 185, 129, 0.22), transparent 52%),
@@ -857,7 +857,7 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
     inset 0 -10px 24px rgba(16, 185, 129, 0.18) !important;
 }
 
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v7Deck.is-playing-deck {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01Deck.is-playing-deck {
   border-color: rgba(0, 242, 254, 0.90) !important;
   box-shadow:
     0 26px 56px rgba(0, 0, 0, 0.88),
@@ -867,22 +867,22 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
 }
 
 /* Crisp low-overhead glass for Obsidian 3D dock, card & bottom nav (fast rendering) */
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v10ThemeDock,
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v11ModernGlassCard,
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v94MainBottomNav {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #armacoThemeDock,
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01ModernGlassCard,
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01MainBottomNav {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   background: linear-gradient(168deg, rgba(6, 16, 34, 0.74) 0%, rgba(3, 8, 18, 0.88) 100%) !important;
 }
 
 html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #btnBackToPortalPlayer,
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v7PlayerActions .daw-btn {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01PlayerActions .daw-btn {
   background: rgba(4, 12, 26, 0.68) !important;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
 }
 
 /* Restored iconic Obsidian 3D glowing cyan-emerald spinning hub ring! */
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v7CenterMgSpin {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01CenterMgSpin {
   background: linear-gradient(135deg, #ECFEFF 0%, #00F2FE 36%, #43E8D2 68%, #10B981 100%) !important;
   box-shadow:
     0 0 0 2px rgba(4, 10, 22, 0.88),
@@ -957,14 +957,14 @@ html.low-ram-guard #tbAuroraJugnuCanvas {
 }
 
 /* Keep the 8K Aurora Waterfall + Beat-Reactive Jugnu scene razor-sharp without legacy mesh wash */
-html.armaco-violet-theme #v7MeshBackdrop {
+html.armaco-violet-theme #v01MeshBackdrop {
   display: none !important;
 }
 html.armaco-violet-theme .tb-sakura-corner-svg {
   opacity: 0.26 !important;
 }
 
-html.armaco-violet-theme #v7ScreenPlayer > .studio-panel {
+html.armaco-violet-theme #v01ScreenPlayer > .studio-panel {
   background:
     radial-gradient(ellipse 76% 34% at 22% 0%, rgba(255, 92, 154, 0.18), transparent 62%),
     radial-gradient(ellipse 68% 30% at 84% 10%, rgba(56, 189, 248, 0.15), transparent 60%),
@@ -979,7 +979,7 @@ html.armaco-violet-theme #v7ScreenPlayer > .studio-panel {
     0 0 38px -14px rgba(255, 92, 154, 0.28) !important;
 }
 
-html.armaco-violet-theme #v7ScreenPlayer > .studio-panel::before {
+html.armaco-violet-theme #v01ScreenPlayer > .studio-panel::before {
   content: "";
   position: absolute;
   top: 0;
@@ -991,14 +991,14 @@ html.armaco-violet-theme #v7ScreenPlayer > .studio-panel::before {
   z-index: 4;
 }
 
-html.armaco-violet-theme #v7PlayerBrandRow .font-display {
+html.armaco-violet-theme #v01PlayerBrandRow .font-display {
   background: linear-gradient(95deg, #FFF1FA 0%, #FF5C9A 38%, #C084FC 70%, #38BDF8 100%) !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
   color: transparent !important;
 }
 
-html.armaco-violet-theme #v7Deck {
+html.armaco-violet-theme #v01Deck {
   background:
     radial-gradient(circle at 24% 18%, rgba(255, 92, 154, 0.28), transparent 52%),
     radial-gradient(circle at 80% 22%, rgba(56, 189, 248, 0.22), transparent 52%),
@@ -1011,7 +1011,7 @@ html.armaco-violet-theme #v7Deck {
     inset 0 2px 1px rgba(255, 228, 246, 0.36) !important;
 }
 
-html.armaco-violet-theme #v7Deck.is-playing-deck {
+html.armaco-violet-theme #v01Deck.is-playing-deck {
   border-color: rgba(255, 92, 154, 0.78) !important;
   box-shadow:
     0 26px 58px rgba(0, 0, 0, 0.84),
@@ -1020,7 +1020,7 @@ html.armaco-violet-theme #v7Deck.is-playing-deck {
     inset 0 2px 2px rgba(255, 241, 250, 0.48) !important;
 }
 
-html.armaco-violet-theme #v7CenterMgSpin {
+html.armaco-violet-theme #v01CenterMgSpin {
   background: linear-gradient(135deg, #FFF1FA 0%, #FF5C9A 35%, #C084FC 70%, #38BDF8 100%) !important;
   box-shadow:
     0 0 0 2px rgba(8, 5, 20, 0.86),
@@ -1043,9 +1043,9 @@ html.armaco-gold-theme body {
     linear-gradient(168deg, #020204 0%, #090A0F 44%, #040407 78%, #020203 100%) !important;
 }
 
-html.armaco-gold-theme #v7ScreenPlayer > .studio-panel,
-html.armaco-gold-theme #v7ScreenYoutube > .studio-panel,
-html.armaco-gold-theme #v7ScreenLibrary > .studio-panel {
+html.armaco-gold-theme #v01ScreenPlayer > .studio-panel,
+html.armaco-gold-theme #v01ScreenYoutube > .studio-panel,
+html.armaco-gold-theme #v01ScreenLibrary > .studio-panel {
   background:
     radial-gradient(ellipse 84% 34% at 50% -4%, rgba(255, 240, 190, 0.20), rgba(229, 184, 75, 0.06) 45%, transparent 70%),
     radial-gradient(ellipse 60% 34% at 90% 92%, rgba(229, 184, 75, 0.14), transparent 64%),
@@ -1060,7 +1060,7 @@ html.armaco-gold-theme #v7ScreenLibrary > .studio-panel {
     0 0 46px -12px rgba(229, 184, 75, 0.34) !important;
 }
 
-html.armaco-gold-theme #v7ScreenPlayer > .studio-panel::before {
+html.armaco-gold-theme #v01ScreenPlayer > .studio-panel::before {
   content: "";
   position: absolute;
   top: 0;
@@ -1073,7 +1073,7 @@ html.armaco-gold-theme #v7ScreenPlayer > .studio-panel::before {
   z-index: 4;
 }
 
-html.armaco-gold-theme #v7PlayerBrandRow .font-display {
+html.armaco-gold-theme #v01PlayerBrandRow .font-display {
   background: linear-gradient(95deg, #FFFBEB 0%, #F7D774 36%, #E6B94C 68%, #93C5FD 100%) !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
@@ -1081,7 +1081,7 @@ html.armaco-gold-theme #v7PlayerBrandRow .font-display {
 }
 
 /* Circular Metallic Liquid-Black Sovereign Gold Medallion Turntable Deck */
-html.armaco-gold-theme #v7Deck {
+html.armaco-gold-theme #v01Deck {
   background:
     radial-gradient(circle at 28% 20%, rgba(255, 248, 220, 0.24), transparent 46%),
     radial-gradient(circle at 74% 82%, rgba(229, 184, 75, 0.22), transparent 52%),
@@ -1095,7 +1095,7 @@ html.armaco-gold-theme #v7Deck {
     inset 0 0 0 5px rgba(229, 184, 75, 0.16) !important;
 }
 
-html.armaco-gold-theme #v7Deck.is-playing-deck {
+html.armaco-gold-theme #v01Deck.is-playing-deck {
   border-color: rgba(255, 244, 204, 0.92) !important;
   box-shadow:
     0 30px 64px rgba(0, 0, 0, 0.96),
@@ -1104,7 +1104,7 @@ html.armaco-gold-theme #v7Deck.is-playing-deck {
     inset 0 2px 3px rgba(255, 248, 220, 0.62) !important;
 }
 
-html.armaco-gold-theme #v7CenterMgSpin {
+html.armaco-gold-theme #v01CenterMgSpin {
   background: linear-gradient(135deg, #FFF9E2 0%, #F2C962 48%, #9A6712 100%) !important;
   box-shadow:
     0 0 0 2px rgba(5, 5, 8, 0.94),
@@ -1129,14 +1129,14 @@ html.light-theme body::before {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: url('/res/drawable/img_bg_creamy_rose_uhd_1797128055015.jpg') center center / cover no-repeat;
+  background: url('/res/drawable/creamy_pink_mix_1797838836859.jpg') center center / cover no-repeat;
   image-rendering: -webkit-optimize-contrast;
   image-rendering: high-quality;
   transform: translateZ(0);
   backface-visibility: hidden;
 }
 
-/* Whisper-gentle edge tint — keeps ultra-sharp sakura & rose petals crystal clear with crisp UI contrast */
+/* Whisper-gentle edge tint — keeps luminous sakura pagoda & rose petals crisp with balanced UI contrast */
 html.light-theme body::after {
   content: "";
   position: fixed;
@@ -1144,24 +1144,24 @@ html.light-theme body::after {
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(80% 42% at 50% 44%, rgba(244, 114, 182, 0.08) 0%, transparent 72%),
+    radial-gradient(82% 44% at 50% 42%, rgba(255, 192, 224, 0.08) 0%, transparent 72%),
     linear-gradient(
       180deg,
-      rgba(16, 26, 54, 0.10) 0%,
-      rgba(244, 114, 182, 0.04) 40%,
-      rgba(18, 30, 62, 0.10) 72%,
-      rgba(10, 18, 40, 0.22) 100%
+      rgba(26, 36, 72, 0.14) 0%,
+      rgba(244, 114, 182, 0.05) 38%,
+      rgba(24, 34, 68, 0.14) 72%,
+      rgba(16, 24, 52, 0.26) 100%
     );
 }
 
 /* Keep photorealistic sakura & rosewater backdrop razor-sharp without legacy mesh or SVG blob clutter */
-html.light-theme #v7MeshBackdrop,
+html.light-theme #v01MeshBackdrop,
 html.light-theme .tb-rose-corner-svg {
   display: none !important;
 }
 
 /* Blue-Silver Space Theme Dock with Sakura Pink Glow */
-html.light-theme #v10ThemeDock {
+html.light-theme #armacoThemeDock {
   border-radius: 999px;
   background:
     radial-gradient(circle at 18% 0%, rgba(196, 224, 255, 0.24), transparent 52%),
@@ -1173,18 +1173,18 @@ html.light-theme #v10ThemeDock {
     inset 0 1px 0 rgba(214, 232, 255, 0.45) !important;
 }
 
-html.light-theme #v10ThemeDock .tb-dock-label {
+html.light-theme #armacoThemeDock .tb-dock-label {
   color: #D8E6FA;
 }
 
-html.light-theme #v10ThemeDock .v10-theme-chip {
+html.light-theme #armacoThemeDock .armaco-theme-chip {
   border-radius: 999px;
   background: linear-gradient(145deg, rgba(30, 48, 92, 0.84), rgba(16, 28, 58, 0.90));
   border-color: rgba(186, 214, 255, 0.34);
   color: #E6F0FF;
 }
 
-html.light-theme #v10ThemeDock .v10-theme-chip.active {
+html.light-theme #armacoThemeDock .armaco-theme-chip.active {
   background: linear-gradient(135deg, #FF5C9A 0%, #E11D74 52%, #BE185D 100%) !important;
   border-color: rgba(255, 196, 226, 0.90) !important;
   color: #FFFFFF !important;
@@ -1194,7 +1194,7 @@ html.light-theme #v10ThemeDock .v10-theme-chip.active {
 }
 
 /* Main Player Stage — Breathable Blue-Silver Space Glass + Strong Sakura Pink Edge Glow */
-html.light-theme #v7ScreenPlayer > .studio-panel {
+html.light-theme #v01ScreenPlayer > .studio-panel {
   border-radius: 34px !important;
   background:
     radial-gradient(circle at 16% 8%, rgba(196, 224, 255, 0.16), transparent 44%),
@@ -1217,7 +1217,7 @@ html.light-theme #v7ScreenPlayer > .studio-panel {
 }
 
 /* Blue-Silver Space Glass Control Card + Radiant Pink Glow */
-html.light-theme #v11ModernGlassCard {
+html.light-theme #v01ModernGlassCard {
   background:
     radial-gradient(circle at 14% 12%, rgba(196, 224, 255, 0.22), transparent 48%),
     radial-gradient(circle at 88% 88%, rgba(244, 114, 182, 0.20), transparent 52%),
@@ -1230,7 +1230,7 @@ html.light-theme #v11ModernGlassCard {
 }
 
 html.light-theme #btnBackToPortalPlayer,
-html.light-theme #v7PlayerActions .daw-btn {
+html.light-theme #v01PlayerActions .daw-btn {
   background: linear-gradient(145deg, rgba(28, 46, 88, 0.86) 0%, rgba(14, 24, 52, 0.90) 100%) !important;
   color: #EDF4FF !important;
   border-color: rgba(255, 114, 182, 0.52) !important;
@@ -1241,7 +1241,7 @@ html.light-theme #v7PlayerActions .daw-btn {
 }
 
 /* Cosmic Blue-Silver Space Medium Square Box Deck with Glowing Sakura Pink Aura */
-html.light-theme #v7Deck {
+html.light-theme #v01Deck {
   width: clamp(204px, 52vw, 236px) !important;
   height: clamp(204px, 52vw, 236px) !important;
   aspect-ratio: 1 / 1;
@@ -1258,8 +1258,8 @@ html.light-theme #v7Deck {
     inset 0 2px 4px rgba(214, 234, 255, 0.44) !important;
 }
 
-html.light-theme #btnV7PlayPause,
-html.light-theme #btnV7PlayPause.v11-play-orb-modern {
+html.light-theme #btnV01PlayPause,
+html.light-theme #btnV01PlayPause.v01-play-orb-modern {
   border-radius: 999px !important;
   background: linear-gradient(145deg, #FF75B5 0%, #EC4899 42%, #BE185D 100%) !important;
   color: #FFFFFF !important;
@@ -1270,8 +1270,8 @@ html.light-theme #btnV7PlayPause.v11-play-orb-modern {
 }
 
 /* Blue-Silver Space Bottom Nav Dock with Radiant Pink Glow */
-html.light-theme #v94MainBottomNav,
-html.light-theme #v7BottomNav {
+html.light-theme #v01MainBottomNav,
+html.light-theme #v01BottomNav {
   border-radius: 32px !important;
   background:
     radial-gradient(circle at 20% 0%, rgba(196, 224, 255, 0.22), transparent 50%),
@@ -1284,7 +1284,7 @@ html.light-theme #v7BottomNav {
     0 0 32px rgba(244, 114, 182, 0.42) !important;
 }
 
-html.light-theme #v94MainBottomNav .v7-nav-tab {
+html.light-theme #v01MainBottomNav .v01-nav-tab {
   border-radius: 999px !important;
   color: #D8E6FA !important;
 }
@@ -1293,7 +1293,7 @@ html.light-theme #v94MainBottomNav .v7-nav-tab {
    9. SECONDARY SCREENS, FOOTER SIGNATURE, SPLASH & BUTTON COHESION
    (All inherit each theme's bespoke geometry & surface translucency!)
    ============================================================================ */
-html:not(.light-theme) #v94PlayerDevSignature {
+html:not(.light-theme) #v01PlayerDevSignature {
   width: 100%;
   max-width: 680px;
   border-radius: var(--tb-radius-card) !important;
@@ -1303,7 +1303,7 @@ html:not(.light-theme) #v94PlayerDevSignature {
   box-shadow: inset 0 1px 0 var(--liquid-specular) !important;
 }
 
-html:not(.light-theme) #v94PlayerDevSignature strong {
+html:not(.light-theme) #v01PlayerDevSignature strong {
   color: var(--tb-accent) !important;
 }
 
@@ -1315,9 +1315,9 @@ html:not(.light-theme) .obsidian-liquid-red-btn {
   box-shadow: 0 8px 22px rgba(var(--tb-accent-rgb), 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.34) !important;
 }
 
-html:not(.light-theme) #v10SealProCard,
-html:not(.light-theme) #v10GeminiDawCard,
-html:not(.light-theme) #v9NativeConverter {
+html:not(.light-theme) #armacoSealProCard,
+html:not(.light-theme) #armacoGeminiDawCard,
+html:not(.light-theme) #v01NativeConverter {
   border-radius: var(--tb-radius-card) !important;
   background: linear-gradient(168deg, var(--tb-surface-1), var(--tb-surface-2)) !important;
   border: 1px solid var(--tb-chrome-dim) !important;
@@ -1325,24 +1325,24 @@ html:not(.light-theme) #v9NativeConverter {
   box-shadow: 0 14px 32px -16px rgba(0, 0, 0, 0.82), inset 0 1px 0 var(--liquid-specular) !important;
 }
 
-/* Splash Screen Cohesion */
+/* Splash Screen Cohesion — Lambo Aurora */
 html.obsidian-fury-armaco #splash {
   background:
-    radial-gradient(ellipse at 26% 18%, rgba(215, 25, 53, 0.26), transparent 54%),
-    radial-gradient(ellipse at 82% 24%, rgba(37, 143, 255, 0.18), transparent 50%),
-    radial-gradient(ellipse at 52% 52%, rgba(168, 85, 247, 0.13), transparent 52%),
+    radial-gradient(ellipse at 26% 18%, rgba(215, 25, 53, 0.28), transparent 54%),
+    radial-gradient(ellipse at 82% 24%, rgba(37, 143, 255, 0.20), transparent 50%),
+    radial-gradient(ellipse at 52% 52%, rgba(168, 85, 247, 0.14), transparent 52%),
     radial-gradient(ellipse at 20% 78%, rgba(255, 92, 154, 0.14), transparent 50%),
     #07080D !important;
 }
 
 html.obsidian-fury-armaco #splash .splash-glass-card {
-  background: linear-gradient(165deg, rgba(22, 24, 36, 0.94) 0%, rgba(14, 15, 23, 0.97) 58%, rgba(7, 8, 13, 0.99) 100%) !important;
+  background: linear-gradient(165deg, rgba(18, 20, 32, 0.90) 0%, rgba(11, 12, 20, 0.95) 58%, rgba(6, 7, 12, 0.98) 100%) !important;
   border: 1px solid rgba(212, 220, 232, 0.24) !important;
   border-top: 2px solid #FF5C9A !important;
   box-shadow:
     inset 0 1px 0 rgba(212, 220, 232, 0.24),
-    0 28px 64px rgba(0, 0, 0, 0.95),
-    0 0 36px rgba(215, 25, 53, 0.22),
+    0 28px 64px rgba(0, 0, 0, 0.94),
+    0 0 36px rgba(215, 25, 53, 0.20),
     0 0 34px rgba(37, 143, 255, 0.16) !important;
 }
 
@@ -1355,16 +1355,16 @@ html.obsidian-fury-armaco #splashTitle {
 
 html.obsidian-fury-armaco #splashCta {
   background: var(--tb-play-bg) !important;
-  border: 1px solid rgba(255, 182, 206, 0.52) !important;
+  border: 1px solid rgba(255, 182, 206, 0.56) !important;
   color: #FFFFFF !important;
-  box-shadow: 0 10px 28px rgba(215, 25, 53, 0.38), 0 0 18px rgba(37, 143, 255, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.34) !important;
+  box-shadow: 0 10px 28px rgba(215, 25, 53, 0.42), 0 0 20px rgba(37, 143, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.34) !important;
 }
 
 /* ----------------------------------------------------------------------------
-   10. LIBRARY SCREEN & PLAYLIST MODAL (#v7ScreenLibrary)
+   10. LIBRARY SCREEN & PLAYLIST MODAL (#v01ScreenLibrary)
    ---------------------------------------------------------------------------- */
-html:not(.light-theme) #v7ScreenLibrary > .studio-panel,
-html:not(.light-theme) #v7ScreenLibrary .studio-panel {
+html:not(.light-theme) #v01ScreenLibrary > .studio-panel,
+html:not(.light-theme) #v01ScreenLibrary .studio-panel {
   background:
     radial-gradient(ellipse 75% 28% at 50% 0%, rgba(var(--tb-accent-rgb), 0.14), transparent 62%),
     linear-gradient(172deg, var(--tb-surface-1) 0%, var(--tb-surface-2) 100%) !important;
@@ -1374,21 +1374,21 @@ html:not(.light-theme) #v7ScreenLibrary .studio-panel {
   box-shadow: inset 0 1px 0 var(--liquid-specular), 0 20px 46px -22px rgba(0, 0, 0, 0.86) !important;
 }
 
-html:not(.light-theme) #v7ScreenLibrary h2,
-html:not(.light-theme) #v7ScreenLibrary .font-display {
+html:not(.light-theme) #v01ScreenLibrary h2,
+html:not(.light-theme) #v01ScreenLibrary .font-display {
   color: var(--tb-text) !important;
 }
 
-html:not(.light-theme) #v7LibraryCountBadge {
+html:not(.light-theme) #v01LibraryCountBadge {
   background: rgba(var(--tb-accent-rgb), 0.18) !important;
   border: 1px solid rgba(var(--tb-accent-rgb), 0.48) !important;
   color: var(--tb-text) !important;
 }
 
-html:not(.light-theme) #v7LibSearchInput,
-html:not(.light-theme) #v7ScreenLibrary input[type="text"],
-html:not(.light-theme) #v7ScreenLibrary input[type="search"],
-html:not(.light-theme) #v7ScreenLibrary select {
+html:not(.light-theme) #v01LibSearchInput,
+html:not(.light-theme) #v01ScreenLibrary input[type="text"],
+html:not(.light-theme) #v01ScreenLibrary input[type="search"],
+html:not(.light-theme) #v01ScreenLibrary select {
   background: rgba(6, 10, 18, 0.72) !important;
   border: 1px solid var(--tb-chrome-dim) !important;
   color: var(--tb-text) !important;
@@ -1396,15 +1396,15 @@ html:not(.light-theme) #v7ScreenLibrary select {
   min-height: 44px;
 }
 
-html:not(.light-theme) #v7LibSearchInput:focus,
-html:not(.light-theme) #v7ScreenLibrary input:focus {
+html:not(.light-theme) #v01LibSearchInput:focus,
+html:not(.light-theme) #v01ScreenLibrary input:focus {
   border-color: rgba(var(--tb-accent-rgb), 0.72) !important;
   box-shadow: 0 0 0 3px rgba(var(--tb-accent-rgb), 0.16) !important;
 }
 
-html:not(.light-theme) #v7ScreenLibrary .daw-btn,
-html:not(.light-theme) #v7LibraryQuickFilters button,
-html:not(.light-theme) #v7LibViewToggle button {
+html:not(.light-theme) #v01ScreenLibrary .daw-btn,
+html:not(.light-theme) #v01LibraryQuickFilters button,
+html:not(.light-theme) #v01LibViewToggle button {
   min-height: 36px;
   border-radius: var(--tb-radius-btn) !important;
   background: rgba(255, 255, 255, 0.05) !important;
@@ -1413,29 +1413,29 @@ html:not(.light-theme) #v7LibViewToggle button {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
 }
 
-html:not(.light-theme) #v7ScreenLibrary .active,
-html:not(.light-theme) #v7ScreenLibrary [aria-pressed="true"],
-html:not(.light-theme) #v7ScreenLibrary .daw-btn-emerald {
+html:not(.light-theme) #v01ScreenLibrary .active,
+html:not(.light-theme) #v01ScreenLibrary [aria-pressed="true"],
+html:not(.light-theme) #v01ScreenLibrary .daw-btn-emerald {
   background: linear-gradient(135deg, rgba(var(--tb-accent-rgb), 0.28), rgba(var(--tb-accent-2-rgb), 0.14)) !important;
   border-color: rgba(var(--tb-accent-rgb), 0.68) !important;
   color: #FFFFFF !important;
 }
 
-html:not(.light-theme) #v7LibraryList > div,
-html:not(.light-theme) #v7LibraryList .v7-lib-row {
+html:not(.light-theme) #v01LibraryList > div,
+html:not(.light-theme) #v01LibraryList .v01-lib-row {
   background: rgba(255, 255, 255, 0.035) !important;
   border: 1px solid var(--tb-chrome-dim) !important;
   border-radius: var(--tb-radius-btn) !important;
   min-height: 54px;
 }
 
-html:not(.light-theme) #v7LibraryList > div:hover,
-html:not(.light-theme) #v7LibraryList .v7-lib-row.is-playing {
+html:not(.light-theme) #v01LibraryList > div:hover,
+html:not(.light-theme) #v01LibraryList .v01-lib-row.is-playing {
   background: linear-gradient(135deg, rgba(var(--tb-accent-rgb), 0.16), rgba(var(--tb-accent-2-rgb), 0.08)) !important;
   border-color: rgba(var(--tb-accent-rgb), 0.54) !important;
 }
 
-html:not(.light-theme) #v7LibraryPlaylistModal > div {
+html:not(.light-theme) #v01LibraryPlaylistModal > div {
   background: linear-gradient(170deg, var(--liquid-card-safe-1), var(--liquid-card-safe-2)) !important;
   border: 1px solid var(--tb-chrome-dim) !important;
   border-top: 1.5px solid rgba(var(--tb-accent-rgb), 0.56) !important;
@@ -1443,7 +1443,7 @@ html:not(.light-theme) #v7LibraryPlaylistModal > div {
 }
 
 /* ----------------------------------------------------------------------------
-   11. YOUTUBE MP3, CONVERTER & DESTINATIONS (#v7ScreenYoutube & #ytAndroidHub)
+   11. YOUTUBE MP3, CONVERTER & DESTINATIONS (#v01ScreenYoutube & #ytAndroidHub)
    ---------------------------------------------------------------------------- */
 html:not(.light-theme) #ytAndroidHub,
 html:not(.light-theme) #ytDestinations > button,
@@ -1460,17 +1460,17 @@ html:not(.light-theme) #ytDestinations > a {
 
 html:not(.light-theme) #ytAndroidHub h2 { color: var(--tb-text) !important; }
 
-html:not(.light-theme) #v7YtBitrateSel,
-html:not(.light-theme) #v7YtStatusBanner {
+html:not(.light-theme) #v01YtBitrateSel,
+html:not(.light-theme) #v01YtStatusBanner {
   background: rgba(6, 10, 18, 0.78) !important;
   border: 1px solid var(--tb-chrome-dim) !important;
   color: var(--tb-chrome) !important;
   border-radius: var(--tb-radius-btn) !important;
 }
 
-html:not(.light-theme) #v7YtInput { color: var(--tb-text) !important; }
+html:not(.light-theme) #v01YtInput { color: var(--tb-text) !important; }
 
-html:not(.light-theme) #btnV7YtSearch {
+html:not(.light-theme) #btnV01YtSearch {
   background: var(--tb-play-bg) !important;
   border: 1px solid rgba(255, 255, 255, 0.36) !important;
   border-radius: var(--tb-radius-btn) !important;
@@ -1479,8 +1479,8 @@ html:not(.light-theme) #btnV7YtSearch {
   min-height: 40px;
 }
 
-html:not(.light-theme) #btnV7YtPasteOrClear,
-html:not(.light-theme) #btnV7YtRipMp3 {
+html:not(.light-theme) #btnV01YtPasteOrClear,
+html:not(.light-theme) #btnV01YtRipMp3 {
   background: rgba(255, 255, 255, 0.05) !important;
   border: 1px solid var(--tb-chrome-dim) !important;
   border-radius: var(--tb-radius-btn) !important;
@@ -1488,22 +1488,22 @@ html:not(.light-theme) #btnV7YtRipMp3 {
   min-height: 40px;
 }
 
-html:not(.light-theme) #v7YtSuggestList {
+html:not(.light-theme) #v01YtSuggestList {
   background: var(--liquid-card-safe-2) !important;
   border: 1px solid rgba(var(--tb-accent-rgb), 0.48) !important;
   color: var(--tb-text) !important;
 }
 
-html:not(.light-theme) .v12-ubol-bar,
-html:not(.light-theme) .v12-yt-card {
+html:not(.light-theme) .v01-ubol-bar,
+html:not(.light-theme) .v01-yt-card {
   background: linear-gradient(168deg, var(--tb-surface-1), var(--tb-surface-2)) !important;
   border: 1px solid var(--tb-chrome-dim) !important;
   border-radius: var(--tb-radius-card) !important;
 }
 
-html:not(.light-theme) .v12-ubol-mode-btn,
-html:not(.light-theme) .v12-mood-chip,
-html:not(.light-theme) .v12-recent-chip {
+html:not(.light-theme) .v01-ubol-mode-btn,
+html:not(.light-theme) .v01-mood-chip,
+html:not(.light-theme) .v01-recent-chip {
   background: rgba(255, 255, 255, 0.05) !important;
   border: 1px solid var(--tb-chrome-dim) !important;
   border-radius: var(--tb-radius-chip) !important;
@@ -1511,8 +1511,8 @@ html:not(.light-theme) .v12-recent-chip {
   min-height: 34px;
 }
 
-html:not(.light-theme) .v12-ubol-mode-btn.is-active-mode,
-html:not(.light-theme) .v12-mood-chip.is-active-chip {
+html:not(.light-theme) .v01-ubol-mode-btn.is-active-mode,
+html:not(.light-theme) .v01-mood-chip.is-active-chip {
   background: linear-gradient(135deg, rgba(var(--tb-accent-rgb), 0.32), rgba(var(--tb-accent-2-rgb), 0.16)) !important;
   border-color: rgba(var(--tb-accent-rgb), 0.76) !important;
   color: #FFFFFF !important;
@@ -1590,7 +1590,7 @@ html:not(.light-theme) #app input[type="text"] {
 }
 
 /* Gemini DAW Co-Producer Card Styling */
-#v10GeminiDawCard {
+#armacoGeminiDawCard {
   margin: 10px 8px 6px 8px;
   padding: 14px;
   display: flex;
@@ -1599,12 +1599,12 @@ html:not(.light-theme) #app input[type="text"] {
   position: relative;
   z-index: 15;
 }
-#v10GeminiDawCard .tb-gem-daw-tabs {
+#armacoGeminiDawCard .tb-gem-daw-tabs {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
 }
-#v10GeminiDawCard .tb-gem-daw-plan {
+#armacoGeminiDawCard .tb-gem-daw-plan {
   display: none;
   flex-direction: column;
   gap: 8px;
@@ -1615,7 +1615,7 @@ html:not(.light-theme) #app input[type="text"] {
   font-size: 11.5px;
   line-height: 1.45;
 }
-html.light-theme #v10GeminiDawCard {
+html.light-theme #armacoGeminiDawCard {
   background:
     radial-gradient(circle at 18% 10%, rgba(196, 224, 255, 0.20), transparent 48%),
     linear-gradient(160deg, rgba(16, 28, 58, 0.90), rgba(26, 40, 78, 0.88)) !important;
@@ -1624,16 +1624,16 @@ html.light-theme #v10GeminiDawCard {
   box-shadow: 0 16px 36px rgba(6, 12, 30, 0.62), 0 0 28px rgba(244, 114, 182, 0.34) !important;
   color: #EEF5FF !important;
 }
-html.light-theme #v10GeminiDawCard .tb-gem-daw-plan {
+html.light-theme #armacoGeminiDawCard .tb-gem-daw-plan {
   background: rgba(12, 22, 46, 0.72);
   border-color: rgba(255, 114, 182, 0.42);
   color: #E2EEFF;
 }
 
 /* ----------------------------------------------------------------------------
-   13. PERSISTENT MINI-PLAYER BAR (#v7MiniPlayer)
+   13. PERSISTENT MINI-PLAYER BAR (#v01MiniPlayer)
    ---------------------------------------------------------------------------- */
-html:not(.light-theme) #v7MiniPlayer {
+html:not(.light-theme) #v01MiniPlayer {
   width: calc(100% - 16px);
   max-width: 720px;
   margin-left: auto !important;
@@ -1647,7 +1647,7 @@ html:not(.light-theme) #v7MiniPlayer {
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.80), inset 0 1px 0 var(--liquid-specular) !important;
 }
 
-html:not(.light-theme) #v7MiniPlayer .tb-mini-disc {
+html:not(.light-theme) #v01MiniPlayer .tb-mini-disc {
   width: 36px;
   height: 36px;
   border-radius: 999px;
@@ -1657,10 +1657,10 @@ html:not(.light-theme) #v7MiniPlayer .tb-mini-disc {
   box-shadow: 0 0 14px rgba(var(--tb-accent-rgb), 0.34), inset 0 0 6px rgba(255, 255, 255, 0.16);
 }
 
-html:not(.light-theme) #v7MiniTitle { color: var(--tb-text) !important; }
-html:not(.light-theme) #v7MiniSub { color: var(--tb-text-muted) !important; }
+html:not(.light-theme) #v01MiniTitle { color: var(--tb-text) !important; }
+html:not(.light-theme) #v01MiniSub { color: var(--tb-text-muted) !important; }
 
-html:not(.light-theme) #btnV7MiniPlay {
+html:not(.light-theme) #btnV01MiniPlay {
   width: 40px !important;
   height: 40px !important;
   border-radius: var(--tb-radius-play) !important;
@@ -1670,7 +1670,7 @@ html:not(.light-theme) #btnV7MiniPlay {
   box-shadow: 0 6px 16px rgba(var(--tb-accent-rgb), 0.36) !important;
 }
 
-html:not(.light-theme) #btnV7MiniNext {
+html:not(.light-theme) #btnV01MiniNext {
   width: 40px !important;
   height: 40px !important;
   border-radius: var(--tb-radius-btn) !important;
@@ -1683,7 +1683,7 @@ html:not(.light-theme) #btnV7MiniNext {
    14. SETTINGS MODAL (#settingsModal) & ACTION SHEETS
    ---------------------------------------------------------------------------- */
 html:not(.light-theme) #settingsModal > div,
-html:not(.light-theme) #v7ActionSheetModal > div,
+html:not(.light-theme) #v01ActionSheetModal > div,
 html:not(.light-theme) #exportModal > div {
   background:
     radial-gradient(ellipse 75% 24% at 50% 0%, rgba(var(--tb-accent-rgb), 0.16), transparent 60%),
@@ -1713,19 +1713,19 @@ html:not(.light-theme) #settingsModal input[type="password"] {
    15. RESPONSIVE MOBILE, TABLET, LANDSCAPE & ACCESSIBILITY SAFEGUARDS
    ---------------------------------------------------------------------------- */
 @media (max-width: 400px) {
-  #v10ThemeDock { padding: 5px 6px; gap: 5px; }
-  #v10ThemeDock .v10-theme-chip { padding: 4px 9px; font-size: 10.5px; min-height: 30px; }
-  #v7ScreenPlayer > .studio-panel { padding: 12px !important; }
-  #v7Deck { width: 196px !important; height: 196px !important; border-radius: 24px !important; }
-  #v11UtilityDock { gap: 6px !important; }
-  #btnV7PlayPause, #btnV7PlayPause.v11-play-orb-modern { width: 54px !important; height: 54px !important; }
-  #v94MainBottomNav .v7-nav-tab { font-size: 9px !important; min-width: 48px; }
+  #armacoThemeDock { padding: 5px 6px; gap: 5px; }
+  #armacoThemeDock .armaco-theme-chip { padding: 4px 9px; font-size: 10.5px; min-height: 30px; }
+  #v01ScreenPlayer > .studio-panel { padding: 12px !important; }
+  #v01Deck { width: 196px !important; height: 196px !important; border-radius: 24px !important; }
+  #v01UtilityDock { gap: 6px !important; }
+  #btnV01PlayPause, #btnV01PlayPause.v01-play-orb-modern { width: 54px !important; height: 54px !important; }
+  #v01MainBottomNav .v01-nav-tab { font-size: 9px !important; min-width: 48px; }
 }
 
 @media (min-width: 768px) {
-  #v7ScreenPlayer { max-width: 780px; }
-  #v7ScreenLibrary, #v7ScreenYoutube { max-width: 900px; }
-  #v94MainBottomNav {
+  #v01ScreenPlayer { max-width: 780px; }
+  #v01ScreenLibrary, #v01ScreenYoutube { max-width: 900px; }
+  #v01MainBottomNav {
     max-width: 760px;
     margin-left: auto !important;
     margin-right: auto !important;
@@ -1734,38 +1734,38 @@ html:not(.light-theme) #settingsModal input[type="password"] {
 }
 
 @media (orientation: landscape) and (max-height: 520px) {
-  #v7Deck { width: 176px !important; height: 176px !important; border-radius: 22px !important; }
-  #v10ThemeDock { padding: 4px 6px; }
+  #v01Deck { width: 176px !important; height: 176px !important; border-radius: 22px !important; }
+  #armacoThemeDock { padding: 4px 6px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .tb-aero-backdrop,
-  #v10ThemeDock .v10-theme-chip,
-  #v7Deck,
-  #v11ModernGlassCard,
-  #btnV7PlayPause,
-  #v94MainBottomNav .v7-nav-tab,
-  #v7Profiles .vibe-version-btn,
-  #v7MiniPlayer .tb-mini-disc {
+  #armacoThemeDock .armaco-theme-chip,
+  #v01Deck,
+  #v01ModernGlassCard,
+  #btnV01PlayPause,
+  #v01MainBottomNav .v01-nav-tab,
+  #v01Profiles .vibe-version-btn,
+  #v01MiniPlayer .tb-mini-disc {
     transition: none !important;
     animation: none !important;
   }
 }
 
 @supports not (backdrop-filter: blur(8px)) {
-  #v10ThemeDock,
-  #v94MainBottomNav,
-  #v7MiniPlayer {
+  #armacoThemeDock,
+  #v01MainBottomNav,
+  #v01MiniPlayer {
     background: var(--liquid-card-safe-2) !important;
   }
 }
 
-html.low-ram-guard #v10ThemeDock,
-html.gpu-blur-safe #v10ThemeDock,
-html.low-ram-guard #v94MainBottomNav,
-html.gpu-blur-safe #v94MainBottomNav,
-html.low-ram-guard #v7MiniPlayer,
-html.gpu-blur-safe #v7MiniPlayer {
+html.low-ram-guard #armacoThemeDock,
+html.gpu-blur-safe #armacoThemeDock,
+html.low-ram-guard #v01MainBottomNav,
+html.gpu-blur-safe #v01MainBottomNav,
+html.low-ram-guard #v01MiniPlayer,
+html.gpu-blur-safe #v01MiniPlayer {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -2576,7 +2576,7 @@ html.light-theme .tb-yt-script-line {
   border: 1px solid rgba(255, 244, 223, 0.28);
 }
 
-#ytDestinations #btnV7YtBackToDaw {
+#ytDestinations #btnV01YtBackToDaw {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2710,6 +2710,100 @@ html.light-theme .tb-yt-sq-chip {
 
 .tb-yt-cinema-card:active {
   transform: scale(0.97);
+}
+
+/* 3D Liquid Glass Browser Card in T-HUB */
+#ytDestinations .tb-yt-browser-card,
+.tb-yt-browser-card {
+  position: relative;
+  width: 100%;
+  min-height: 92px;
+  border-radius: 22px;
+  padding: 12px 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  overflow: hidden;
+  cursor: pointer;
+  color: #7DD3FC;
+  border: 1.5px solid rgba(56, 189, 248, 0.56);
+  background:
+    radial-gradient(circle at 12% 50%, rgba(14, 165, 233, 0.24), transparent 52%),
+    radial-gradient(circle at 88% 20%, rgba(99, 102, 241, 0.22), transparent 50%),
+    linear-gradient(135deg, rgba(6, 16, 38, 0.94) 0%, rgba(8, 22, 48, 0.90) 55%, rgba(5, 11, 26, 0.96) 100%);
+  box-shadow:
+    inset 0 1.5px 0 rgba(224, 242, 254, 0.36),
+    inset 0 -1.5px 0 rgba(56, 189, 248, 0.16),
+    0 14px 28px rgba(0, 0, 0, 0.58),
+    0 0 22px rgba(14, 165, 233, 0.18);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.tb-yt-browser-card::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16%;
+  right: 16%;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #7DD3FC, #A5F3FC, transparent);
+  opacity: 0.9;
+  pointer-events: none;
+}
+.tb-yt-browser-card:active {
+  transform: scale(0.97);
+}
+.tb-browser-logo-orb {
+  width: 60px;
+  height: 60px;
+  border-radius: 19px;
+  padding: 2px;
+  flex-shrink: 0;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, rgba(165, 243, 252, 0.90), rgba(59, 130, 246, 0.55), rgba(244, 114, 182, 0.45), rgba(14, 165, 233, 0.85));
+  box-shadow:
+    0 0 22px rgba(56, 189, 248, 0.52),
+    0 0 38px rgba(192, 132, 252, 0.20),
+    inset 0 1px 2px rgba(255, 255, 255, 0.72);
+}
+.tb-browser-logo-orb img {
+  width: 100%;
+  height: 100%;
+  border-radius: 17px;
+  object-fit: cover;
+  transform: scale(1.06);
+  display: block;
+}
+.tb-browser-cta {
+  padding: 7px 12px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #E0F2FE;
+  border: 1px solid rgba(125, 211, 252, 0.55);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.34), rgba(37, 99, 235, 0.28));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  flex-shrink: 0;
+}
+.v01-browser-pill {
+  border: 1px solid rgba(56, 189, 248, 0.56) !important;
+  background: linear-gradient(135deg, rgba(8, 28, 56, 0.90), rgba(14, 165, 233, 0.26)) !important;
+  color: #E0F2FE !important;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.22);
+}
+.v01-browser-pill-img {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  object-fit: cover;
+  transform: scale(1.08);
+  display: inline-block;
+  vertical-align: middle;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.65), 0 0 0 1px rgba(186, 230, 253, 0.58);
 }
 
 .tb-cinema-bg-img {
@@ -2993,7 +3087,7 @@ html.light-theme .armaco-conv-speedo-wrap {
   padding: 6px 10px;
   outline: none;
 }
-#settingsModal #v10ThemeDock.tb-theme-grid {
+#settingsModal #armacoThemeDock.tb-theme-grid {
   display: grid !important;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
@@ -3003,7 +3097,7 @@ html.light-theme .armaco-conv-speedo-wrap {
   border: none !important;
   box-shadow: none !important;
 }
-#settingsModal #v10ThemeDock .v10-theme-chip {
+#settingsModal #armacoThemeDock .armaco-theme-chip {
   justify-content: flex-start;
   min-height: 40px;
   padding: 8px 11px;
@@ -3013,7 +3107,7 @@ html.light-theme .armaco-conv-speedo-wrap {
   background: rgba(12, 14, 22, 0.82);
   border: 1px solid rgba(255, 255, 255, 0.12);
 }
-#settingsModal #v10ThemeDock .v10-theme-chip.active {
+#settingsModal #armacoThemeDock .armaco-theme-chip.active {
   border-color: var(--tb-accent, #E5B84B);
   box-shadow: 0 0 18px rgba(var(--tb-accent-rgb, 229, 184, 75), 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
@@ -3090,12 +3184,12 @@ html.armaco-gold-theme .tb-settings-subcard {
   background: linear-gradient(160deg, rgba(13, 14, 20, 0.92), rgba(5, 5, 8, 0.96));
   border-color: rgba(229, 184, 75, 0.20);
 }
-html.armaco-gold-theme #settingsModal #v10ThemeDock .v10-theme-chip {
+html.armaco-gold-theme #settingsModal #armacoThemeDock .armaco-theme-chip {
   background: linear-gradient(155deg, rgba(19, 20, 27, 0.94), rgba(6, 7, 10, 0.98));
   border-color: rgba(229, 184, 75, 0.28);
   color: #F6E6BC;
 }
-html.armaco-gold-theme #settingsModal #v10ThemeDock .v10-theme-chip.active {
+html.armaco-gold-theme #settingsModal #armacoThemeDock .armaco-theme-chip.active {
   background: linear-gradient(135deg, rgba(229, 184, 75, 0.28), rgba(20, 17, 10, 0.94));
   border-color: #FFF0BE;
   color: #FFF9E2;
@@ -3146,7 +3240,7 @@ html.light-theme .tb-settings-sec-pill {
   border-color: rgba(255, 114, 182, 0.44);
   color: #FFE0F0;
 }
-html.light-theme #settingsModal #v10ThemeDock .v10-theme-chip,
+html.light-theme #settingsModal #armacoThemeDock .armaco-theme-chip,
 html.light-theme .tb-seg-btn {
   background: linear-gradient(145deg, rgba(28, 46, 88, 0.86), rgba(16, 28, 58, 0.92));
   border-color: rgba(186, 214, 255, 0.34);
@@ -3307,11 +3401,11 @@ html.light-theme .tb-calligraphy-tagline {
 }
 
 /* Harmonized dual-tone horizontal divider line inside DSP profile rack */
-html:not(.light-theme) #v7Profiles > div.border-t {
+html:not(.light-theme) #v01Profiles > div.border-t {
   border-top-color: transparent !important;
   position: relative;
 }
-html:not(.light-theme) #v7Profiles > div.border-t::before {
+html:not(.light-theme) #v01Profiles > div.border-t::before {
   content: "";
   position: absolute;
   top: 0;
@@ -3324,10 +3418,10 @@ html:not(.light-theme) #v7Profiles > div.border-t::before {
 
 /* Lambo Aurora Silver-Blue × Crimson active highlight balance across tabs, chips & leveler */
 html.obsidian-fury-armaco .tb-stage-tab.is-active,
-html.obsidian-fury-armaco #v7Profiles .vibe-version-btn.active,
-html.obsidian-fury-armaco #v7Profiles .vibe-version-btn[aria-pressed="true"],
-html.obsidian-fury-armaco #v94MainBottomNav .v7-nav-tab[aria-selected="true"],
-html.obsidian-fury-armaco #v94MainBottomNav .v7-nav-tab.active {
+html.obsidian-fury-armaco #v01Profiles .vibe-version-btn.active,
+html.obsidian-fury-armaco #v01Profiles .vibe-version-btn[aria-pressed="true"],
+html.obsidian-fury-armaco #v01MainBottomNav .v01-nav-tab[aria-selected="true"],
+html.obsidian-fury-armaco #v01MainBottomNav .v01-nav-tab.active {
   background: linear-gradient(135deg, rgba(94, 168, 255, 0.28) 0%, rgba(220, 233, 250, 0.14) 48%, rgba(232, 36, 75, 0.26) 100%) !important;
   border-color: rgba(147, 197, 253, 0.72) !important;
   box-shadow:
@@ -3343,7 +3437,7 @@ html.obsidian-fury-armaco .tb-leveler-icon {
   color: #7DD3FC !important;
 }
 
-html.obsidian-fury-armaco #v7TimeCur {
+html.obsidian-fury-armaco #v01TimeCur {
   color: #93C5FD !important;
 }
 
@@ -3458,6 +3552,73 @@ html.light-theme .tb-upper-bar-arrow {
 
 html.light-theme .tb-upper-arrow-chevron {
   color: #FF75B5;
+}
+
+/* ============================================================================
+ * 3D SCULPTED LIQUID-GLASS & CHROME SUB-LOGOS (.tb-sublogo)
+ * ============================================================================ */
+.tb-sublogo {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+  overflow: visible;
+  filter:
+    drop-shadow(0 2px 2.5px rgba(2, 6, 23, 0.56))
+    drop-shadow(0 0 6px rgba(56, 189, 248, 0.34));
+  transform: perspective(160px) translateZ(0);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), filter 220ms ease;
+}
+.tb-sublogo-xxs { width: 15px; height: 15px; }
+.tb-sublogo-xs { width: 17px; height: 17px; }
+.tb-sublogo-sm { width: 20px; height: 20px; }
+.tb-sublogo-md { width: 24px; height: 24px; }
+.tb-sublogo-lg { width: 38px; height: 38px; }
+
+.v01-nav-tab .tb-sublogo {
+  width: 26px;
+  height: 26px;
+  filter:
+    drop-shadow(0 3px 4px rgba(2, 6, 23, 0.52))
+    drop-shadow(0 0 5px rgba(56, 189, 248, 0.28));
+}
+.v01-nav-tab.active .tb-sublogo {
+  transform: perspective(160px) translateY(-1px) scale(1.08);
+  filter:
+    drop-shadow(0 4px 6px rgba(2, 6, 23, 0.62))
+    drop-shadow(0 0 9px rgba(56, 189, 248, 0.62))
+    drop-shadow(0 0 12px rgba(244, 114, 182, 0.36));
+}
+.daw-btn:hover .tb-sublogo,
+.tb-yt-square-card:hover .tb-sublogo,
+.tb-yt-cinema-card:hover .tb-sublogo,
+.v01-seg-btn:hover .tb-sublogo,
+.vibe-version-btn:hover .tb-sublogo {
+  transform: perspective(160px) translateY(-1px) scale(1.12) rotateX(6deg);
+  filter:
+    drop-shadow(0 4px 6px rgba(2, 6, 23, 0.58))
+    drop-shadow(0 0 9px rgba(56, 189, 248, 0.64))
+    drop-shadow(0 0 13px rgba(251, 191, 36, 0.32));
+}
+.tb-yt-sq-icon .tb-sublogo {
+  width: 38px;
+  height: 38px;
+  filter:
+    drop-shadow(0 6px 10px rgba(2, 6, 23, 0.56))
+    drop-shadow(0 0 14px rgba(56, 189, 248, 0.44));
+}
+
+/* Keep Creamy Rose light surfaces sharp and dimensional without muddy neon bleed */
+html.light-theme .tb-yt-sq-icon .tb-sublogo {
+  filter:
+    drop-shadow(0 5px 8px rgba(15, 23, 42, 0.28))
+    drop-shadow(0 0 8px rgba(244, 114, 182, 0.26));
+}
+html.light-theme .v01-util-pill .tb-sublogo,
+html.light-theme .v01-seg-btn .tb-sublogo,
+html.light-theme .vibe-version-btn .tb-sublogo {
+  filter:
+    drop-shadow(0 2px 3px rgba(15, 23, 42, 0.34))
+    drop-shadow(0 0 4px rgba(56, 189, 248, 0.20));
 }
 
 

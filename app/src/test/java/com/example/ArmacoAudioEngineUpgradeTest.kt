@@ -4,6 +4,7 @@ import android.media.audiofx.PresetReverb
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -256,7 +257,7 @@ class ArmacoAudioEngineUpgradeTest {
         val osSpatialSide = sideEnergy(nativeSpatialOut)
         val speakerSide = sideEnergy(speakerOut)
 
-        assertTrue("Wired DAC Dolby profile should widen stereo stage ($wiredSide vs $speakerSide)", wiredSide > speakerSide * 1.10)
+        assertTrue("Wired DAC ARMAC-O profile should widen stereo stage ($wiredSide vs $speakerSide)", wiredSide > speakerSide * 1.10)
         assertTrue("OS Native Spatializer should suppress extra widening ($osSpatialSide vs $wiredSide)", osSpatialSide < wiredSide * 0.92)
     }
 
@@ -348,5 +349,85 @@ class ArmacoAudioEngineUpgradeTest {
         }
         val tailRms = rms(buf, startFrame = frames / 2)
         assertTrue("DSP must recover cleanly and pass subsequent music audio ($tailRms)", tailRms > 0.08)
+    }
+
+    @Test
+    fun armacoProcessorHealthTrackingAndExtremeSampleRateDspStayStable() {
+        val processor = com.tigerbeats.armaco.ArmacoDspProcessor(audioSessionId = 0)
+        assertFalse(processor.isAttached)
+        assertFalse(processor.isHealthy())
+        processor.release()
+        assertFalse(processor.isHealthy())
+
+        val proc = ArmacoFloatDspProcessor().apply {
+            updateConfig {
+                it.copy(
+                    profile = ListeningEffects.Profile.ARMACO_REFERENCE,
+                    tuning = ListeningEffects.CustomTuning(
+                        bassMb = 600,
+                        trebleMb = 600,
+                        spatialSendBoost = 0.4f
+                    ),
+                    earGuardEnabled = true,
+                    loudnessBoostDb = 6,
+                    audioRoute = ArmacoFloatDspProcessor.AudioRoute.WIRED_DAC
+                )
+            }
+        }
+        for (sr in intArrayOf(8_000, 44_100, 96_000)) {
+            val frames = 2048
+            val buf = FloatArray(frames * 2) { idx ->
+                (0.35 * sin(2.0 * PI * 220.0 * (idx / 2) / sr)).toFloat()
+            }
+            proc.processFloatStereoInPlace(buf, sr)
+            for (s in buf) {
+                assertTrue("Output must stay finite at ${sr}Hz", s.isFinite())
+                assertTrue("Output must respect limiter ceiling at ${sr}Hz", abs(s) <= 0.892f)
+            }
+        }
+    }
+
+    @Test
+    fun systemArmacoBoostedPresetsStayStrictlyBoundedAndMonoLockedInSubBass() {
+        val presets = com.tigerbeats.armaco.ArmacoPreset.entries
+        val devices = com.tigerbeats.armaco.AudioOutputDevice.entries
+        val maxBoost = com.tigerbeats.armaco.SystemArmacoConfig.MAX_CLEAN_BOOST_DB
+
+        for (preset in presets) {
+            val cfg = com.tigerbeats.armaco.SystemArmacoConfig(
+                preset = preset,
+                virtualizerStrength = preset.defaultVirtualizerStrength,
+                bassBoostStrength = preset.defaultBassBoostStrength,
+                volumeLevelerStrength = preset.defaultVolumeLevelerStrength,
+                dialogueClarityStrength = preset.defaultDialogueClarityStrength,
+                cleanQualityBoostDb = maxBoost
+            )
+            for (device in devices) {
+                val preEq = cfg.computeEffectiveEqDb(device)
+                assertEquals(10, preEq.size)
+                for (db in preEq) {
+                    assertTrue("Pre-EQ finite for $preset/$device", db.isFinite())
+                    assertTrue("Pre-EQ bounded [-12,12] for $preset/$device: $db", db in -12f..12f)
+                }
+
+                val postL = cfg.computePostEqDbForChannel(0, device)
+                val postR = cfg.computePostEqDbForChannel(1, device)
+                for (i in 0 until 3) {
+                    assertEquals("Sub-bass band $i must stay mono-locked", postL[i], postR[i], 0.0001f)
+                }
+                for (i in postL.indices) {
+                    assertTrue("Post-EQ L bounded for $preset/$device", postL[i] in -6f..6f)
+                    assertTrue("Post-EQ R bounded for $preset/$device", postR[i] in -6f..6f)
+                }
+
+                val rise = cfg.computeEffectiveLimiterRiseDb(device)
+                assertTrue("Limiter rise safely capped for $preset/$device: $rise", rise in 0f..8.8f)
+
+                val dpMb = cfg.computeLoudnessEnhancerGainMb(device, withDynamicsProcessing = true)
+                val legacyMb = cfg.computeLoudnessEnhancerGainMb(device, withDynamicsProcessing = false)
+                assertTrue("DP loudness cap <= 420mB ($dpMb)", dpMb in 0..420)
+                assertTrue("Legacy loudness cap <= 950mB ($legacyMb)", legacyMb in 0..950)
+            }
+        }
     }
 }

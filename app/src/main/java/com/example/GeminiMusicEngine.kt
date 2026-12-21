@@ -409,7 +409,7 @@ object GeminiMusicEngine {
         }
         val cleanGoal = producerGoal.trim().ifEmpty { "Make It Hit: commercial radio loudness, punchy bass, crisp vocals" }
         val cleanCtx = trackContextJson.trim().ifEmpty { "{\"title\":\"Loaded DAW Track\",\"bpm\":120,\"key\":\"C minor\"}" }
-        val fullPrompt = "Analyze this Studio DAW track and produce a concrete Make It Hit & Song Upgrade plan.\n" +
+        val fullPrompt = "Analyze this Studio DAW track and produce a concrete Make It Hit 3 & Song Upgrade plan comparing the 3 curated mastered takes against the uncut original.\n" +
             "Producer goal: $cleanGoal\n" +
             "Track telemetry JSON: $cleanCtx\n" +
             "Return exact structured JSON with hitScore, diagnosis, 3 upgradeSteps, recommendedPreset, recommendedVibe, " +

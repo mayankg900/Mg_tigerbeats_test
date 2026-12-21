@@ -109,8 +109,9 @@ fun CinemaPlayerOverlay(
     onEnterBackgroundAudio: () -> Unit,
     onToggleCodecStats: () -> Unit,
     onRotateScreen: () -> Unit,
-    onOpenDolbyEq: () -> Unit,
+    onOpenArmacoEq: () -> Unit,
     onRetryError: () -> Unit,
+    onOpenWebTheater: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCinemaColors.current
@@ -466,9 +467,9 @@ fun CinemaPlayerOverlay(
                         )
                         ProToolPill(
                             icon = Icons.Rounded.Equalizer,
-                            label = "Dolby EQ",
-                            testTag = "cinema_tool_dolby_eq",
-                            onClick = { onInteraction(); onOpenDolbyEq() }
+                            label = "ARMAC-O EQ",
+                            testTag = "cinema_tool_armaco_eq",
+                            onClick = { onInteraction(); onOpenArmacoEq() }
                         )
                     }
                 }
@@ -537,7 +538,7 @@ fun CinemaPlayerOverlay(
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = onRetryError,
                             colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
@@ -545,13 +546,24 @@ fun CinemaPlayerOverlay(
                         ) {
                             Text("Retry", fontWeight = FontWeight.Bold)
                         }
+                        if (onOpenWebTheater != null) {
+                            Button(
+                                onClick = onOpenWebTheater,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0EA5E9), contentColor = Color.White),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("cinema_error_web_theater_button")
+                            ) {
+                                Text("Web Theater", fontWeight = FontWeight.Bold)
+                            }
+                        }
                         Button(
                             onClick = onBackToHub,
                             colors = ButtonDefaults.buttonColors(containerColor = colors.glassSurface, contentColor = colors.title),
                             border = BorderStroke(1.dp, colors.glassBorder),
                             modifier = Modifier.height(48.dp)
                         ) {
-                            Text("Cinema Hub")
+                            Text("Hub")
                         }
                     }
                 }

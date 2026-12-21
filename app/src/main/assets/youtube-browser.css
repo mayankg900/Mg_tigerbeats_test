@@ -68,8 +68,8 @@ html.light-theme #ytWebWatch { color: #932346; }
   #ytWebSubmit { grid-column: 1 / -1; }
 }
 
-#v7ScreenYoutube:not([data-menu]) #ytDestinations,
-#v7ScreenYoutube[data-menu] > :not(#ytDestinations) { display: none !important; }
+#v01ScreenYoutube:not([data-menu]) #ytDestinations,
+#v01ScreenYoutube[data-menu] > :not(#ytDestinations) { display: none !important; }
 #ytDestinations .tb-yt-square-card { display:flex; min-height:64px; text-decoration:none; }
 #ytDestinations :focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 #ytDestinations :is(button,a) strong { font-size:1rem; }

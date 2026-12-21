@@ -41,19 +41,19 @@
     *;
 }
 
-# ARMAC-O SOP Whole-Device Audio Engine (com.tigerbeats.systemdolby)
--keep class com.tigerbeats.systemdolby.SystemDolbyService { *; }
--keep class com.tigerbeats.systemdolby.SystemDolbySessionReceiver { *; }
--keep class com.tigerbeats.systemdolby.SystemDolbyActivity { *; }
--keepclassmembers enum com.tigerbeats.systemdolby.DolbyPreset {
+# ARMAC-O SOP Whole-Device Audio Engine (com.tigerbeats.armaco)
+-keep class com.tigerbeats.armaco.SystemArmacoService { *; }
+-keep class com.tigerbeats.armaco.SystemArmacoSessionReceiver { *; }
+-keep class com.tigerbeats.armaco.SystemArmacoActivity { *; }
+-keepclassmembers enum com.tigerbeats.armaco.ArmacoPreset {
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
--keepclassmembers enum com.tigerbeats.systemdolby.AudioOutputDevice {
+-keepclassmembers enum com.tigerbeats.armaco.AudioOutputDevice {
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
--keepclassmembers enum com.tigerbeats.systemdolby.SoundTestMode {
+-keepclassmembers enum com.tigerbeats.armaco.SoundTestMode {
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
