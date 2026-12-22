@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yt_browser_name">TigerBeats ブラウザ</string>
+    <string name="yt_reload">再読み込み</string>
+    <string name="yt_load_error">YouTube を読み込めませんでした。接続を確認してください。</string>
+    <string name="widget_status_ready">準備完了</string>
+    <string name="widget_btn_studio">スタジオ</string>
+    <string name="widget_prev_desc">前の曲</string>
+    <string name="widget_play_pause_desc">再生または一時停止</string>
+    <string name="widget_next_desc">次の曲</string>
+    <string name="widget_converter_desc">YouTube コンバーターを開く</string>
+    <string name="widget_open_youtube_desc">広告なし YouTube を開く</string>
+    <string name="widget_open_studio_desc">TigerBeats Studio を開く</string>
+    <string name="converter_activity_label">TigerBeats コンバーター</string>
+    <string name="notif_stop_label">停止</string>
+    <string name="auth_one_login_badge">1つのアプリ・1つの Google ログイン</string>
+    <string name="auth_welcome_title">TigerBeats Studio にサインイン</string>
+    <string name="auth_welcome_subtitle">プレーヤー、Firebase、Google Drive、T-HUB で 1 つの Google アカウントを使用します。</string>
+    <string name="auth_sign_in_google_cta">Google でサインイン</string>
+    <string name="auth_signing_in_label">サインイン中…</string>
+    <string name="auth_checking_session_label">セッションを確認中…</string>
+    <string name="auth_skip_for_now">サインインせずに続ける</string>
+    <string name="auth_browser_sign_in_cta">ブラウザからサインイン</string>
+    <string name="cinema_player_label">リキッドシネマ</string>
+    <string name="launcher_settings_title">ショートカットとアイコン</string>
+    <string name="launcher_settings_subtitle">ブラウザと YouTube のホーム画面アイコンを表示または非表示にします。</string>
+    <string name="launcher_primary_badge">常に有効（デフォルト）</string>
+    <string name="launcher_browser_toggle_title">ブラウザアイコンを表示</string>
+    <string name="launcher_youtube_toggle_title">YouTube アイコンを表示</string>
+    <string name="launcher_status_active">有効</string>
+    <string name="launcher_status_hidden">非表示</string>
+    <string name="launcher_card_cta_title">ショートカットとアイコン</string>
+    <string name="private_browser_label">プライベートブラウザ</string>
+    <string name="studio_hub_label">スタジオハブ</string>
+</resources>

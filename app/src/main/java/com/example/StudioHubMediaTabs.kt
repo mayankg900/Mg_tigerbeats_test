@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -483,6 +484,26 @@ internal fun AudioRoutingTab(onOpenArmaco: () -> Unit) {
                             Text("Full DSP")
                         }
                     }
+                    HorizontalDivider(color = HubColors.outline)
+                    Text(
+                        "Signature Sound Profiles (Dolby, boAt, JBL, Sony & more)",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = HubColors.onSurfaceVariant
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(com.tigerbeats.armaco.ArmacoSignatureProfile.entries, key = { it.name }) { sig ->
+                            FilterChip(
+                                selected = state.config.signatureProfile == sig,
+                                onClick = {
+                                    SystemArmacoEngine.setSignatureProfile(sig, ctx)
+                                    Toast.makeText(ctx, "MG ARMAC-O → ${sig.displayName}", Toast.LENGTH_SHORT).show()
+                                },
+                                label = { Text(sig.shortBadge, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                modifier = Modifier.height(48.dp).testTag("hub_sig_${sig.name.lowercase()}")
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -532,9 +553,13 @@ private fun detectActiveAudioRoute(context: Context): String {
     val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return "Phone Speaker"
     val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
     return when {
-        outputs.any { it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET } -> "USB DAC / Hi-Res"
-        outputs.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET } -> "Bluetooth Audio"
+        outputs.any {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                    (it.type == AudioDeviceInfo.TYPE_BLE_HEADSET || it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+        } -> "Bluetooth Audio"
         outputs.any { it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES } -> "Wired Headphones"
+        outputs.any { it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET } -> "USB DAC / Hi-Res"
         else -> "Phone Speaker"
     }
 }

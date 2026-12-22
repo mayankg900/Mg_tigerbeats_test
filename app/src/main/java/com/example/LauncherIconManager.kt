@@ -85,4 +85,11 @@ class LauncherIconManager(context: Context) {
             false
         }
     }
+
+    /** Enables or hides both Browser and YouTube launcher icons independently in one step. */
+    fun setBothEnabled(enabled: Boolean): Pair<Boolean, Boolean> {
+        val browserOk = setEnabled(LaunchDestination.BROWSER, enabled)
+        val youtubeOk = setEnabled(LaunchDestination.YOUTUBE, enabled)
+        return browserOk to youtubeOk
+    }
 }

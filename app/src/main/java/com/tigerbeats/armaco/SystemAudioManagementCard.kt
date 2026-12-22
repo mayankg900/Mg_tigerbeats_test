@@ -1,6 +1,9 @@
 package com.tigerbeats.armaco
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -42,7 +45,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,7 +59,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
+import androidx.core.content.ContextCompat
 import kotlin.math.roundToInt
 
 /**
@@ -91,15 +94,26 @@ internal fun SystemAudioManagementCard(
     var lastNonZeroVol by remember { mutableIntStateOf(currentVol.coerceAtLeast(1)) }
     var lastTransportLabel by remember { mutableStateOf("Controls Spotify, YouTube, TigerBeats & system media") }
 
-    // Keep volume slider synchronized with physical hardware volume buttons while panel is visible
-    LaunchedEffect(audioManager) {
-        while (true) {
-            val latest = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)
-            if (latest != null && latest != currentVol) {
-                currentVol = latest
-                if (latest > 0) lastNonZeroVol = latest
+    // Synchronize instantly with physical hardware volume buttons without background polling
+    DisposableEffect(context, audioManager) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, intent: Intent?) {
+                val streamType = intent?.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) ?: -1
+                if (streamType == AudioManager.STREAM_MUSIC || streamType == -1) {
+                    val latest = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    if (latest != null && latest != currentVol) {
+                        currentVol = latest
+                        if (latest > 0) lastNonZeroVol = latest
+                    }
+                }
             }
-            delay(500L)
+        }
+        val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+        runCatching {
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
         }
     }
 

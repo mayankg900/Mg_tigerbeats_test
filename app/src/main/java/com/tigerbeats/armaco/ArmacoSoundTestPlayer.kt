@@ -27,6 +27,7 @@ import kotlin.math.sqrt
 internal class ArmacoSoundTestPlayer {
 
     private val running = AtomicBoolean(false)
+    private val generation = java.util.concurrent.atomic.AtomicLong(0L)
 
     @Volatile
     private var activeTrack: AudioTrack? = null
@@ -41,7 +42,8 @@ internal class ArmacoSoundTestPlayer {
         onFinished: () -> Unit
     ) {
         stop()
-        if (!running.compareAndSet(false, true)) return
+        val myGen = generation.incrementAndGet()
+        running.set(true)
 
         Thread({
             var track: AudioTrack? = null
@@ -75,13 +77,14 @@ internal class ArmacoSoundTestPlayer {
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
 
+                if (generation.get() != myGen) return@Thread
                 activeTrack = track
                 track.play()
 
                 // 2048 stereo frames = 4096 shorts (~42.6 ms per telemetry update -> ~24 fps smooth radar)
                 val chunkShorts = 4096
                 var offset = 0
-                while (running.get() && offset < pcm.size) {
+                while (running.get() && generation.get() == myGen && offset < pcm.size) {
                     val count = minOf(chunkShorts, pcm.size - offset)
                     val frameIndex = offset / 2
                     val tSec = frameIndex.toDouble() / sampleRate.toDouble()
@@ -93,8 +96,11 @@ internal class ArmacoSoundTestPlayer {
             } catch (_: Throwable) {
                 // Gracefully exit on emulator/audio-focus restrictions
             } finally {
-                running.set(false)
-                _telemetry.value = SurroundVisualizerTelemetry(isLiveAudioSignal = false)
+                val isLatest = generation.get() == myGen
+                if (isLatest) {
+                    running.set(false)
+                    _telemetry.value = SurroundVisualizerTelemetry(isLiveAudioSignal = false)
+                }
                 try {
                     track?.pause()
                     track?.flush()
@@ -106,15 +112,18 @@ internal class ArmacoSoundTestPlayer {
                 if (activeTrack === track) {
                     activeTrack = null
                 }
-                onFinished()
+                if (isLatest) {
+                    onFinished()
+                }
             }
-        }, "MGarmacSoundTest").apply {
+        }, "MGarmacSoundTest-$myGen").apply {
             isDaemon = true
             start()
         }
     }
 
     fun stop() {
+        generation.incrementAndGet()
         running.set(false)
         _telemetry.value = SurroundVisualizerTelemetry(isLiveAudioSignal = false)
         val t = activeTrack

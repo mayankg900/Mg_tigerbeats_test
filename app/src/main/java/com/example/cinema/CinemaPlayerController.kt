@@ -160,8 +160,9 @@ object CinemaPlayerController {
 
         val selector = DefaultTrackSelector(app)
         trackSelector = selector
-        val okHttpFactory = OkHttpDataSource.Factory(YouTubeGatewayClient.defaultClient)
-            .setUserAgent(YouTubeGatewayClient.UA_CHROME_MOBILE)
+        applyAdaptiveTrackCap(app, selector)
+        val okHttpFactory = OkHttpDataSource.Factory(CinemaNetworkBooster.streamingClient)
+            .setUserAgent(CinemaStreamExtractor.MOBILE_CHROME_UA)
         okHttpFactoryRef = okHttpFactory
         val dataSourceFactory = DefaultDataSource.Factory(app, okHttpFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
@@ -172,8 +173,10 @@ object CinemaPlayerController {
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
+        val loadControl = CinemaNetworkBooster.buildLoadControl(app)
         val player = ExoPlayer.Builder(app)
             .setTrackSelector(selector)
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
@@ -242,13 +245,16 @@ object CinemaPlayerController {
         sourceTag: String = "Local",
         resumeFromSaved: Boolean = true,
         pairedAudioUrl: String? = null,
-        streamUserAgent: String? = null
+        streamUserAgent: String? = null,
+        refererUrl: String? = null,
+        originUrl: String? = null,
+        cookieHeader: String? = null
     ) {
         val app = context.applicationContext
         appContext = app
         val rawStr = uri.toString()
 
-        // If user pasted a YouTube link into Network Stream, resolve playable video stream automatically
+        // 1. YouTube link → resolve playable stream automatically
         val ytVideoId = MediaLink.extractVideoId(rawStr)
         if (ytVideoId != null && (rawStr.contains("youtube.com", true) || rawStr.contains("youtu.be", true))) {
             lastAttemptedYouTubeUrl = rawStr
@@ -256,8 +262,18 @@ object CinemaPlayerController {
             return
         }
 
+        // 2. Non-direct HTTP(S) web page (e.g., animetoonhindi.com/streambeta/?v=...) → auto-extract video stream
+        val isHttp = rawStr.startsWith("https://", true) || rawStr.startsWith("http://", true)
+        if (isHttp && refererUrl == null && !CinemaStreamExtractor.isDirectMediaUrl(rawStr) &&
+            !rawStr.contains("googlevideo.com", ignoreCase = true)
+        ) {
+            extractAndPlayWebPage(app, rawStr, title)
+            return
+        }
+
         val player = ensurePlayer(app)
-        applyStreamHeaders(streamUserAgent, rawStr)
+        trackSelector?.let { applyAdaptiveTrackCap(app, it) }
+        applyStreamHeaders(streamUserAgent, rawStr, refererUrl, originUrl, cookieHeader)
         val displayTitle = title?.trim()?.takeIf { it.isNotEmpty() }
             ?: CinemaLibraryStore.resolveDisplayName(app, uri)
         val startPos = if (resumeFromSaved) CinemaLibraryStore.getSavedPosition(app, rawStr) else 0L
@@ -308,23 +324,100 @@ object CinemaPlayerController {
         persistCurrentProgress(force = true)
     }
 
-    private fun applyStreamHeaders(userAgent: String?, url: String) {
+    private fun applyStreamHeaders(
+        userAgent: String?,
+        url: String,
+        refererUrl: String? = null,
+        originUrl: String? = null,
+        cookieHeader: String? = null
+    ) {
         val factory = okHttpFactoryRef ?: return
         val resolvedUa = userAgent?.trim()?.takeIf { it.length >= 12 }
-            ?: YouTubeGatewayClient.UA_CHROME_MOBILE
+            ?: CinemaStreamExtractor.MOBILE_CHROME_UA
         factory.setUserAgent(resolvedUa)
-        val headers = HashMap<String, String>(3)
+        val headers = HashMap<String, String>(5)
         headers["User-Agent"] = resolvedUa
-        if (url.contains("googlevideo.com", ignoreCase = true)) {
+        if (!refererUrl.isNullOrBlank()) {
+            headers["Referer"] = refererUrl
+        } else if (url.contains("googlevideo.com", ignoreCase = true)) {
             headers["Referer"] = "https://www.youtube.com/"
+        }
+        if (!originUrl.isNullOrBlank()) {
+            headers["Origin"] = originUrl
+        } else if (url.contains("googlevideo.com", ignoreCase = true)) {
             headers["Origin"] = "https://www.youtube.com"
+        }
+        if (!cookieHeader.isNullOrBlank()) {
+            headers["Cookie"] = cookieHeader
         }
         factory.setDefaultRequestProperties(headers)
     }
 
-    fun openYouTubeWebTheater(url: String? = null) {
+    private fun applyAdaptiveTrackCap(app: Context, selector: DefaultTrackSelector) {
+        val params = selector.buildUponParameters()
+        if (CinemaNetworkBooster.shouldCapMobileResolution(app)) {
+            params.setMaxVideoSize(1280, 720)
+        } else {
+            params.clearVideoSizeConstraints()
+        }
+        selector.setParameters(params)
+    }
+
+    fun applyNetworkBoostMode(context: Context, mode: NetworkBoostMode) {
+        CinemaNetworkBooster.setMode(context, mode)
+        trackSelector?.let { applyAdaptiveTrackCap(context.applicationContext, it) }
+        showToast("Network mode: ${mode.label}")
+    }
+
+    fun openExtractedStream(context: Context, stream: ExtractedStream) {
+        val cookie = try {
+            android.webkit.CookieManager.getInstance().getCookie(stream.streamUrl)
+                ?: stream.refererUrl?.let { android.webkit.CookieManager.getInstance().getCookie(it) }
+        } catch (_: Exception) {
+            null
+        }
+        openVideo(
+            context = context,
+            uri = Uri.parse(stream.streamUrl),
+            title = stream.title,
+            sourceTag = stream.sourceHost.ifBlank { "Web Extract" },
+            resumeFromSaved = false,
+            streamUserAgent = stream.userAgent,
+            refererUrl = stream.refererUrl,
+            originUrl = stream.originUrl,
+            cookieHeader = cookie
+        )
+    }
+
+    private fun extractAndPlayWebPage(app: Context, pageUrl: String, titleHint: String?) {
+        _uiState.update {
+            it.copy(
+                isResolvingStream = true,
+                isWebTheaterMode = false,
+                webTheaterUrl = null,
+                webTheaterAutoExtract = false,
+                lastFailedStreamUrl = null,
+                errorMessage = null,
+                activeSheet = CinemaSheet.NONE
+            )
+        }
+        scope.launch {
+            val extracted = CinemaStreamExtractor.extractFromPage(pageUrl, maxDepth = 2)
+            if (extracted != null) {
+                val finalExtracted = if (!titleHint.isNullOrBlank()) extracted.copy(title = titleHint) else extracted
+                showToast("Stream found — launching Cinema…")
+                openExtractedStream(app, finalExtracted)
+            } else {
+                // JS-rendered player (e.g., streambeta / JWPlayer / Video.js) → open live Web Sniffer with auto-handoff
+                showToast("Auto-fetching player from site…")
+                openYouTubeWebTheater(url = pageUrl, autoExtract = true)
+            }
+        }
+    }
+
+    fun openYouTubeWebTheater(url: String? = null, autoExtract: Boolean = false) {
         exoPlayer?.pause()
-        val safeUrl = url?.trim()?.takeIf { it.startsWith("https://", true) }
+        val safeUrl = url?.trim()?.takeIf { it.startsWith("https://", true) || it.startsWith("http://", true) }
             ?: lastAttemptedYouTubeUrl
             ?: "https://m.youtube.com/"
         _uiState.update {
@@ -333,6 +426,7 @@ object CinemaPlayerController {
                 errorMessage = null,
                 isWebTheaterMode = true,
                 webTheaterUrl = safeUrl,
+                webTheaterAutoExtract = autoExtract,
                 activeSheet = CinemaSheet.NONE
             )
         }
@@ -342,7 +436,8 @@ object CinemaPlayerController {
         _uiState.update {
             it.copy(
                 isWebTheaterMode = false,
-                webTheaterUrl = null
+                webTheaterUrl = null,
+                webTheaterAutoExtract = false
             )
         }
     }

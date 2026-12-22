@@ -108,11 +108,14 @@ class YouTubeActivity : AppCompatActivity() {
     private lateinit var drawerClearSub: TextView
     private val drawerSpeedButtons = LinkedHashMap<Float, Button>()
     private var isDrawerOpen = false
+    private var sidebarBuilt = false
     private var drawerWidthPx = 0
 
     private val navTabViews = LinkedHashMap<String, LinearLayout>()
     private var activeNavKey: String = "home"
+    @Volatile
     private var lastLoadedUrl: String = HOME_URL
+    private var isBrowserLaunchMode: Boolean = false
     private var cleanMobileUserAgent: String? = null
     private var fullscreenView: View? = null
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
@@ -416,9 +419,9 @@ class YouTubeActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         val noticeText = TextView(this).apply {
-            val fbUser = FirebaseAuthManager.currentUser()
+            val fbUser = runCatching { FirebaseAuthManager.currentUser() }.getOrNull()
             val unifiedEmail = fbUser?.email?.takeIf { it.isNotBlank() }
-                ?: GoogleDriveBackupManager.getCachedAccount(this@YouTubeActivity).email
+                ?: runCatching { GoogleDriveBackupManager.getCachedAccount(this@YouTubeActivity).email }.getOrDefault("")
             text = if (unifiedEmail.isNotBlank()) {
                 "One Login active ($unifiedEmail). If Google prompts, open Browser Tab:"
             } else {
@@ -486,7 +489,14 @@ class YouTubeActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
-        webView = WebView(this).apply {
+        val createdWebView = try {
+            WebView(this)
+        } catch (err: Throwable) {
+            Toast.makeText(this, "WebView unavailable: ${err.message ?: "please retry"}", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        webView = createdWebView.apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -499,10 +509,10 @@ class YouTubeActivity : AppCompatActivity() {
         }
 
         UBlockLiteEngine.ensureLoaded(this)
-        val cookieManager = CookieManager.getInstance()
-        cookieManager.setAcceptCookie(true)
+        val cookieManager = runCatching { CookieManager.getInstance() }.getOrNull()
+        cookieManager?.setAcceptCookie(true)
         // YouTube & Google Sign-In require 3rd-party session cookies on real devices; onPageStarted tightens for non-Google sites
-        cookieManager.setAcceptThirdPartyCookies(webView, true)
+        cookieManager?.setAcceptThirdPartyCookies(webView, true)
 
         lightweightCompositing = WebViewRenderGuard.configureSafeLayer(webView)
         webView.settings.apply {
@@ -922,8 +932,12 @@ class YouTubeActivity : AppCompatActivity() {
         })
 
         rootFrame.addView(browserColumn)
-        setupNavigationSidebar()
         setContentView(rootFrame)
+
+        // Build the heavy 3D sidebar drawer after first frame so opening YouTube directly is instant
+        rootFrame.post {
+            if (!isFinishing && !isDestroyed) ensureSidebarBuilt()
+        }
 
         ContextCompat.registerReceiver(
             this,
@@ -938,7 +952,7 @@ class YouTubeActivity : AppCompatActivity() {
                     closeSidebar()
                 } else if (fullscreenView != null) {
                     exitFullscreenVideo()
-                } else if (webView.canGoBack()) {
+                } else if (::webView.isInitialized && webView.canGoBack()) {
                     webView.goBack()
                 } else {
                     finish()
@@ -946,9 +960,33 @@ class YouTubeActivity : AppCompatActivity() {
             }
         })
 
-        val startUrl = intent?.getStringExtra(EXTRA_INITIAL_URL)?.takeIf { isSafeHttpsUrl(it) } ?: HOME_URL
+        isBrowserLaunchMode = intent?.getBooleanExtra(EXTRA_BROWSER_MODE, false) == true
+        val defaultStartUrl = if (isBrowserLaunchMode) "https://www.google.com/" else HOME_URL
+        val startUrl = intent?.getStringExtra(EXTRA_INITIAL_URL)?.takeIf { isSafeHttpsUrl(it) } ?: defaultStartUrl
+        lastLoadedUrl = startUrl
+        if (isBrowserLaunchMode && ::addressBar.isInitialized) {
+            addressBar.hint = "Search the web or enter URL…"
+        }
         if (savedInstanceState == null || webView.restoreState(savedInstanceState) == null) {
-            loadInput(startUrl)
+            webView.post {
+                if (!isFinishing && !isDestroyed) loadInput(startUrl)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.hasExtra(EXTRA_BROWSER_MODE)) {
+            isBrowserLaunchMode = intent.getBooleanExtra(EXTRA_BROWSER_MODE, false)
+            if (::addressBar.isInitialized) {
+                addressBar.hint = if (isBrowserLaunchMode) "Search the web or enter URL…" else "Search or enter URL…"
+            }
+        }
+        val nextUrl = intent.getStringExtra(EXTRA_INITIAL_URL)?.takeIf { isSafeHttpsUrl(it) } ?: return
+        if (::webView.isInitialized && (nextUrl != lastLoadedUrl || intent.hasExtra(EXTRA_BROWSER_MODE))) {
+            lastLoadedUrl = nextUrl
+            loadInput(nextUrl)
         }
     }
 
@@ -1528,7 +1566,6 @@ class YouTubeActivity : AppCompatActivity() {
             }
         }
         val crestBadge = android.widget.ImageView(this).apply {
-            setImageResource(R.drawable.ic_metallic_mg_crest)
             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             contentDescription = getString(R.string.app_name)
             background = GradientDrawable(
@@ -1540,6 +1577,23 @@ class YouTubeActivity : AppCompatActivity() {
             }
             setPadding(dp(5), dp(5), dp(5), dp(5))
             elevation = 10f
+        }
+        // Decode 325KB metallic crest PNG downsampled off the main thread
+        runBgSafe {
+            val bmp = runCatching {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeResource(resources, R.drawable.ic_metallic_mg_crest, bounds)
+                var sample = 1
+                val target = dp(44) * 2
+                while (bounds.outWidth / sample > target && bounds.outHeight / sample > target) {
+                    sample *= 2
+                }
+                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                android.graphics.BitmapFactory.decodeResource(resources, R.drawable.ic_metallic_mg_crest, opts)
+            }.getOrNull()
+            if (bmp != null) {
+                runOnUiSafe { crestBadge.setImageBitmap(bmp) }
+            }
         }
         headerRow.addView(crestBadge, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
             marginEnd = dp(11)
@@ -1997,12 +2051,20 @@ class YouTubeActivity : AppCompatActivity() {
         refreshSidebarContent()
     }
 
+    private fun ensureSidebarBuilt() {
+        if (sidebarBuilt || isFinishing || isDestroyed) return
+        sidebarBuilt = true
+        setupNavigationSidebar()
+    }
+
     private fun toggleSidebar() {
         if (isDrawerOpen) closeSidebar() else openSidebar()
     }
 
     private fun openSidebar() {
         if (isFinishing || isDestroyed) return
+        ensureSidebarBuilt()
+        if (!::drawerPanel.isInitialized) return
         if (addressBar.hasFocus()) hideKeyboard(addressBar)
         refreshSidebarContent()
         isDrawerOpen = true
@@ -2015,6 +2077,7 @@ class YouTubeActivity : AppCompatActivity() {
     }
 
     private fun closeSidebar(immediate: Boolean = false) {
+        if (!::drawerPanel.isInitialized) return
         if (!isDrawerOpen && drawerPanel.visibility == View.GONE) return
         isDrawerOpen = false
         drawerScrim.animate().cancel()
@@ -2035,6 +2098,7 @@ class YouTubeActivity : AppCompatActivity() {
     }
 
     private fun refreshSidebarContent() {
+        if (!sidebarBuilt || !::drawerAccountBox.isInitialized) return
         val isLight = themeSpec.isLightSystemBars
         val accent = themeSpec.accentColor
         val cardBg = if (isLight) Color.parseColor("#FFFFFF") else Color.parseColor("#182436")
@@ -2043,7 +2107,7 @@ class YouTubeActivity : AppCompatActivity() {
 
         // Refresh Google One-Login account card with 3D icon badge
         drawerAccountBox.removeAllViews()
-        val fbUser = FirebaseAuthManager.currentUser()
+        val fbUser = runCatching { FirebaseAuthManager.currentUser() }.getOrNull()
         val acctHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -3070,7 +3134,9 @@ class YouTubeActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        webView.saveState(outState)
+        if (::webView.isInitialized) {
+            webView.saveState(outState)
+        }
     }
 
     private fun triggerBackgroundOrPipMiniPlayer() {
@@ -3171,6 +3237,7 @@ class YouTubeActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_INITIAL_URL = "extra_initial_url"
+        const val EXTRA_BROWSER_MODE = "extra_browser_mode"
         private const val HOME_URL = "https://m.youtube.com/"
         private const val YT_PREFS_NAME = "tigerbeats_yt_prefs"
         private const val KEY_PLAYBACK_SPEED = "yt_playback_speed"

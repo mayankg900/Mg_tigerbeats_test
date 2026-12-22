@@ -4,15 +4,18 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -26,6 +29,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,8 +40,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,46 +66,56 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 100% Transparent Video-Only YouTube Web Theater Mode.
- * Loads YouTube inside a transparent-canvas WebView and hides all chrome, headers,
- * recommendations, comments, and backgrounds when viewing a video so ONLY the
- * `<video>` player floats cleanly inside Liquid Cinema.
+ * Universal Liquid Cinema Web Theater & Live Stream Auto-Sniffer.
+ * - Supports YouTube transparent video-only isolation mode.
+ * - Supports any public HTTPS streaming page (e.g., streambeta, anime/movie sites, JWPlayer, Video.js),
+ *   blocking ad/tracker requests and live-sniffing standard non-DRM .m3u8/.mpd/.mp4 URLs to hand off
+ *   directly into Liquid Cinema's hardware-accelerated ExoPlayer with Referer/Origin headers preserved.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun CinemaWebTheater(
     initialUrl: String,
+    autoExtract: Boolean = false,
     onBack: () -> Unit,
     onTryNativeStream: (String) -> Unit,
+    onOpenExtractedStream: (ExtractedStream) -> Unit = { onTryNativeStream(it.streamUrl) },
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCinemaColors.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var currentUrl by remember(initialUrl) { mutableStateOf(normalizeTheaterUrl(initialUrl)) }
+    var pageTitle by remember { mutableStateOf<String?>(null) }
     var videoOnlyMode by remember { mutableStateOf(true) }
     var isLoading by remember { mutableStateOf(true) }
+    var sniffedStream by remember { mutableStateOf<ExtractedStream?>(null) }
+    val autoHandedOff = remember(initialUrl) { AtomicBoolean(false) }
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
     var customFullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
 
-    LaunchedEffect(videoOnlyMode, webViewRef) {
-        webViewRef?.let { injectVideoOnlyTheaterScript(it, videoOnlyMode) }
+    val isYouTubePage = remember(currentUrl) { isYouTubeHost(runCatching { Uri.parse(currentUrl).host.orEmpty() }.getOrDefault("")) }
+
+    LaunchedEffect(videoOnlyMode, webViewRef, isYouTubePage) {
+        webViewRef?.let { wv ->
+            if (isYouTubePage) injectVideoOnlyTheaterScript(wv, videoOnlyMode)
+            else injectUniversalVideoSnifferJs(wv)
+        }
     }
 
     BackHandler(enabled = customFullscreenView != null) {
         customFullscreenView = null
-        try {
-            customFullscreenCallback?.onCustomViewHidden()
-        } catch (_: Exception) {}
+        try { customFullscreenCallback?.onCustomViewHidden() } catch (_: Exception) {}
         customFullscreenCallback = null
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            try {
-                customFullscreenCallback?.onCustomViewHidden()
-            } catch (_: Exception) {}
+            try { customFullscreenCallback?.onCustomViewHidden() } catch (_: Exception) {}
             customFullscreenView = null
             customFullscreenCallback = null
             try {
@@ -113,6 +131,30 @@ fun CinemaWebTheater(
         }
     }
 
+    fun reportSniffedUrl(url: String, referer: String?) {
+        if (!CinemaStreamExtractor.isDirectMediaUrl(url) || CinemaStreamExtractor.isLikelyAdOrTracker(url)) return
+        val sourcePage = referer?.takeIf { it.startsWith("http", true) } ?: currentUrl
+        val extracted = ExtractedStream(
+            streamUrl = url,
+            title = pageTitle?.takeIf { it.isNotBlank() },
+            refererUrl = sourcePage,
+            originUrl = CinemaStreamExtractor.extractOrigin(sourcePage),
+            userAgent = CinemaStreamExtractor.MOBILE_CHROME_UA,
+            mimeHint = CinemaStreamExtractor.guessMimeType(url),
+            sourceHost = runCatching { Uri.parse(sourcePage).host.orEmpty() }.getOrDefault("")
+        )
+        mainHandler.post {
+            val prev = sniffedStream
+            // Prefer HLS master playlist over smaller MP4 previews
+            if (prev == null || (!prev.streamUrl.contains(".m3u8", true) && url.contains(".m3u8", true))) {
+                sniffedStream = extracted
+            }
+            if (autoExtract && autoHandedOff.compareAndSet(false, true)) {
+                onOpenExtractedStream(extracted)
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -125,7 +167,7 @@ fun CinemaWebTheater(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
-                    setBackgroundColor(AndroidColor.TRANSPARENT)
+                    setBackgroundColor(AndroidColor.BLACK)
                     setLayerType(View.LAYER_TYPE_HARDWARE, null)
                     isVerticalScrollBarEnabled = false
                     isHorizontalScrollBarEnabled = false
@@ -141,14 +183,19 @@ fun CinemaWebTheater(
                         loadWithOverviewMode = true
                         builtInZoomControls = false
                         displayZoomControls = false
-                        userAgentString =
-                            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                        userAgentString = CinemaStreamExtractor.MOBILE_CHROME_UA
                     }
 
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
 
                     webChromeClient = object : WebChromeClient() {
+                        override fun onReceivedTitle(view: WebView?, title: String?) {
+                            if (!title.isNullOrBlank() && !title.startsWith("http", true)) {
+                                pageTitle = title.trim().take(80)
+                            }
+                        }
+
                         override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                             if (view == null) return
                             if (customFullscreenView != null) {
@@ -166,15 +213,34 @@ fun CinemaWebTheater(
                         }
                     }
                     webViewClient = object : WebViewClient() {
+                        override fun shouldInterceptRequest(
+                            view: WebView?,
+                            request: WebResourceRequest?
+                        ): WebResourceResponse? {
+                            val reqUrl = request?.url?.toString() ?: return null
+                            if (CinemaStreamExtractor.isLikelyAdOrTracker(reqUrl)) {
+                                return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                            }
+                            val reqHost = request.url?.host.orEmpty()
+                            if (!isYouTubeHost(reqHost) && CinemaStreamExtractor.isDirectMediaUrl(reqUrl)) {
+                                val ref = request.requestHeaders["Referer"]
+                                    ?: request.requestHeaders["referer"]
+                                    ?: currentUrl
+                                reportSniffedUrl(reqUrl, ref)
+                            }
+                            return null
+                        }
+
                         override fun shouldOverrideUrlLoading(
                             view: WebView?,
                             request: WebResourceRequest?
                         ): Boolean {
                             val reqUri = request?.url ?: return false
                             val scheme = reqUri.scheme?.lowercase().orEmpty()
-                            if (scheme != "https") return true
-                            val host = reqUri.host?.lowercase().orEmpty()
-                            return !isAllowedTheaterHost(host)
+                            if (scheme != "https" && scheme != "http") return true
+                            val full = reqUri.toString()
+                            if (CinemaStreamExtractor.isLikelyAdOrTracker(full)) return true
+                            return false
                         }
 
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -187,7 +253,16 @@ fun CinemaWebTheater(
                             super.onPageFinished(view, url)
                             isLoading = false
                             if (!url.isNullOrBlank()) currentUrl = url
-                            view?.let { injectVideoOnlyTheaterScript(it, videoOnlyMode) }
+                            view?.let { wv ->
+                                val host = runCatching { Uri.parse(url.orEmpty()).host.orEmpty() }.getOrDefault("")
+                                if (isYouTubeHost(host)) {
+                                    injectVideoOnlyTheaterScript(wv, videoOnlyMode)
+                                } else {
+                                    injectUniversalVideoSnifferJs(wv) { found ->
+                                        reportSniffedUrl(found, url)
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -219,10 +294,10 @@ fun CinemaWebTheater(
             )
         }
 
-        // Floating liquid-glass HUD bar (compact so video stays completely unobstructed)
+        // Floating liquid-glass HUD bar
         Surface(
             shape = RoundedCornerShape(999.dp),
-            color = Color(0x99070D1B),
+            color = Color(0xA6070D1B),
             border = BorderStroke(1.dp, colors.glassBorder),
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -259,7 +334,12 @@ fun CinemaWebTheater(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = if (videoOnlyMode) "Video-Only Theater" else "YouTube Browse",
+                    text = when {
+                        isYouTubePage && videoOnlyMode -> "Video-Only Theater"
+                        autoExtract && sniffedStream == null -> "Scanning site for video…"
+                        sniffedStream != null -> "Stream Detected!"
+                        else -> pageTitle?.take(28) ?: "Web Theater & Sniffer"
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
@@ -268,25 +348,27 @@ fun CinemaWebTheater(
                     modifier = Modifier.weight(1f)
                 )
 
-                Surface(
-                    shape = CircleShape,
-                    color = if (videoOnlyMode) colors.accent.copy(alpha = 0.25f) else Color.Transparent,
-                    border = if (videoOnlyMode) BorderStroke(1.dp, colors.accent.copy(alpha = 0.7f)) else null
-                ) {
-                    IconButton(
-                        onClick = {
-                            videoOnlyMode = !videoOnlyMode
-                            webViewRef?.let { injectVideoOnlyTheaterScript(it, videoOnlyMode) }
-                        },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("cinema_web_theater_toggle_isolation")
+                if (isYouTubePage) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (videoOnlyMode) colors.accent.copy(alpha = 0.25f) else Color.Transparent,
+                        border = if (videoOnlyMode) BorderStroke(1.dp, colors.accent.copy(alpha = 0.7f)) else null
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = "Toggle transparent video-only isolation",
-                            tint = if (videoOnlyMode) colors.accent else Color(0xFFBBD3EF)
-                        )
+                        IconButton(
+                            onClick = {
+                                videoOnlyMode = !videoOnlyMode
+                                webViewRef?.let { injectVideoOnlyTheaterScript(it, videoOnlyMode) }
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("cinema_web_theater_toggle_isolation")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = "Toggle transparent video-only isolation",
+                                tint = if (videoOnlyMode) colors.accent else Color(0xFFBBD3EF)
+                            )
+                        }
                     }
                 }
 
@@ -306,7 +388,9 @@ fun CinemaWebTheater(
                 }
 
                 IconButton(
-                    onClick = { webViewRef?.reload() },
+                    onClick = {
+                        webViewRef?.reload()
+                    },
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("cinema_web_theater_reload")
@@ -315,6 +399,47 @@ fun CinemaWebTheater(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Reload theater page",
                         tint = Color(0xFFE2EEFF)
+                    )
+                }
+            }
+        }
+
+        // Floating 1-tap handoff pill whenever a playable HLS/DASH/MP4 stream is detected
+        AnimatedVisibility(
+            visible = sniffedStream != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 22.dp)
+        ) {
+            val found = sniffedStream
+            if (found != null) {
+                Button(
+                    onClick = { onOpenExtractedStream(found) },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent
+                    ),
+                    modifier = Modifier
+                        .height(50.dp)
+                        .testTag("cinema_web_theater_play_extracted")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (found.streamUrl.contains(".m3u8", true)) {
+                            "Auto-Play HLS in Cinema"
+                        } else {
+                            "Auto-Play Video in Cinema"
+                        },
+                        fontWeight = FontWeight.Black
                     )
                 }
             }
@@ -334,9 +459,8 @@ fun CinemaWebTheater(
     }
 }
 
-internal fun isAllowedTheaterHost(host: String): Boolean {
+internal fun isYouTubeHost(host: String): Boolean {
     val h = host.trim().lowercase()
-    if (h.isEmpty()) return false
     return h == "youtube.com" || h.endsWith(".youtube.com") ||
         h == "youtu.be" || h.endsWith(".youtu.be") ||
         h == "youtube-nocookie.com" || h.endsWith(".youtube-nocookie.com") ||
@@ -344,15 +468,49 @@ internal fun isAllowedTheaterHost(host: String): Boolean {
         h == "accounts.google.com"
 }
 
+/** Kept for compatibility with existing callers; universal mode now permits any valid HTTPS public host. */
+internal fun isAllowedTheaterHost(host: String): Boolean {
+    val h = host.trim().lowercase()
+    if (h.isEmpty()) return false
+    return !CinemaStreamExtractor.isLikelyAdOrTracker("https://$h/")
+}
+
 private fun normalizeTheaterUrl(raw: String): String {
     val clean = raw.trim()
     if (clean.isBlank()) return "https://m.youtube.com/"
-    val uri = runCatching { Uri.parse(clean) }.getOrNull() ?: return "https://m.youtube.com/"
-    if (uri.scheme.equals("https", ignoreCase = true) && isAllowedTheaterHost(uri.host.orEmpty())) {
-        return clean
-    }
+    if (clean.startsWith("https://", true) || clean.startsWith("http://", true)) return clean
     val vid = com.example.MediaLink.extractVideoId(clean)
-    return if (!vid.isNullOrBlank()) "https://m.youtube.com/watch?v=$vid" else "https://m.youtube.com/"
+    return if (!vid.isNullOrBlank()) "https://m.youtube.com/watch?v=$vid" else "https://$clean"
+}
+
+private fun injectUniversalVideoSnifferJs(webView: WebView, onFound: ((String) -> Unit)? = null) {
+    val js = """
+        (function(){
+            var found = '';
+            var vids = document.querySelectorAll('video, source');
+            for (var i = 0; i < vids.length; i++) {
+                var s = vids[i].currentSrc || vids[i].src || vids[i].getAttribute('src') || '';
+                if (s && s.indexOf('http') === 0 && (s.indexOf('.m3u8') > -1 || s.indexOf('.mp4') > -1 || s.indexOf('.mpd') > -1 || s.indexOf('.webm') > -1)) {
+                    found = s;
+                    break;
+                }
+            }
+            if (!found) {
+                var html = document.documentElement ? document.documentElement.innerHTML : '';
+                var m = html.match(/https?:\/\/[^"'\\s<>]+\.(?:m3u8|mp4|mpd)(?:\?[^"'\\s<>]*)?/i);
+                if (m && m[0]) found = m[0];
+            }
+            return found;
+        })();
+    """.trimIndent()
+    try {
+        webView.evaluateJavascript(js) { raw ->
+            val cleaned = raw?.trim()?.trim('"')?.replace("\\/", "/")?.replace("\\u002F", "/")
+            if (!cleaned.isNullOrBlank() && cleaned.startsWith("http", true)) {
+                onFound?.invoke(cleaned)
+            }
+        }
+    } catch (_: Exception) {}
 }
 
 private fun injectVideoOnlyTheaterScript(webView: WebView, enabled: Boolean) {
@@ -385,9 +543,7 @@ private fun injectVideoOnlyTheaterScript(webView: WebView, enabled: Boolean) {
                 }
                 style.textContent = [
                     'html, body, ytm-app, #app, ytm-watch, ytd-app, #page-manager, .page-container, ytm-single-column-watch-next-results-renderer {',
-                    '  background: transparent !important;',
-                    '  background-color: transparent !important;',
-                    '  overflow: hidden !important;',
+                    '  background: transparent !important; background-color: transparent !important; overflow: hidden !important;',
                     '}',
                     'ytm-mobile-topbar-renderer, header, ytm-pivot-bar-renderer, ytm-slim-video-metadata-section-renderer,',
                     'ytm-item-section-renderer, ytm-comments-entry-point-header-renderer, ytm-engagement-panel-section-list-renderer,',
@@ -395,41 +551,21 @@ private fun injectVideoOnlyTheaterScript(webView: WebView, enabled: Boolean) {
                     'ytm-reel-shelf-renderer, .related-chips-slot-wrapper, .video-ads, .ytp-ad-module, .ytp-pause-overlay,',
                     '.ytp-endscreen-content, .ytp-ce-element, .ytp-watermark, .ytp-title, .player-controls-background,',
                     '.scrim, ytm-banner-promo-renderer, ytm-bottom-sheet-renderer {',
-                    '  opacity: 0 !important;',
-                    '  pointer-events: none !important;',
-                    '  visibility: hidden !important;',
-                    '  height: 0 !important;',
-                    '  max-height: 0 !important;',
-                    '  overflow: hidden !important;',
+                    '  opacity: 0 !important; pointer-events: none !important; visibility: hidden !important;',
+                    '  height: 0 !important; max-height: 0 !important; overflow: hidden !important;',
                     '}',
                     '#player-container-id, .player-container, #player, #movie_player, .html5-video-player {',
-                    '  position: fixed !important;',
-                    '  top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;',
-                    '  width: 100vw !important; height: 100vh !important;',
-                    '  max-width: 100vw !important; max-height: 100vh !important;',
-                    '  margin: 0 !important; padding: 0 !important;',
-                    '  background: transparent !important;',
-                    '  z-index: 9999 !important;',
-                    '  visibility: visible !important;',
-                    '  opacity: 1 !important;',
-                    '  pointer-events: auto !important;',
+                    '  position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;',
+                    '  width: 100vw !important; height: 100vh !important; background: transparent !important;',
+                    '  z-index: 9999 !important; visibility: visible !important; opacity: 1 !important; pointer-events: auto !important;',
                     '}',
                     'video, .html5-main-video {',
-                    '  position: fixed !important;',
-                    '  top: 50% !important; left: 50% !important;',
-                    '  transform: translate(-50%, -50%) !important;',
-                    '  width: 100vw !important; height: 100vh !important;',
-                    '  max-width: 100vw !important; max-height: 100vh !important;',
-                    '  object-fit: contain !important;',
-                    '  background: transparent !important;',
-                    '  z-index: 10000 !important;',
-                    '  visibility: visible !important;',
-                    '  opacity: 1 !important;',
+                    '  position: fixed !important; top: 50% !important; left: 50% !important; transform: translate(-50%, -50%) !important;',
+                    '  width: 100vw !important; height: 100vh !important; object-fit: contain !important;',
+                    '  background: transparent !important; z-index: 10000 !important; visibility: visible !important; opacity: 1 !important;',
                     '}',
                     '.player-controls-content, .ytp-chrome-bottom, .ytm-custom-control {',
-                    '  z-index: 10005 !important;',
-                    '  visibility: visible !important;',
-                    '  opacity: 1 !important;',
+                    '  z-index: 10005 !important; visibility: visible !important; opacity: 1 !important;',
                     '}'
                 ].join('\n');
                 document.documentElement.style.background = 'transparent';
@@ -438,15 +574,11 @@ private fun injectVideoOnlyTheaterScript(webView: WebView, enabled: Boolean) {
             applyStyles();
             if (!window.__tbCinemaTheaterObserver) {
                 window.__tbCinemaTheaterObserver = true;
-                var obs = new MutationObserver(function() {
-                    applyStyles();
-                });
+                var obs = new MutationObserver(function() { applyStyles(); });
                 obs.observe(document.documentElement, { childList: true, subtree: true });
                 window.addEventListener('popstate', applyStyles);
             }
         })();
     """.trimIndent()
-    try {
-        webView.evaluateJavascript(js, null)
-    } catch (_: Exception) {}
+    try { webView.evaluateJavascript(js, null) } catch (_: Exception) {}
 }

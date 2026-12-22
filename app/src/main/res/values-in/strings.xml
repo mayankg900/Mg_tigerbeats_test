@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yt_browser_name">Browser TigerBeats</string>
+    <string name="yt_reload">Muat ulang</string>
+    <string name="yt_load_error">Tidak dapat memuat YouTube. Periksa koneksi Anda.</string>
+    <string name="widget_status_ready">SIAP</string>
+    <string name="widget_btn_studio">Studio</string>
+    <string name="widget_prev_desc">Lagu sebelumnya</string>
+    <string name="widget_play_pause_desc">Putar atau jeda</string>
+    <string name="widget_next_desc">Lagu berikutnya</string>
+    <string name="converter_activity_label">Konverter TigerBeats</string>
+    <string name="notif_stop_label">BERHENTI</string>
+    <string name="auth_welcome_title">Masuk ke TigerBeats Studio</string>
+    <string name="auth_sign_in_google_cta">Masuk dengan Google</string>
+    <string name="auth_skip_for_now">Lanjutkan tanpa masuk</string>
+    <string name="launcher_settings_title">Pintasan &amp; Ikon Peluncur</string>
+    <string name="launcher_status_active">Aktif</string>
+    <string name="launcher_status_hidden">Tersembunyi</string>
+    <string name="private_browser_label">Browser Privat</string>
+    <string name="studio_hub_label">Studio Hub</string>
+</resources>

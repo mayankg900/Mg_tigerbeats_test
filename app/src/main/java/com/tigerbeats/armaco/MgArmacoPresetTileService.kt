@@ -36,14 +36,18 @@ class MgArmacoPresetTileService : TileService() {
     private fun syncTileUi() {
         val tile = qsTile ?: return
         val state = SystemArmacoEngine.state.value
-        val active = state.isEnabled && state.isServiceRunning
+        val active = state.isEnabled
         val preset = state.config.preset
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = preset.displayName
+        tile.label = if (state.config.signatureProfile != ArmacoSignatureProfile.NONE) {
+            state.config.signatureProfile.shortBadge
+        } else {
+            preset.displayName
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = "ARMAC-O Preset"
         }
-        tile.contentDescription = "Cycle MG ARMAC-O preset, currently ${preset.displayName}"
+        tile.contentDescription = "Cycle MG ARMAC-O preset, currently ${tile.label}"
         tile.updateTile()
     }
 

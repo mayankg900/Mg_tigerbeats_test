@@ -92,9 +92,29 @@ class Liquid3dIconBadgeDrawable(
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    private val accentFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = kind.bottomColor
+        style = Paint.Style.FILL
+    }
+    private val accentStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = kind.bottomColor
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
     private val rect = RectF()
     private val tmpRect = RectF()
     private val path = Path()
+
+    // Cached shaders keyed by (width, height) to prevent GC churn every frame
+    private var lastW = -1f
+    private var lastH = -1f
+    private var glowShader: Shader? = null
+    private var bodyShader: Shader? = null
+    private var domeShader: Shader? = null
+    private var bounceShader: Shader? = null
+    private var rimShader: Shader? = null
+    private var glyphShader: Shader? = null
 
     override fun getIntrinsicWidth(): Int = sizePx
     override fun getIntrinsicHeight(): Int = sizePx
@@ -103,6 +123,7 @@ class Liquid3dIconBadgeDrawable(
         val b = bounds
         val w = b.width().toFloat().takeIf { it > 0f } ?: sizePx.toFloat()
         val h = b.height().toFloat().takeIf { it > 0f } ?: sizePx.toFloat()
+        if (w <= 1f || h <= 1f) return
         val s = min(w, h)
         val cx = b.exactCenterX()
         val cy = b.exactCenterY()
@@ -113,19 +134,61 @@ class Liquid3dIconBadgeDrawable(
         val bottom = cy + s / 2f - pad * 1.15f
         val corner = (right - left) * 0.30f
 
+        val gcx = (left + right) * 0.5f
+        val gcy = (top + bottom) * 0.5f
+        val gs = min(right - left, bottom - top) * 0.54f
+
+        if (w != lastW || h != lastH) {
+            lastW = w
+            lastH = h
+            glowShader = RadialGradient(
+                cx, cy + s * 0.14f, s * 0.50f,
+                intArrayOf(
+                    Color.argb(120, Color.red(kind.glowColor), Color.green(kind.glowColor), Color.blue(kind.glowColor)),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            bodyShader = LinearGradient(
+                left, top, right, bottom,
+                intArrayOf(kind.topColor, mix(kind.topColor, kind.bottomColor, 0.45f), kind.bottomColor),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            domeShader = LinearGradient(
+                left, top, left, top + (bottom - top) * 0.52f,
+                intArrayOf(Color.argb(145, 255, 255, 255), Color.argb(28, 255, 255, 255), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.65f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            bounceShader = LinearGradient(
+                left, bottom - (bottom - top) * 0.25f, left, bottom,
+                intArrayOf(Color.TRANSPARENT, Color.argb(85, 255, 255, 255)),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            rimShader = LinearGradient(
+                left, top, left, bottom,
+                intArrayOf(
+                    Color.argb(220, Color.red(kind.rimColor), Color.green(kind.rimColor), Color.blue(kind.rimColor)),
+                    Color.argb(70, 255, 255, 255),
+                    Color.argb(110, 0, 0, 0)
+                ),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            glyphShader = LinearGradient(
+                gcx, gcy - gs * 0.55f, gcx, gcy + gs * 0.55f,
+                intArrayOf(Color.WHITE, Color.argb(238, 241, 245, 249)),
+                null,
+                Shader.TileMode.CLAMP
+            )
+        }
+
         // 1) Soft ambient colored glow beneath the raised 3D tile
         paint.style = Paint.Style.FILL
-        paint.shader = RadialGradient(
-            cx,
-            cy + s * 0.14f,
-            s * 0.50f,
-            intArrayOf(
-                Color.argb(120, Color.red(kind.glowColor), Color.green(kind.glowColor), Color.blue(kind.glowColor)),
-                Color.TRANSPARENT
-            ),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP
-        )
+        paint.shader = glowShader
         canvas.drawCircle(cx, cy + s * 0.12f, s * 0.49f, paint)
         paint.shader = null
 
@@ -136,12 +199,7 @@ class Liquid3dIconBadgeDrawable(
 
         // 3) Main sculpted metallic gradient body
         rect.set(left, top, right, bottom)
-        paint.shader = LinearGradient(
-            left, top, right, bottom,
-            intArrayOf(kind.topColor, mix(kind.topColor, kind.bottomColor, 0.45f), kind.bottomColor),
-            floatArrayOf(0f, 0.5f, 1f),
-            Shader.TileMode.CLAMP
-        )
+        paint.shader = bodyShader
         canvas.drawRoundRect(rect, corner, corner, paint)
         paint.shader = null
 
@@ -151,23 +209,12 @@ class Liquid3dIconBadgeDrawable(
         path.addRoundRect(rect, corner, corner, Path.Direction.CW)
         canvas.clipPath(path)
 
-        paint.shader = LinearGradient(
-            left, top, left, top + (bottom - top) * 0.52f,
-            intArrayOf(Color.argb(145, 255, 255, 255), Color.argb(28, 255, 255, 255), Color.TRANSPARENT),
-            floatArrayOf(0f, 0.65f, 1f),
-            Shader.TileMode.CLAMP
-        )
+        paint.shader = domeShader
         tmpRect.set(left - s * 0.10f, top - s * 0.06f, right + s * 0.10f, top + (bottom - top) * 0.54f)
         canvas.drawOval(tmpRect, paint)
-        paint.shader = null
 
         // Bottom inner bounce rim-light
-        paint.shader = LinearGradient(
-            left, bottom - (bottom - top) * 0.25f, left, bottom,
-            intArrayOf(Color.TRANSPARENT, Color.argb(85, 255, 255, 255)),
-            null,
-            Shader.TileMode.CLAMP
-        )
+        paint.shader = bounceShader
         canvas.drawRect(left, bottom - (bottom - top) * 0.25f, right, bottom, paint)
         paint.shader = null
         canvas.restore()
@@ -175,27 +222,16 @@ class Liquid3dIconBadgeDrawable(
         // 5) Metallic outer specular rim bevel
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = (s * 0.036f).coerceAtLeast(1.2f)
-        paint.shader = LinearGradient(
-            left, top, left, bottom,
-            intArrayOf(
-                Color.argb(220, Color.red(kind.rimColor), Color.green(kind.rimColor), Color.blue(kind.rimColor)),
-                Color.argb(70, 255, 255, 255),
-                Color.argb(110, 0, 0, 0)
-            ),
-            floatArrayOf(0f, 0.45f, 1f),
-            Shader.TileMode.CLAMP
-        )
+        paint.shader = rimShader
         canvas.drawRoundRect(rect, corner, corner, paint)
         paint.shader = null
         paint.style = Paint.Style.FILL
 
         // 6) Centered sculpted glyph with soft drop shadow
-        val gcx = rect.centerX()
-        val gcy = rect.centerY()
-        val gs = min(rect.width(), rect.height()) * 0.54f
         val strokeW = (gs * 0.16f).coerceAtLeast(1.5f)
         strokePaint.strokeWidth = strokeW
         shadowStrokePaint.strokeWidth = strokeW
+        accentStrokePaint.strokeWidth = strokeW
 
         // Shadow pass
         canvas.save()
@@ -204,13 +240,8 @@ class Liquid3dIconBadgeDrawable(
         canvas.restore()
 
         // Crisp white metallic foreground pass
-        glyphPaint.shader = LinearGradient(
-            gcx, gcy - gs * 0.55f, gcx, gcy + gs * 0.55f,
-            intArrayOf(Color.WHITE, Color.argb(238, 241, 245, 249)),
-            null,
-            Shader.TileMode.CLAMP
-        )
-        strokePaint.shader = glyphPaint.shader
+        glyphPaint.shader = glyphShader
+        strokePaint.shader = glyphShader
         drawGlyph(canvas, gcx, gcy, gs, glyphPaint, strokePaint, isShadow = false)
         glyphPaint.shader = null
         strokePaint.shader = null
@@ -317,8 +348,7 @@ class Liquid3dIconBadgeDrawable(
                 tmpRect.set(cx - r * 0.60f, cy - r * 0.18f, cx + r * 0.60f, cy + r * 0.74f)
                 c.drawRoundRect(tmpRect, r * 0.22f, r * 0.22f, fill)
                 if (!isShadow) {
-                    val kp = Paint(fill).apply { color = kind.bottomColor }
-                    c.drawCircle(cx, cy + r * 0.22f, r * 0.12f, kp)
+                    c.drawCircle(cx, cy + r * 0.22f, r * 0.12f, accentFillPaint)
                 }
             }
             Liquid3dIconKind.AD_SHIELD -> {
@@ -332,12 +362,9 @@ class Liquid3dIconBadgeDrawable(
                 path.close()
                 c.drawPath(path, fill)
                 if (!isShadow) {
-                    val chk = Paint(stroke).apply {
-                        color = kind.bottomColor
-                        strokeWidth = stroke.strokeWidth * 1.15f
-                    }
-                    c.drawLine(cx - r * 0.28f, cy + r * 0.04f, cx - r * 0.06f, cy + r * 0.28f, chk)
-                    c.drawLine(cx - r * 0.06f, cy + r * 0.28f, cx + r * 0.34f, cy - r * 0.20f, chk)
+                    accentStrokePaint.strokeWidth = stroke.strokeWidth * 1.15f
+                    c.drawLine(cx - r * 0.28f, cy + r * 0.04f, cx - r * 0.06f, cy + r * 0.28f, accentStrokePaint)
+                    c.drawLine(cx - r * 0.06f, cy + r * 0.28f, cx + r * 0.34f, cy - r * 0.20f, accentStrokePaint)
                 }
             }
             Liquid3dIconKind.FAST_ENGINE -> {
@@ -367,13 +394,12 @@ class Liquid3dIconBadgeDrawable(
                 tmpRect.set(cx - r * 0.84f, cy - r * 0.58f, cx + r * 0.84f, cy + r * 0.58f)
                 c.drawRoundRect(tmpRect, r * 0.30f, r * 0.30f, fill)
                 if (!isShadow) {
-                    val tp = Paint(fill).apply { color = kind.bottomColor }
                     path.reset()
                     path.moveTo(cx - r * 0.18f, cy - r * 0.28f)
                     path.lineTo(cx + r * 0.30f, cy)
                     path.lineTo(cx - r * 0.18f, cy + r * 0.28f)
                     path.close()
-                    c.drawPath(path, tp)
+                    c.drawPath(path, accentFillPaint)
                 }
             }
             Liquid3dIconKind.YT_MUSIC -> {
@@ -443,9 +469,8 @@ class Liquid3dIconBadgeDrawable(
                 path.close()
                 c.drawPath(path, fill)
                 if (!isShadow) {
-                    val door = Paint(fill).apply { color = kind.bottomColor }
                     tmpRect.set(cx - r * 0.18f, cy + r * 0.22f, cx + r * 0.18f, cy + r * 0.72f)
-                    c.drawRoundRect(tmpRect, r * 0.08f, r * 0.08f, door)
+                    c.drawRoundRect(tmpRect, r * 0.08f, r * 0.08f, accentFillPaint)
                 }
             }
             Liquid3dIconKind.TAB_SHORTS -> {
@@ -468,13 +493,12 @@ class Liquid3dIconBadgeDrawable(
                 tmpRect.set(cx - r * 0.72f, cy - r * 0.34f, cx + r * 0.72f, cy + r * 0.72f)
                 c.drawRoundRect(tmpRect, r * 0.20f, r * 0.20f, fill)
                 if (!isShadow) {
-                    val tp = Paint(fill).apply { color = kind.bottomColor }
                     path.reset()
                     path.moveTo(cx - r * 0.16f, cy - r * 0.04f)
                     path.lineTo(cx + r * 0.26f, cy + r * 0.20f)
                     path.lineTo(cx - r * 0.16f, cy + r * 0.44f)
                     path.close()
-                    c.drawPath(path, tp)
+                    c.drawPath(path, accentFillPaint)
                 }
             }
             Liquid3dIconKind.TAB_LIBRARY -> {
@@ -483,12 +507,9 @@ class Liquid3dIconBadgeDrawable(
                 c.drawLine(cx - r * 0.76f, cy - r * 0.24f, cx - r * 0.76f, cy + r * 0.72f, stroke)
                 c.drawLine(cx - r * 0.76f, cy + r * 0.72f, cx + r * 0.34f, cy + r * 0.72f, stroke)
                 if (!isShadow) {
-                    val note = Paint(stroke).apply {
-                        color = kind.bottomColor
-                        strokeWidth = stroke.strokeWidth * 0.9f
-                    }
-                    c.drawLine(cx + r * 0.12f, cy - r * 0.38f, cx + r * 0.12f, cy + r * 0.10f, note)
-                    c.drawCircle(cx - r * 0.02f, cy + r * 0.10f, r * 0.13f, Paint(fill).apply { color = kind.bottomColor })
+                    accentStrokePaint.strokeWidth = stroke.strokeWidth * 0.9f
+                    c.drawLine(cx + r * 0.12f, cy - r * 0.38f, cx + r * 0.12f, cy + r * 0.10f, accentStrokePaint)
+                    c.drawCircle(cx - r * 0.02f, cy + r * 0.10f, r * 0.13f, accentFillPaint)
                 }
             }
         }

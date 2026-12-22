@@ -30,7 +30,11 @@ android {
   }
 
   androidResources {
-    localeFilters += listOf("en")
+    localeFilters += listOf(
+      "en", "hi", "b+hi+Latn", "es", "fr", "de", "pt", "ru", "ar", "ja",
+      "ko", "zh-rCN", "it", "tr", "in", "vi", "th", "bn", "ta", "te",
+      "mr", "gu", "pa"
+    )
   }
 
   packaging {

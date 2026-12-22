@@ -98,25 +98,34 @@ internal fun SurroundVisualizerCard(
     }
     val bassPct = (config.computeEffectiveBassBoost(state.activeOutputDevice) / 10f).roundToInt()
 
-    val infiniteTransition = rememberInfiniteTransition(label = "surround_radar_anim")
-    val orbitAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "radar_orbit"
-    )
-    val breathePulse by infiniteTransition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "radar_breathe"
-    )
+    val orbitAngle: Float
+    val breathePulse: Float
+    if (visualActive) {
+        val infiniteTransition = rememberInfiniteTransition(label = "surround_radar_anim")
+        val animOrbit by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 5200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "radar_orbit"
+        )
+        val animBreathe by infiniteTransition.animateFloat(
+            initialValue = 0.88f,
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "radar_breathe"
+        )
+        orbitAngle = animOrbit
+        breathePulse = animBreathe
+    } else {
+        orbitAngle = 0f
+        breathePulse = 1f
+    }
 
     Card(
         shape = RoundedCornerShape(22.dp),
@@ -161,31 +170,50 @@ internal fun SurroundVisualizerCard(
                             text = when {
                                 state.isCompareBypassActive -> "Bypassed — Flat Stereo Reference"
                                 isSoundTesting -> "Live Audition: ${selectedTestMode.displayName}"
+                                state.hasControlLoss -> "Conflict — Another Audio App Took Control"
+                                isLive && state.nativeSpatializerActive ->
+                                    "Native Spatial Audio Active · ${state.activeOutputDevice.displayName}"
                                 isLive && config.surroundVirtualizerEnabled ->
-                                    "Holographic ILD Stage · ${state.activeOutputDevice.displayName}"
+                                    "Subtle Stereo Stage · ${state.activeOutputDevice.displayName}"
                                 isLive -> "Stereo Direct · Surround Virtualizer Off"
                                 else -> "Standby — Enable Engine or Run Soundcheck"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (visualActive) colors.primary else colors.onSurfaceVariant,
+                            color = when {
+                                state.hasControlLoss -> colors.error
+                                visualActive -> colors.primary
+                                else -> colors.onSurfaceVariant
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
+                val badgeText = when {
+                    isSoundTesting -> "LIVE PCM"
+                    state.hasControlLoss -> "OEM TAKEN"
+                    state.usingDynamicsProcessing -> "-0.4 dBFS"
+                    isLive -> "LEGACY EQ"
+                    else -> "STANDBY"
+                }
+                val badgeTint = when {
+                    state.hasControlLoss -> colors.error
+                    visualActive -> colors.tertiary
+                    else -> colors.onSurfaceVariant
+                }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (visualActive) colors.tertiary.copy(alpha = 0.16f) else colors.surface,
+                    color = if (visualActive || state.hasControlLoss) badgeTint.copy(alpha = 0.16f) else colors.surface,
                     border = BorderStroke(
                         1.dp,
-                        if (visualActive) colors.tertiary.copy(alpha = 0.5f) else colors.outline
+                        if (visualActive || state.hasControlLoss) badgeTint.copy(alpha = 0.5f) else colors.outline
                     )
                 ) {
                     Text(
-                        text = if (isSoundTesting) "LIVE PCM" else "-0.4 dBFS",
+                        text = badgeText,
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                        color = if (visualActive) colors.tertiary else colors.onSurfaceVariant,
+                        color = badgeTint,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
@@ -369,14 +397,14 @@ internal fun SurroundVisualizerCard(
                     if (visualActive && config.dialogueEnhancerEnabled) {
                         val vocalTipY = cy - maxRadius * (0.40f + 0.56f * dynVocal)
                         drawLine(
-                            color = Color(0xFFA78BFA).copy(alpha = 0.88f),
+                            color = colors.onPrimaryContainer.copy(alpha = 0.88f),
                             start = Offset(cx, cy - 12f),
                             end = Offset(cx, vocalTipY),
                             strokeWidth = 4.2f,
                             cap = StrokeCap.Round
                         )
                         drawCircle(
-                            color = Color(0xFFA78BFA),
+                            color = colors.onPrimaryContainer,
                             radius = 6.5f,
                             center = Offset(cx, vocalTipY)
                         )
@@ -433,7 +461,7 @@ internal fun SurroundVisualizerCard(
                     Text(
                         text = "VOCAL / CENTER",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFA78BFA).copy(alpha = if (config.dialogueEnhancerEnabled) 0.92f else 0.4f),
+                        color = colors.onPrimaryContainer.copy(alpha = if (config.dialogueEnhancerEnabled) 0.92f else 0.4f),
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.align(Alignment.TopCenter)
                     )
@@ -481,7 +509,7 @@ internal fun SurroundVisualizerCard(
                 VisualizerMetricBadge(
                     label = "Vocal Focus",
                     value = if (config.dialogueEnhancerEnabled) "$vocalFocusPct%" else "OFF",
-                    accent = Color(0xFFA78BFA),
+                    accent = colors.onPrimaryContainer,
                     modifier = Modifier.weight(1f)
                 )
             }

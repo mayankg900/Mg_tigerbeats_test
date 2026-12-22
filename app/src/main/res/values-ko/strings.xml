@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yt_browser_name">TigerBeats 브라우저</string>
+    <string name="yt_reload">새로고침</string>
+    <string name="yt_load_error">YouTube를 불러올 수 없습니다. 연결을 확인하세요.</string>
+    <string name="widget_status_ready">준비됨</string>
+    <string name="widget_btn_studio">스튜디오</string>
+    <string name="widget_prev_desc">이전 트랙</string>
+    <string name="widget_play_pause_desc">재생 또는 일시정지</string>
+    <string name="widget_next_desc">다음 트랙</string>
+    <string name="widget_converter_desc">YouTube 변환기 열기</string>
+    <string name="widget_open_youtube_desc">광고 없는 YouTube 열기</string>
+    <string name="widget_open_studio_desc">TigerBeats Studio 열기</string>
+    <string name="converter_activity_label">TigerBeats 변환기</string>
+    <string name="notif_stop_label">중지</string>
+    <string name="auth_one_login_badge">하나의 앱 · 하나의 Google 로그인</string>
+    <string name="auth_welcome_title">TigerBeats Studio 로그인</string>
+    <string name="auth_welcome_subtitle">플레이어, Firebase, Google Drive 및 T-HUB에 하나의 Google 계정을 사용합니다.</string>
+    <string name="auth_sign_in_google_cta">Google로 로그인</string>
+    <string name="auth_signing_in_label">로그인 중…</string>
+    <string name="auth_checking_session_label">세션 확인 중…</string>
+    <string name="auth_skip_for_now">로그인 없이 계속</string>
+    <string name="auth_browser_sign_in_cta">브라우저로 로그인</string>
+    <string name="cinema_player_label">리퀴드 시네마</string>
+    <string name="launcher_settings_title">앱 바로가기 및 아이콘</string>
+    <string name="launcher_settings_subtitle">홈 화면의 브라우저 및 YouTube 아이콘을 표시하거나 숨깁니다.</string>
+    <string name="launcher_primary_badge">항상 활성 (기본값)</string>
+    <string name="launcher_browser_toggle_title">브라우저 아이콘 표시</string>
+    <string name="launcher_youtube_toggle_title">YouTube 아이콘 표시</string>
+    <string name="launcher_status_active">활성</string>
+    <string name="launcher_status_hidden">숨김</string>
+    <string name="launcher_card_cta_title">앱 바로가기 및 아이콘</string>
+    <string name="private_browser_label">프라이빗 브라우저</string>
+    <string name="studio_hub_label">스튜디오 허브</string>
+</resources>

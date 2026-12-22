@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yt_browser_name">Browser TigerBeats</string>
+    <string name="yt_reload">Ricarica</string>
+    <string name="yt_load_error">Impossibile caricare YouTube. Controlla la connessione.</string>
+    <string name="widget_status_ready">PRONTO</string>
+    <string name="widget_btn_studio">Studio</string>
+    <string name="widget_prev_desc">Brano precedente</string>
+    <string name="widget_play_pause_desc">Riproduci o metti in pausa</string>
+    <string name="widget_next_desc">Brano successivo</string>
+    <string name="converter_activity_label">Convertitore TigerBeats</string>
+    <string name="notif_stop_label">STOP</string>
+    <string name="auth_welcome_title">Accedi a TigerBeats Studio</string>
+    <string name="auth_sign_in_google_cta">Accedi con Google</string>
+    <string name="auth_skip_for_now">Continua senza accedere</string>
+    <string name="launcher_settings_title">Scorciatoie e icone</string>
+    <string name="launcher_status_active">Attivo</string>
+    <string name="launcher_status_hidden">Nascosto</string>
+    <string name="private_browser_label">Browser privato</string>
+    <string name="studio_hub_label">Studio Hub</string>
+</resources>

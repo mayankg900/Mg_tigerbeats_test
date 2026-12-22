@@ -15,24 +15,19 @@ import kotlinx.coroutines.flow.update
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Single public entry point for controlling whole-device MGarmac-o 3D audio enhancement
- * from anywhere inside Tiger Beats without modifying existing player or navigation logic.
- *
- * Quick 2-line usage:
- *   SystemArmacoEngine.start(context)
- *   SystemArmacoEngine.setPreset(ArmacoPreset.CINEMA_3D)
- *
- * Stop anytime:
- *   SystemArmacoEngine.stop(context)
+ * Single public entry point for controlling whole-device MG ARMAC-O audio enhancement
+ * from anywhere inside TigerBeats Studio.
  */
 object SystemArmacoEngine {
 
     private const val TAG = "SystemArmacoEngine"
     private const val PREFS_NAME = "tigerbeats_system_armaco_prefs"
+    private const val ROUTE_PREFS_NAME = "tigerbeats_audio_route_presets"
     private const val KEY_CONFIG_VERSION = "armaco_config_version"
-    private const val CURRENT_CONFIG_VERSION = 3
+    private const val CURRENT_CONFIG_VERSION = 4
     private const val KEY_ENABLED = "armaco_enabled"
     private const val KEY_PRESET = "armaco_preset"
+    private const val KEY_SIGNATURE_PROFILE = "armaco_signature_profile"
     private const val KEY_SURROUND_ENABLED = "armaco_surround_enabled"
     private const val KEY_VIRTUALIZER = "armaco_virtualizer_strength"
     private const val KEY_BASS_BOOST = "armaco_bass_boost_strength"
@@ -43,7 +38,9 @@ object SystemArmacoEngine {
     private const val KEY_CLEAN_QUALITY_BOOST_DB = "armaco_clean_quality_boost_db"
     private const val KEY_HIRES_CLARITY_ENABLED = "armaco_hires_clarity_enabled"
     private const val KEY_COMPAT_SESSION0 = "armaco_compat_session0"
+    private const val KEY_SESSION_ROUTING_MODE = "armaco_session_routing_mode"
     private const val KEY_AUTO_DEVICE_TUNING = "armaco_auto_device_tuning"
+    private const val KEY_AUTO_PREAMP_HEADROOM = "armaco_auto_preamp_headroom"
     private const val KEY_CUSTOM_EQ_CSV = "armaco_custom_eq_offsets_csv"
 
     @Volatile
@@ -53,16 +50,10 @@ object SystemArmacoEngine {
     private var activeServiceBridge: ServiceBridge? = null
 
     private val initLock = Any()
-
-    /**
-     * Lightweight in-memory registry of active third-party audio sessions observed even while
-     * MGarmac-o was turned off, so flipping ON immediately captures already-playing sessions.
-     */
     private val rememberedSessions = ConcurrentHashMap<Int, String>()
-
     private val _state = MutableStateFlow(SystemArmacoState())
 
-    /** Live reactive telemetry for UI controls or badges. */
+    /** Live reactive telemetry for UI controls, QS tiles, and badges. */
     val state: StateFlow<SystemArmacoState> = _state.asStateFlow()
 
     internal interface ServiceBridge {
@@ -76,8 +67,6 @@ object SystemArmacoEngine {
 
     /**
      * Loads persisted settings into [state] without starting the background service.
-     * Automatically migrates older preferences so Global Mix (Session 0), Song Lover clean headroom,
-     * and independent Surround/Leveler/Dialogue modules engage smoothly out of the box.
      */
     fun initialize(context: Context) {
         val ctx = context.applicationContext
@@ -85,66 +74,54 @@ object SystemArmacoEngine {
             appContext = ctx
             val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val savedVersion = prefs.getInt(KEY_CONFIG_VERSION, 1)
-            val rawPreset = prefs.getString(KEY_PRESET, null)
-            val preset = if (rawPreset.isNullOrBlank()) {
-                ArmacoPreset.SONG_LOVER
+            val preset = ArmacoPreset.fromNameOrDefault(prefs.getString(KEY_PRESET, null))
+            val signature = ArmacoSignatureProfile.fromNameOrDefault(prefs.getString(KEY_SIGNATURE_PROFILE, null))
+            val compatSession0 = prefs.getBoolean(KEY_COMPAT_SESSION0, true)
+            val routingMode = if (prefs.contains(KEY_SESSION_ROUTING_MODE)) {
+                SessionRoutingMode.fromNameOrDefault(prefs.getString(KEY_SESSION_ROUTING_MODE, null))
             } else {
-                ArmacoPreset.fromNameOrDefault(rawPreset)
+                SessionRoutingMode.AUTO
             }
 
-            val config = if (savedVersion < CURRENT_CONFIG_VERSION) {
-                val preserveV2Sliders = savedVersion >= 2 && prefs.contains(KEY_VIRTUALIZER)
-                val migrated = SystemArmacoConfig(
-                    preset = preset,
-                    surroundVirtualizerEnabled = prefs.getBoolean(KEY_SURROUND_ENABLED, true),
-                    virtualizerStrength = if (preserveV2Sliders) {
-                        prefs.getInt(KEY_VIRTUALIZER, preset.defaultVirtualizerStrength).coerceIn(0, 1000)
-                    } else {
-                        preset.defaultVirtualizerStrength
-                    },
-                    bassBoostStrength = if (preserveV2Sliders) {
-                        prefs.getInt(KEY_BASS_BOOST, preset.defaultBassBoostStrength).coerceIn(0, 1000)
-                    } else {
-                        preset.defaultBassBoostStrength
-                    },
-                    volumeLevelerEnabled = prefs.getBoolean(KEY_VOLUME_LEVELER_ENABLED, true),
-                    volumeLevelerStrength = if (preserveV2Sliders) {
-                        prefs.getInt(KEY_VOLUME_LEVELER, preset.defaultVolumeLevelerStrength).coerceIn(0, 1000)
-                    } else {
-                        preset.defaultVolumeLevelerStrength
-                    },
-                    dialogueEnhancerEnabled = prefs.getBoolean(KEY_DIALOGUE_ENABLED, true),
-                    dialogueClarityStrength = if (preserveV2Sliders) {
-                        prefs.getInt(KEY_DIALOGUE_CLARITY, preset.defaultDialogueClarityStrength).coerceIn(0, 1000)
-                    } else {
-                        preset.defaultDialogueClarityStrength
-                    },
-                    cleanQualityBoostDb = prefs.getFloat(KEY_CLEAN_QUALITY_BOOST_DB, SystemArmacoConfig.PERFECT_SOUND_BOOST_DB)
-                        .coerceIn(0f, SystemArmacoConfig.MAX_CLEAN_BOOST_DB),
-                    hiResClarityEnhancerEnabled = prefs.getBoolean(KEY_HIRES_CLARITY_ENABLED, true),
-                    compatibilityModeSession0 = prefs.getBoolean(KEY_COMPAT_SESSION0, true),
-                    autoDeviceTuning = prefs.getBoolean(KEY_AUTO_DEVICE_TUNING, true),
-                    customEqOffsetsDb = parseCustomEqCsv(prefs.getString(KEY_CUSTOM_EQ_CSV, null))
-                )
-                persistConfig(ctx, migrated)
-                migrated
-            } else {
-                SystemArmacoConfig(
-                    preset = preset,
-                    surroundVirtualizerEnabled = prefs.getBoolean(KEY_SURROUND_ENABLED, true),
-                    virtualizerStrength = prefs.getInt(KEY_VIRTUALIZER, preset.defaultVirtualizerStrength).coerceIn(0, 1000),
-                    bassBoostStrength = prefs.getInt(KEY_BASS_BOOST, preset.defaultBassBoostStrength).coerceIn(0, 1000),
-                    volumeLevelerEnabled = prefs.getBoolean(KEY_VOLUME_LEVELER_ENABLED, true),
-                    volumeLevelerStrength = prefs.getInt(KEY_VOLUME_LEVELER, preset.defaultVolumeLevelerStrength).coerceIn(0, 1000),
-                    dialogueEnhancerEnabled = prefs.getBoolean(KEY_DIALOGUE_ENABLED, true),
-                    dialogueClarityStrength = prefs.getInt(KEY_DIALOGUE_CLARITY, preset.defaultDialogueClarityStrength).coerceIn(0, 1000),
-                    cleanQualityBoostDb = prefs.getFloat(KEY_CLEAN_QUALITY_BOOST_DB, SystemArmacoConfig.PERFECT_SOUND_BOOST_DB)
-                        .coerceIn(0f, SystemArmacoConfig.MAX_CLEAN_BOOST_DB),
-                    hiResClarityEnhancerEnabled = prefs.getBoolean(KEY_HIRES_CLARITY_ENABLED, true),
-                    compatibilityModeSession0 = prefs.getBoolean(KEY_COMPAT_SESSION0, true),
-                    autoDeviceTuning = prefs.getBoolean(KEY_AUTO_DEVICE_TUNING, true),
-                    customEqOffsetsDb = parseCustomEqCsv(prefs.getString(KEY_CUSTOM_EQ_CSV, null))
-                )
+            val preserveV2Sliders = savedVersion >= 2 && prefs.contains(KEY_VIRTUALIZER)
+            val config = SystemArmacoConfig(
+                preset = preset,
+                signatureProfile = signature,
+                surroundVirtualizerEnabled = prefs.getBoolean(KEY_SURROUND_ENABLED, true),
+                virtualizerStrength = if (preserveV2Sliders) {
+                    prefs.getInt(KEY_VIRTUALIZER, preset.defaultVirtualizerStrength).coerceIn(0, 1000)
+                } else {
+                    preset.defaultVirtualizerStrength
+                },
+                bassBoostStrength = if (preserveV2Sliders) {
+                    prefs.getInt(KEY_BASS_BOOST, preset.defaultBassBoostStrength).coerceIn(0, 1000)
+                } else {
+                    preset.defaultBassBoostStrength
+                },
+                volumeLevelerEnabled = prefs.getBoolean(KEY_VOLUME_LEVELER_ENABLED, true),
+                volumeLevelerStrength = if (preserveV2Sliders) {
+                    prefs.getInt(KEY_VOLUME_LEVELER, preset.defaultVolumeLevelerStrength).coerceIn(0, 1000)
+                } else {
+                    preset.defaultVolumeLevelerStrength
+                },
+                dialogueEnhancerEnabled = prefs.getBoolean(KEY_DIALOGUE_ENABLED, true),
+                dialogueClarityStrength = if (preserveV2Sliders) {
+                    prefs.getInt(KEY_DIALOGUE_CLARITY, preset.defaultDialogueClarityStrength).coerceIn(0, 1000)
+                } else {
+                    preset.defaultDialogueClarityStrength
+                },
+                cleanQualityBoostDb = prefs.getFloat(KEY_CLEAN_QUALITY_BOOST_DB, SystemArmacoConfig.PERFECT_SOUND_BOOST_DB)
+                    .coerceIn(0f, SystemArmacoConfig.MAX_CLEAN_BOOST_DB),
+                hiResClarityEnhancerEnabled = prefs.getBoolean(KEY_HIRES_CLARITY_ENABLED, true),
+                compatibilityModeSession0 = compatSession0,
+                sessionRoutingMode = routingMode,
+                autoDeviceTuning = prefs.getBoolean(KEY_AUTO_DEVICE_TUNING, true),
+                autoPreampHeadroom = prefs.getBoolean(KEY_AUTO_PREAMP_HEADROOM, true),
+                customEqOffsetsDb = parseCustomEqCsv(prefs.getString(KEY_CUSTOM_EQ_CSV, null))
+            )
+
+            if (savedVersion < CURRENT_CONFIG_VERSION) {
+                persistConfig(ctx, config)
             }
 
             val dumpGranted = hasDumpPermission(ctx)
@@ -157,9 +134,6 @@ object SystemArmacoEngine {
         }
     }
 
-    /**
-     * Starts the whole-device MGarmac-o enhancement foreground service and enables live processing.
-     */
     fun start(context: Context) {
         val ctx = context.applicationContext
         initialize(ctx)
@@ -181,20 +155,18 @@ object SystemArmacoEngine {
                     isEnabled = false,
                     isServiceRunning = false,
                     isAudioEffectVerifiedActive = false,
+                    activePipelineLabel = "Standby",
                     lastError = if (isBgBlocked) {
-                        "Open TigerBeats on screen to start MGarmac-o background audio."
+                        "Open TigerBeats on screen to start MG ARMAC-O background audio."
                     } else {
-                        "Unable to start background MGarmac-o service: ${t.localizedMessage ?: "OEM restriction"}"
+                        "Unable to start MG ARMAC-O service: ${t.localizedMessage ?: "OEM restriction"}"
                     }
                 )
             }
         }
+        syncQuickSettingsTiles(ctx)
     }
 
-    /**
-     * Stops whole-device audio enhancement, cleanly releases all AudioEffect handles,
-     * and dismisses the foreground service notification.
-     */
     fun stop(context: Context) {
         val ctx = context.applicationContext
         appContext = ctx
@@ -209,7 +181,9 @@ object SystemArmacoEngine {
                 activePackages = emptyList(),
                 session0Attached = false,
                 isAudioEffectVerifiedActive = false,
-                activeEngineSummary = "Standby"
+                hasControlLoss = false,
+                activeEngineSummary = "Standby",
+                activePipelineLabel = "Standby"
             )
         }
         try {
@@ -217,11 +191,9 @@ object SystemArmacoEngine {
         } catch (t: Throwable) {
             Log.w(TAG, "Error stopping SystemArmacoService: ${t.message}")
         }
+        syncQuickSettingsTiles(ctx)
     }
 
-    /**
-     * Convenience toggle: starts the engine if off, or stops it if currently active.
-     */
     fun toggle(context: Context) {
         val current = _state.value
         if (current.isServiceRunning && current.isEnabled) {
@@ -231,9 +203,6 @@ object SystemArmacoEngine {
         }
     }
 
-    /**
-     * Temporarily enables or bypasses DSP processing while keeping the foreground service alive.
-     */
     fun setEnabled(context: Context, enabled: Boolean) {
         val ctx = context.applicationContext
         appContext = ctx
@@ -245,39 +214,70 @@ object SystemArmacoEngine {
         } else if (enabled) {
             start(ctx)
         }
+        syncQuickSettingsTiles(ctx)
     }
 
-    /**
-     * Instant zero-latency A/B Compare bypass so users can hold/toggle to hear
-     * Original flat audio vs. MGarmac-o 3D live without tearing down effects.
-     */
     fun setCompareBypass(bypass: Boolean) {
         _state.update { it.copy(isCompareBypassActive = bypass) }
         activeServiceBridge?.onCompareBypassChanged(bypass)
     }
 
-    /**
-     * Switches the active acoustic preset (e.g., [ArmacoPreset.CINEMA_3D], [ArmacoPreset.MUSIC_STUDIO],
-     * [ArmacoPreset.BASS_BEAST], [ArmacoPreset.GAMING_3D], [ArmacoPreset.VOCAL_CLEAR]) and updates
-     * all attached audio sessions in real time.
-     */
     fun setPreset(preset: ArmacoPreset) {
         applyConfigUpdate(appContext) { current ->
             current.copy(
                 preset = preset,
+                signatureProfile = ArmacoSignatureProfile.NONE,
                 virtualizerStrength = preset.defaultVirtualizerStrength,
                 bassBoostStrength = preset.defaultBassBoostStrength,
                 volumeLevelerStrength = preset.defaultVolumeLevelerStrength,
                 dialogueClarityStrength = preset.defaultDialogueClarityStrength
             )
         }
+        appContext?.let { syncQuickSettingsTiles(it) }
+    }
+
+    fun setPreset(context: Context, preset: ArmacoPreset) {
+        appContext = context.applicationContext
+        setPreset(preset)
     }
 
     /**
-     * One-tap activation for flagship Song Lover audiophile mode: calibrates Surround Virtualizer,
-     * Volume Leveler, Dialogue Enhancer, Hi-Res Clarity, and zero-clip Clean Quality Boost, and
-     * automatically starts the whole-device engine if standby.
+     * Applies a flagship Signature Sound Profile (Dolby Atmos-Style, boAt Bass-Style,
+     * JBL Punch-Style, Sony Hi-Res, Harman Reference, Bose Warm, Sennheiser Air, Apple Spatial)
+     * with calibrated curve & enhancer hints.
      */
+    fun setSignatureProfile(profile: ArmacoSignatureProfile, context: Context? = null) {
+        val ctx = context?.applicationContext ?: appContext
+        if (ctx != null) appContext = ctx
+        applyConfigUpdate(ctx) { current ->
+            if (profile == ArmacoSignatureProfile.NONE) {
+                current.copy(signatureProfile = ArmacoSignatureProfile.NONE)
+            } else {
+                current.copy(
+                    signatureProfile = profile,
+                    virtualizerStrength = if (profile.virtualizerHint >= 0) profile.virtualizerHint else current.virtualizerStrength,
+                    bassBoostStrength = if (profile.bassHint >= 0) profile.bassHint else current.bassBoostStrength,
+                    volumeLevelerStrength = if (profile.levelerHint >= 0) profile.levelerHint else current.volumeLevelerStrength,
+                    dialogueClarityStrength = if (profile.dialogueHint >= 0) profile.dialogueHint else current.dialogueClarityStrength,
+                    cleanQualityBoostDb = if (profile.cleanBoostHintDb >= 0f) {
+                        profile.cleanBoostHintDb.coerceIn(0f, SystemArmacoConfig.MAX_CLEAN_BOOST_DB)
+                    } else {
+                        current.cleanQualityBoostDb
+                    },
+                    surroundVirtualizerEnabled = true,
+                    volumeLevelerEnabled = true,
+                    dialogueEnhancerEnabled = true,
+                    hiResClarityEnhancerEnabled = true
+                )
+            }
+        }
+        if (ctx != null && profile != ArmacoSignatureProfile.NONE && (!_state.value.isServiceRunning || !_state.value.isEnabled)) {
+            start(ctx)
+        } else if (ctx != null) {
+            syncQuickSettingsTiles(ctx)
+        }
+    }
+
     fun activateSongLoverMode(
         context: Context,
         cleanBoostDb: Float = SystemArmacoConfig.PERFECT_SOUND_BOOST_DB
@@ -288,6 +288,7 @@ object SystemArmacoEngine {
         applyConfigUpdate(ctx) { current ->
             current.copy(
                 preset = ArmacoPreset.SONG_LOVER,
+                signatureProfile = ArmacoSignatureProfile.NONE,
                 surroundVirtualizerEnabled = true,
                 virtualizerStrength = ArmacoPreset.SONG_LOVER.defaultVirtualizerStrength,
                 bassBoostStrength = ArmacoPreset.SONG_LOVER.defaultBassBoostStrength,
@@ -301,116 +302,69 @@ object SystemArmacoEngine {
         }
         if (!_state.value.isServiceRunning || !_state.value.isEnabled) {
             start(ctx)
+        } else {
+            syncQuickSettingsTiles(ctx)
         }
     }
 
-    /**
-     * Overload accepting an explicit [Context] when calling before [start].
-     */
-    fun setPreset(context: Context, preset: ArmacoPreset) {
-        appContext = context.applicationContext
-        setPreset(preset)
-    }
-
-    /**
-     * Enables or bypasses the 3D Surround Virtualizer module independently.
-     */
     fun setSurroundVirtualizerEnabled(enabled: Boolean, context: Context? = null) {
-        applyConfigUpdate(context ?: appContext) { current ->
-            current.copy(surroundVirtualizerEnabled = enabled)
-        }
+        applyConfigUpdate(context ?: appContext) { it.copy(surroundVirtualizerEnabled = enabled) }
     }
 
-    /**
-     * Adjusts 3D Spatial Surround intensity (`0..1000`), driving both hardware Virtualizer
-     * and per-channel L/R complementary Post-EQ spatial decorrelation.
-     */
     fun setVirtualizerStrength(strength: Int, context: Context? = null) {
         val clamped = strength.coerceIn(0, 1000)
-        applyConfigUpdate(context ?: appContext) { current ->
-            current.copy(virtualizerStrength = clamped)
-        }
+        applyConfigUpdate(context ?: appContext) { it.copy(virtualizerStrength = clamped) }
     }
 
-    /**
-     * Adjusts Sub-Bass Punch intensity (`0..1000`).
-     */
     fun setBassBoostStrength(strength: Int, context: Context? = null) {
         val clamped = strength.coerceIn(0, 1000)
-        applyConfigUpdate(context ?: appContext) { current ->
-            current.copy(bassBoostStrength = clamped)
-        }
+        applyConfigUpdate(context ?: appContext) { it.copy(bassBoostStrength = clamped) }
     }
 
-    /**
-     * Enables or bypasses the Dynamic Volume Leveler module independently.
-     */
     fun setVolumeLevelerEnabled(enabled: Boolean, context: Context? = null) {
-        applyConfigUpdate(context ?: appContext) { current ->
-            current.copy(volumeLevelerEnabled = enabled)
-        }
+        applyConfigUpdate(context ?: appContext) { it.copy(volumeLevelerEnabled = enabled) }
     }
 
-    /**
-     * Adjusts ARMAC-O Volume Rise / Dynamic Leveler intensity (`0..1000`), controlling MBC makeup lift,
-     * zero-clip brickwall limiter rise, and parallel hardware LoudnessEnhancer gain.
-     */
     fun setVolumeLevelerStrength(strength: Int, context: Context? = null) {
         val clamped = strength.coerceIn(0, 1000)
-        applyConfigUpdate(context ?: appContext) { current ->
-            current.copy(volumeLevelerStrength = clamped)
-        }
+        applyConfigUpdate(context ?: appContext) { it.copy(volumeLevelerStrength = clamped) }
     }
 
-    /**
-     * Enables or bypasses the Dialogue & Vocal Enhancer module independently.
-     */
     fun setDialogueEnhancerEnabled(enabled: Boolean, context: Context? = null) {
-        applyConfigUpdate(context ?: appContext) { current ->
-            current.copy(dialogueEnhancerEnabled = enabled)
-        }
+        applyConfigUpdate(context ?: appContext) { it.copy(dialogueEnhancerEnabled = enabled) }
     }
 
-    /**
-     * Adjusts Dialogue & Vocal Clarity intensity (`0..1000`), sculpting 1 kHz–4 kHz presence.
-     */
     fun setDialogueClarityStrength(strength: Int, context: Context? = null) {
         val clamped = strength.coerceIn(0, 1000)
-        applyConfigUpdate(context ?: appContext) { current ->
-            current.copy(dialogueClarityStrength = clamped)
-        }
+        applyConfigUpdate(context ?: appContext) { it.copy(dialogueClarityStrength = clamped) }
     }
 
-    /**
-     * Adjusts Clean Zero-Distortion Quality Boost (`0.0 .. +6.0 dB`) with brickwall `-0.4 dBFS`
-     * peak protection and adaptive clarity sculpting.
-     */
     fun setCleanQualityBoostDb(boostDb: Float, context: Context? = null) {
         val clamped = boostDb.coerceIn(0f, SystemArmacoConfig.MAX_CLEAN_BOOST_DB)
-        applyConfigUpdate(context ?: appContext) { current ->
-            current.copy(cleanQualityBoostDb = clamped)
-        }
+        applyConfigUpdate(context ?: appContext) { it.copy(cleanQualityBoostDb = clamped) }
     }
 
-    /**
-     * Enables or disables Hi-Res Clarity Enhancer (adaptive mud carve + upper-harmonic air sheen).
-     */
     fun setHiResClarityEnhancerEnabled(enabled: Boolean, context: Context? = null) {
+        applyConfigUpdate(context ?: appContext) { it.copy(hiResClarityEnhancerEnabled = enabled) }
+    }
+
+    fun setAutoPreampHeadroom(enabled: Boolean, context: Context? = null) {
+        applyConfigUpdate(context ?: appContext) { it.copy(autoPreampHeadroom = enabled) }
+    }
+
+    fun setSessionRoutingMode(mode: SessionRoutingMode, context: Context? = null) {
         applyConfigUpdate(context ?: appContext) { current ->
-            current.copy(hiResClarityEnhancerEnabled = enabled)
+            current.copy(
+                sessionRoutingMode = mode,
+                compatibilityModeSession0 = true
+            )
         }
     }
 
-    /**
-     * Manually wakes/re-attaches the Android audio HAL & refreshes active output routing.
-     */
     fun wakeAudioHalNow() {
         activeServiceBridge?.wakeAudioHalNow()
     }
 
-    /**
-     * Adjusts a single band (0..9, 31 Hz..16 kHz) of the user's custom 10-band EQ trim (`-6..+6 dB`).
-     */
     fun setCustomEqBand(bandIndex: Int, gainDb: Float, context: Context? = null) {
         val bandCount = ArmacoFrequencyBands.FREQUENCIES_HZ.size
         if (bandIndex !in 0 until bandCount) return
@@ -422,9 +376,6 @@ object SystemArmacoEngine {
         }
     }
 
-    /**
-     * Resets all 10 custom graphic EQ trim bands back to 0 dB flat.
-     */
     fun resetCustomEq(context: Context? = null) {
         val bandCount = ArmacoFrequencyBands.FREQUENCIES_HZ.size
         applyConfigUpdate(context ?: appContext) { current ->
@@ -432,20 +383,12 @@ object SystemArmacoEngine {
         }
     }
 
-    /**
-     * Enables or disables Global Output Mix (Session 0) mode for whole-device enhancement
-     * across YouTube, Spotify, Netflix, Reels, Chrome, and games.
-     */
     fun setCompatibilityMode(context: Context, enabled: Boolean) {
         applyConfigUpdate(context.applicationContext) { current ->
             current.copy(compatibilityModeSession0 = enabled)
         }
     }
 
-    /**
-     * Enables or disables automatic output-device EQ/Surround compensation for Phone Speakers,
-     * Wired Headphones, Bluetooth, and USB DACs.
-     */
     fun setAutoDeviceTuning(context: Context, enabled: Boolean) {
         applyConfigUpdate(context.applicationContext) { current ->
             current.copy(autoDeviceTuning = enabled)
@@ -453,9 +396,19 @@ object SystemArmacoEngine {
     }
 
     /**
-     * Returns true if the optional ADB `android.permission.DUMP` permission has been granted,
-     * unlocking deep active-session discovery for stubborn third-party players.
+     * Reads the user-configured preset bound to [device] from Studio Hub's Audio Output Routing tab.
      */
+    internal fun getSavedRoutePreset(context: Context, device: AudioOutputDevice): ArmacoPreset? {
+        return try {
+            val prefs = context.applicationContext.getSharedPreferences(ROUTE_PREFS_NAME, Context.MODE_PRIVATE)
+            if (!prefs.contains(device.routePrefKey)) return null
+            val raw = prefs.getString(device.routePrefKey, null) ?: return null
+            ArmacoPreset.entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     fun hasDumpPermission(context: Context): Boolean {
         return try {
             ContextCompat.checkSelfPermission(
@@ -467,9 +420,6 @@ object SystemArmacoEngine {
         }
     }
 
-    /**
-     * Re-checks whether ADB `DUMP` permission was granted and triggers discovery if active.
-     */
     fun refreshDumpPermissionStatus(context: Context): Boolean {
         val granted = hasDumpPermission(context)
         _state.update { it.copy(hasDumpPermission = granted) }
@@ -479,16 +429,10 @@ object SystemArmacoEngine {
         return granted
     }
 
-    /**
-     * Exact one-line ADB command power users can run on a computer to grant optional DUMP discovery.
-     */
     fun getAdbDumpCommand(context: Context): String {
         return "adb shell pm grant ${context.packageName} android.permission.DUMP"
     }
 
-    /**
-     * Returns true if the user's persisted preference has MGarmac-o System Audio turned on.
-     */
     fun isPersistedEnabled(context: Context): Boolean {
         return try {
             context.applicationContext
@@ -541,6 +485,11 @@ object SystemArmacoEngine {
         _state.update(transform)
     }
 
+    private fun syncQuickSettingsTiles(context: Context) {
+        runCatching { MgArmacoTileService.requestSync(context) }
+        runCatching { MgArmacoPresetTileService.requestSync(context) }
+    }
+
     private fun applyConfigUpdate(
         context: Context?,
         transform: (SystemArmacoConfig) -> SystemArmacoConfig
@@ -563,6 +512,7 @@ object SystemArmacoEngine {
                 .edit()
                 .putInt(KEY_CONFIG_VERSION, CURRENT_CONFIG_VERSION)
                 .putString(KEY_PRESET, config.preset.name)
+                .putString(KEY_SIGNATURE_PROFILE, config.signatureProfile.name)
                 .putBoolean(KEY_SURROUND_ENABLED, config.surroundVirtualizerEnabled)
                 .putInt(KEY_VIRTUALIZER, config.virtualizerStrength)
                 .putInt(KEY_BASS_BOOST, config.bassBoostStrength)
@@ -573,7 +523,9 @@ object SystemArmacoEngine {
                 .putFloat(KEY_CLEAN_QUALITY_BOOST_DB, config.cleanQualityBoostDb)
                 .putBoolean(KEY_HIRES_CLARITY_ENABLED, config.hiResClarityEnhancerEnabled)
                 .putBoolean(KEY_COMPAT_SESSION0, config.compatibilityModeSession0)
+                .putString(KEY_SESSION_ROUTING_MODE, config.sessionRoutingMode.name)
                 .putBoolean(KEY_AUTO_DEVICE_TUNING, config.autoDeviceTuning)
+                .putBoolean(KEY_AUTO_PREAMP_HEADROOM, config.autoPreampHeadroom)
                 .putString(
                     KEY_CUSTOM_EQ_CSV,
                     config.customEqOffsetsDb.joinToString(",") { String.format(java.util.Locale.US, "%.2f", it) }

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yt_browser_name">TigerBeats உலாவி</string>
+    <string name="yt_reload">மீண்டும் ஏற்று</string>
+    <string name="yt_load_error">YouTube ஏற்ற முடியவில்லை. இணைப்பைச் சரிபார்க்கவும்.</string>
+    <string name="widget_status_ready">தயார்</string>
+    <string name="widget_btn_studio">ஸ்டுடியோ</string>
+    <string name="widget_prev_desc">முந்தைய பாடல்</string>
+    <string name="widget_play_pause_desc">இயக்கு அல்லது நிறுத்து</string>
+    <string name="widget_next_desc">அடுத்த பாடல்</string>
+    <string name="converter_activity_label">TigerBeats மாற்றி</string>
+    <string name="notif_stop_label">நிறுத்து</string>
+    <string name="auth_welcome_title">TigerBeats Studio இல் உள்நுழைக</string>
+    <string name="auth_sign_in_google_cta">Google மூலம் உள்நுழைக</string>
+    <string name="auth_skip_for_now">உள்நுழையாமல் தொடரவும்</string>
+    <string name="launcher_settings_title">குறுக்குவழிகள் மற்றும் சின்னங்கள்</string>
+    <string name="launcher_status_active">செயலில்</string>
+    <string name="launcher_status_hidden">மறைக்கப்பட்டது</string>
+    <string name="private_browser_label">தனிப்பட்ட உலாவி</string>
+    <string name="studio_hub_label">ஸ்டுடியோ ஹப்</string>
+</resources>

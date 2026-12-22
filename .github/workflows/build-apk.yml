@@ -10,13 +10,14 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
+
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
@@ -47,7 +48,7 @@ jobs:
           yes 2>/dev/null | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 9.3.1
           cache-read-only: false
@@ -92,7 +93,7 @@ jobs:
             echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
           elif [ ! -f app/google-services.json ]; then
             GS_STATUS="missing"
-            echo "::warning::app/google-services.json not found and GOOGLE_SERVICES_JSON secret is unset. Google Sign-In will be disabled in this APK (add GOOGLE_SERVICES_JSON repo secret)."
+            echo "::warning::app/google-services.json not found and GOOGLE_SERVICES_JSON secret is unset. Google Sign-In will be disabled in this APK."
           fi
           echo "GS_STATUS=$GS_STATUS" >> "$GITHUB_ENV"
         env:
@@ -140,7 +141,7 @@ jobs:
             echo "| **APK Signing SHA-256** | \`$SHA256\` |"
             if [ "${GS_STATUS:-}" = "missing" ]; then
               echo ""
-              echo "> **Warning:** \`app/google-services.json\` was missing during this build. Add the \`GOOGLE_SERVICES_JSON\` repository secret in GitHub Settings → Secrets and variables → Actions for Google Sign-In to work."
+              echo "> **Warning:** \`app/google-services.json\` was missing during this build. Add the \`GOOGLE_SERVICES_JSON\` repository secret in GitHub Settings -> Secrets and variables -> Actions for Google Sign-In to work."
             fi
             if [ "${KEYSTORE_SOURCE:-}" = "ephemeral-generated" ]; then
               echo ""
@@ -149,7 +150,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v4
         with:
           name: TigerBeats-Studio-APK
           path: app/build/outputs/apk/debug/app-debug.apk

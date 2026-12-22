@@ -2573,9 +2573,6 @@ html.low-ram-guard *::after {
         <optgroup label="🎻 Studio Sessions (On-Demand)" id="crateBuiltinGroup">
           <option value="builtin:guzaarish_studio">🎻 Guzaarish Nights (Studio · 88 BPM)</option>
           <option value="builtin:tiger_pulse">🎹 Tiger Pulse (124 BPM Club)</option>
-          <option value="builtin:midnight_phonk">🔥 Midnight Phonk Drift (130 BPM)</option>
-          <option value="builtin:lofi_rain">☕ Lo-Fi Rain Memories (86 BPM)</option>
-          <option value="builtin:cyber_sub">🔊 Cyber Sub Horizon (128 BPM)</option>
         </optgroup>
         <optgroup label="📂 Device Storage Songs (Instant)" id="crateStorageGroup"></optgroup>
       </select>
@@ -12550,24 +12547,6 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
       if (typeof syncV01PlayerUI === 'function') syncV01PlayerUI();
       toast('🎹 Loaded Built-In Track: Tiger Pulse');
       setTimeout(() => { if (!S.nativeDevicePlayback && !S.playing && S.playBuf) play(); }, 16);
-    } else if (key === 'midnight_phonk') {
-      const { buf } = await synthesizeYouTubeMatchedTrack('phonk_01', 'Midnight Phonk Bass Drift', 24);
-      if (!stillCurrent()) return false;
-      onAudioReady(buf, 'Midnight Phonk Drift (130 BPM)');
-      activateSongPlayerVersion('bass_boost');
-      setTimeout(() => { if (!S.nativeDevicePlayback && !S.playing && S.playBuf) play(); }, 16);
-    } else if (key === 'lofi_rain') {
-      const { buf } = await synthesizeYouTubeMatchedTrack('lofi_02', 'Lo-Fi Rain Chill Memories', 24);
-      if (!stillCurrent()) return false;
-      onAudioReady(buf, 'Lo-Fi Rain Memories (86 BPM)');
-      activateSongPlayerVersion('lofi_chill');
-      setTimeout(() => { if (!S.nativeDevicePlayback && !S.playing && S.playBuf) play(); }, 16);
-    } else if (key === 'cyber_sub') {
-      const { buf } = await synthesizeYouTubeMatchedTrack('cyber_03', 'Cyber Sub Club Horizon', 24);
-      if (!stillCurrent()) return false;
-      onAudioReady(buf, 'Cyber Sub Horizon (128 BPM)');
-      activateSongPlayerVersion('slowed_reverb');
-      setTimeout(() => { if (!S.nativeDevicePlayback && !S.playing && S.playBuf) play(); }, 16);
     }
     completeStudioQuest('q_load');
     return true;
@@ -14223,10 +14202,7 @@ window.playV01QueuePrevious = () => playV01QueueTrack(-1);
 function getV01LibraryItems() {
   const builtins = [
     { id: 'builtin:guzaarish_studio', title: 'Guzaarish Nights (Studio Session)', artist: 'Armaco Acoustic Ensemble', album: 'Studio Sessions · Synced Lyrics', folder: 'Armaco Studio', spec: '48 kHz · Acoustic Orchestral + LRC' },
-    { id: 'builtin:tiger_pulse', title: 'Tiger Pulse (124 BPM Club Master)', artist: 'Armaco Studio', album: 'Studio Sessions', folder: 'Armaco Studio', spec: '48 kHz · Armaco 3D Spatial' },
-    { id: 'builtin:midnight_phonk', title: 'Midnight Phonk Drift (130 BPM)', artist: 'Armaco Studio', album: 'Studio Sessions', folder: 'Armaco Studio', spec: '48 kHz · Sub-Bass Boost' },
-    { id: 'builtin:lofi_rain', title: 'Lo-Fi Rain Memories (86 BPM)', artist: 'Armaco Studio', album: 'Studio Sessions', folder: 'Armaco Studio', spec: '48 kHz · Warm Vinyl' },
-    { id: 'builtin:cyber_sub', title: 'Cyber Sub Horizon (128 BPM)', artist: 'Armaco Studio', album: 'Studio Sessions', folder: 'Armaco Studio', spec: '48 kHz · Slowed + Reverb' }
+    { id: 'builtin:tiger_pulse', title: 'Tiger Pulse (124 BPM Club Master)', artist: 'Armaco Studio', album: 'Studio Sessions', folder: 'Armaco Studio', spec: '48 kHz · Armaco 3D Spatial' }
   ];
   const local = Array.from(S.storageCrateSongs.entries()).map(([id, item]) => ({
     id, title: item.title || item.name || 'Local audio track', artist: item.artist || 'Unknown artist',

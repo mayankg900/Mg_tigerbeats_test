@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yt_browser_name">TigerBeats 浏览器</string>
+    <string name="yt_reload">重新加载</string>
+    <string name="yt_load_error">无法加载 YouTube，请检查网络连接。</string>
+    <string name="widget_status_ready">就绪</string>
+    <string name="widget_btn_studio">工作室</string>
+    <string name="widget_prev_desc">上一首</string>
+    <string name="widget_play_pause_desc">播放或暂停</string>
+    <string name="widget_next_desc">下一首</string>
+    <string name="widget_converter_desc">打开 YouTube 转换器</string>
+    <string name="widget_open_youtube_desc">打开无广告 YouTube</string>
+    <string name="widget_open_studio_desc">打开 TigerBeats Studio</string>
+    <string name="converter_activity_label">TigerBeats 转换器</string>
+    <string name="notif_stop_label">停止</string>
+    <string name="auth_one_login_badge">一个应用 · 一个 Google 登录</string>
+    <string name="auth_welcome_title">登录 TigerBeats Studio</string>
+    <string name="auth_welcome_subtitle">使用同一个 Google 账号同步播放器、Firebase、Google Drive 与 T-HUB。</string>
+    <string name="auth_sign_in_google_cta">使用 Google 登录</string>
+    <string name="auth_signing_in_label">正在登录…</string>
+    <string name="auth_checking_session_label">正在检查会话…</string>
+    <string name="auth_skip_for_now">暂不登录继续</string>
+    <string name="auth_browser_sign_in_cta">通过浏览器登录</string>
+    <string name="cinema_player_label">液态影院</string>
+    <string name="launcher_settings_title">快捷方式与桌面图标</string>
+    <string name="launcher_settings_subtitle">显示或隐藏浏览器和 YouTube 的桌面快捷图标。</string>
+    <string name="launcher_primary_badge">始终启用（默认）</string>
+    <string name="launcher_browser_toggle_title">显示浏览器图标</string>
+    <string name="launcher_youtube_toggle_title">显示 YouTube 图标</string>
+    <string name="launcher_status_active">已启用</string>
+    <string name="launcher_status_hidden">已隐藏</string>
+    <string name="launcher_card_cta_title">快捷方式与桌面图标</string>
+    <string name="private_browser_label">隐私浏览器</string>
+    <string name="studio_hub_label">工作室中心</string>
+</resources>

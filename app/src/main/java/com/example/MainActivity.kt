@@ -1172,7 +1172,8 @@ class MainActivity : AppCompatActivity() {
         if (destination == LaunchDestination.DEFAULT) return false
         val targetIntent = Intent(this, YouTubeActivity::class.java).apply {
             destination.initialUrl?.let { putExtra(YouTubeActivity.EXTRA_INITIAL_URL, it) }
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(YouTubeActivity.EXTRA_BROWSER_MODE, destination == LaunchDestination.BROWSER)
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             if (isColdStart) {
                 addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
             }
@@ -1181,7 +1182,6 @@ class MainActivity : AppCompatActivity() {
         if (isColdStart) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
-                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
             }
             finish()
         }

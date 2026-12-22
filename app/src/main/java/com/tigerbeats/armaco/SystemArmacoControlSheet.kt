@@ -198,8 +198,8 @@ fun SystemArmacoControlContent(
         state.config.computeEffectiveEqDb(state.activeOutputDevice)
     }
 
-    val effectiveRiseDb = remember(state.config, state.activeOutputDevice) {
-        state.config.computeTotalCleanLiftDb(state.activeOutputDevice)
+    val effectiveRiseDb = remember(state.config, state.activeOutputDevice, state.usingDynamicsProcessing) {
+        state.config.computeTotalCleanLiftDb(state.activeOutputDevice, withDynamicsProcessing = state.usingDynamicsProcessing)
     }
 
     fun toggleSoundcheck(mode: SoundTestMode = selectedTestMode) {
@@ -297,6 +297,15 @@ fun SystemArmacoControlContent(
                     }
                 )
 
+                ArmacoSignatureProfilesCard(
+                    selected = state.config.signatureProfile,
+                    onSelect = { profile ->
+                        SystemArmacoEngine.setSignatureProfile(profile, context)
+                        MgArmacoTileService.requestSync(context)
+                        MgArmacoPresetTileService.requestSync(context)
+                    }
+                )
+
                 QuickSettingsAccessCard(
                     onAddPowerTile = { requestAddQuickTile(context, MgArmacoTileService::class.java, "MG ARMAC-O") },
                     onAddPresetTile = { requestAddQuickTile(context, MgArmacoPresetTileService::class.java, "ARMAC-O Preset") }
@@ -344,9 +353,14 @@ fun SystemArmacoControlContent(
                     }
                 )
 
+                val preampTrimDb = remember(state.config, state.activeOutputDevice) {
+                    state.config.computeAutoPreampTrimDb(state.activeOutputDevice)
+                }
                 ArmacoEqCurveCard(
                     preset = state.config.preset,
+                    signatureProfile = state.config.signatureProfile,
                     eqGainsDb = effectiveEqDb,
+                    preampTrimDb = preampTrimDb,
                     customOffsetsDb = state.config.customEqOffsetsDb,
                     hasCustomTrim = state.config.hasCustomEqTrim,
                     isActive = state.isEnabled && !state.isPausedForCall && !state.isCompareBypassActive,
@@ -374,8 +388,14 @@ fun SystemArmacoControlContent(
                     onAutoDeviceToggle = { enabled ->
                         SystemArmacoEngine.setAutoDeviceTuning(context, enabled)
                     },
+                    onAutoPreampToggle = { enabled ->
+                        SystemArmacoEngine.setAutoPreampHeadroom(enabled, context)
+                    },
                     onCompatSession0Toggle = { enabled ->
                         SystemArmacoEngine.setCompatibilityMode(context, enabled)
+                    },
+                    onRoutingModeSelect = { mode ->
+                        SystemArmacoEngine.setSessionRoutingMode(mode, context)
                     }
                 )
 
@@ -410,7 +430,7 @@ fun SystemArmacoControlContent(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Proprietary 32-Bit Float & Whole-Device Spatial Audio Engine · All Rights Reserved",
+                            text = "MG ARMAC-O · DynamicsProcessing + Brickwall -0.4 dBFS Limiter Engine",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -436,8 +456,9 @@ private fun ArmacoHeaderSection(
     val isLive = state.isEnabled && state.isServiceRunning
     val isActivelyProcessing = isLive && !state.isPausedForCall && !state.isCompareBypassActive
     val statusColor = when {
-        state.isCompareBypassActive -> Color(0xFFF59E0B)
-        state.isPausedForCall -> Color(0xFFF59E0B)
+        state.isCompareBypassActive -> colors.secondary
+        state.isPausedForCall -> colors.secondary
+        state.hasControlLoss -> colors.error
         isLive && state.isAudioEffectVerifiedActive -> colors.tertiary
         isLive -> colors.primary
         else -> colors.onSurfaceVariant
@@ -445,7 +466,8 @@ private fun ArmacoHeaderSection(
     val statusLabel = when {
         state.isCompareBypassActive -> "A/B COMPARE · ORIGINAL FLAT"
         state.isPausedForCall -> "PAUSED FOR CALL"
-        isLive && state.isAudioEffectVerifiedActive -> "3D HARDWARE DSP LIVE"
+        state.hasControlLoss -> "OEM APP TOOK CONTROL · TAP REFRESH"
+        isLive && state.isAudioEffectVerifiedActive -> state.activePipelineLabel.uppercase(Locale.US)
         isLive -> "ARMED · READY FOR AUDIO"
         else -> "STANDBY"
     }
@@ -456,7 +478,7 @@ private fun ArmacoHeaderSection(
         border = BorderStroke(
             width = 1.2.dp,
             color = when {
-                state.isCompareBypassActive -> Color(0xFFF59E0B).copy(alpha = 0.72f)
+                state.isCompareBypassActive -> colors.secondary.copy(alpha = 0.72f)
                 isLive -> colors.primary.copy(alpha = 0.65f)
                 else -> colors.outline
             }
@@ -569,7 +591,7 @@ private fun ArmacoHeaderSection(
                         state.activeSessionCount > 0 -> "${state.activeSessionCount} Apps Live"
                         else -> "-0.4 dBFS Safe"
                     },
-                    tint = if (state.isPausedForCall) Color(0xFFF59E0B) else colors.tertiary
+                    tint = if (state.isPausedForCall) colors.secondary else colors.tertiary
                 )
             }
 
@@ -613,12 +635,12 @@ private fun ArmacoHeaderSection(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = if (state.isCompareBypassActive) {
-                                Color(0xFFF59E0B).copy(alpha = 0.24f)
+                                colors.secondary.copy(alpha = 0.24f)
                             } else {
                                 colors.primaryContainer
                             },
                             contentColor = if (state.isCompareBypassActive) {
-                                Color(0xFFFBBF24)
+                                colors.secondary
                             } else {
                                 colors.onPrimaryContainer
                             }
@@ -728,237 +750,7 @@ private fun InfoPill(
     }
 }
 
-@Composable
-private fun ArmacoEqCurveCard(
-    preset: ArmacoPreset,
-    eqGainsDb: FloatArray,
-    customOffsetsDb: List<Float>,
-    hasCustomTrim: Boolean,
-    isActive: Boolean,
-    onCustomBandChange: (Int, Float) -> Unit,
-    onResetCustomEq: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    val lineColor = if (isActive) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.55f)
-    val fillTop = lineColor.copy(alpha = if (isActive) 0.30f else 0.10f)
-    val gridColor = colors.outline.copy(alpha = 0.55f)
-    var showCustomEq by remember { mutableStateOf(false) }
 
-    Card(
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
-        border = BorderStroke(1.dp, colors.outline)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "10-Band Pre/Post EQ + 3D MBC",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = if (hasCustomTrim) "${preset.displayName} · Custom Tuned" else preset.displayName,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                FilledTonalButton(
-                    onClick = { showCustomEq = !showCustomEq },
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = if (showCustomEq || hasCustomTrim) colors.primaryContainer else colors.surface,
-                        contentColor = if (showCustomEq || hasCustomTrim) colors.onPrimaryContainer else colors.onSurfaceVariant
-                    ),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("armaco_toggle_custom_eq_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = "Toggle custom 10-band equalizer",
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (showCustomEq) "Hide EQ" else "Tune 10-Band",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
-            Text(
-                text = preset.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant
-            )
-
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(90.dp)
-                    .padding(top = 4.dp)
-            ) {
-                val w = size.width
-                val h = size.height
-                val midY = h / 2f
-
-                // Zero-dB center line and +/-6 dB guides
-                drawLine(gridColor, Offset(0f, midY), Offset(w, midY), strokeWidth = 1.5f)
-                drawLine(gridColor.copy(alpha = 0.35f), Offset(0f, h * 0.25f), Offset(w, h * 0.25f), strokeWidth = 1f)
-                drawLine(gridColor.copy(alpha = 0.35f), Offset(0f, h * 0.75f), Offset(w, h * 0.75f), strokeWidth = 1f)
-
-                if (eqGainsDb.size < 2) return@Canvas
-                val stepX = w / (eqGainsDb.size - 1)
-                val points = eqGainsDb.mapIndexed { idx, db ->
-                    val norm = ((db + 12f) / 24f).coerceIn(0.05f, 0.95f)
-                    Offset(idx * stepX, h * (1f - norm))
-                }
-
-                val curvePath = Path().apply {
-                    moveTo(points.first().x, points.first().y)
-                    for (i in 0 until points.lastIndex) {
-                        val p0 = points[i]
-                        val p1 = points[i + 1]
-                        val ctrlX = (p0.x + p1.x) / 2f
-                        cubicTo(ctrlX, p0.y, ctrlX, p1.y, p1.x, p1.y)
-                    }
-                }
-
-                val fillPath = Path().apply {
-                    addPath(curvePath)
-                    lineTo(points.last().x, h)
-                    lineTo(points.first().x, h)
-                    close()
-                }
-
-                drawPath(
-                    path = fillPath,
-                    brush = Brush.verticalGradient(listOf(fillTop, Color.Transparent))
-                )
-                drawPath(
-                    path = curvePath,
-                    color = lineColor,
-                    style = Stroke(width = 4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
-                for (pt in points) {
-                    drawCircle(color = colors.surface, radius = 6.5f, center = pt)
-                    drawCircle(color = lineColor, radius = 4.5f, center = pt)
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                ArmacoFrequencyBands.LABELS.forEach { freqLabel ->
-                    Text(
-                        text = freqLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant
-                    )
-                }
-            }
-
-            AnimatedVisibility(visible = showCustomEq) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    HorizontalDivider(color = colors.outline.copy(alpha = 0.65f))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Custom 10-Band Trim (-6 to +6 dB)",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurface,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        TextButton(
-                            onClick = onResetCustomEq,
-                            enabled = hasCustomTrim,
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("armaco_reset_custom_eq_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.RestartAlt,
-                                contentDescription = "Reset custom EQ flat",
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Reset Flat", style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-
-                    ArmacoFrequencyBands.LABELS.forEachIndexed { idx, label ->
-                        val offset = customOffsetsDb.getOrElse(idx) { 0f }
-                        val bandAccent = when {
-                            idx <= 2 -> colors.secondary
-                            idx in 3..6 -> colors.primary
-                            else -> colors.tertiary
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.onSurfaceVariant,
-                                modifier = Modifier.width(34.dp)
-                            )
-                            Slider(
-                                value = offset,
-                                onValueChange = { raw ->
-                                    val snapped = (raw * 2f).roundToInt() / 2f
-                                    onCustomBandChange(idx, snapped)
-                                },
-                                valueRange = -6f..6f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = bandAccent,
-                                    activeTrackColor = bandAccent,
-                                    inactiveTrackColor = colors.outline
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("armaco_custom_eq_band_$idx")
-                            )
-                            Text(
-                                text = String.format(Locale.US, "%+.1f", offset),
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                color = if (kotlin.math.abs(offset) >= 0.05f) bandAccent else colors.onSurfaceVariant,
-                                modifier = Modifier.width(40.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun ArmacoPresetSelector(
@@ -1299,7 +1091,7 @@ private fun ArmacoSlidersCard(
                 valueLabel = if (dialogueEnabled) "${(dialogueClarityStrength / 10f).roundToInt()}%" else "OFF",
                 sliderValue = dialogueClarityStrength / 1000f,
                 onValueChange = { onDialogueClarityChange((it * 1000f).roundToInt()) },
-                accentColor = Color(0xFFA78BFA),
+                accentColor = colors.onPrimaryContainer,
                 switchTestTag = "armaco_dialogue_switch",
                 sliderTestTag = "armaco_dialogue_slider"
             )
@@ -1465,7 +1257,9 @@ private fun SliderControlRow(
 private fun ArmacoRoutingAndCompatibilityCard(
     state: SystemArmacoState,
     onAutoDeviceToggle: (Boolean) -> Unit,
-    onCompatSession0Toggle: (Boolean) -> Unit
+    onAutoPreampToggle: (Boolean) -> Unit,
+    onCompatSession0Toggle: (Boolean) -> Unit,
+    onRoutingModeSelect: (SessionRoutingMode) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
 
@@ -1480,6 +1274,55 @@ private fun ArmacoRoutingAndCompatibilityCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Whole-Device Routing Strategy",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = state.config.sessionRoutingMode.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SessionRoutingMode.entries.forEach { mode ->
+                        val selected = state.config.sessionRoutingMode == mode
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onRoutingModeSelect(mode) },
+                            label = {
+                                Text(
+                                    text = mode.displayName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("armaco_routing_${mode.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
+
+            SettingToggleRow(
+                title = "Auto Preamp Headroom (Anti-Clip)",
+                subtitle = "Automatically trims Pre-EQ input gain to prevent distortion before the -0.4 dBFS limiter",
+                checked = state.config.autoPreampHeadroom,
+                onCheckedChange = onAutoPreampToggle,
+                testTag = "armaco_auto_preamp_switch"
+            )
+
+            HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
+
             SettingToggleRow(
                 title = "Global Mix (Session 0 — Recommended)",
                 subtitle = "Enhances YouTube, Spotify, Netflix, Reels & games immediately without restarting apps",
@@ -1491,8 +1334,12 @@ private fun ArmacoRoutingAndCompatibilityCard(
             HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
 
             SettingToggleRow(
-                title = "Auto Output-Device Tuning",
-                subtitle = "Optimizes EQ, Virtual Bass & Surround for Speakers, Headphones & Bluetooth",
+                title = "Auto Output-Device Tuning & Route Presets",
+                subtitle = if (!state.autoRoutePresetApplied.isNullOrBlank()) {
+                    "Last applied: ${state.autoRoutePresetApplied}"
+                } else {
+                    "Applies device compensation & Studio Hub bound presets for Speakers, Wired, BT & USB"
+                },
                 checked = state.config.autoDeviceTuning,
                 onCheckedChange = onAutoDeviceToggle,
                 testTag = "armaco_auto_device_switch"

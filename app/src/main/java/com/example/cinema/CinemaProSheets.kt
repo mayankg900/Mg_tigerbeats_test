@@ -525,7 +525,10 @@ private fun UrlStreamContent(
     var urlInput by remember { mutableStateOf("") }
     var validationError by remember { mutableStateOf<String?>(null) }
 
-    SheetHeader("Network & YouTube Stream", "Paste a direct MP4, HLS (.m3u8), DASH (.mpd), or YouTube link")
+    SheetHeader(
+        "Universal Stream & Site Auto-Fetch",
+        "Paste any streaming page (anime/movie site), MP4, HLS (.m3u8), DASH (.mpd), or YouTube link"
+    )
 
     OutlinedTextField(
         value = urlInput,
@@ -533,8 +536,8 @@ private fun UrlStreamContent(
             urlInput = it
             validationError = null
         },
-        label = { Text("Stream URL") },
-        placeholder = { Text("https://example.com/video.m3u8 or youtu.be/...") },
+        label = { Text("Video or Website URL") },
+        placeholder = { Text("https://site.com/player/?v=... or video.m3u8") },
         leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null, tint = colors.accent) },
         singleLine = true,
         isError = validationError != null,
@@ -562,7 +565,7 @@ private fun UrlStreamContent(
             if (normalized.isNotEmpty()) {
                 onSubmitStreamUrl(normalized)
             } else {
-                validationError = "Enter a valid HTTPS video, HLS (.m3u8), or YouTube link"
+                validationError = "Enter a valid website, MP4, HLS (.m3u8), or YouTube link"
             }
         },
         colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
@@ -571,7 +574,7 @@ private fun UrlStreamContent(
             .height(52.dp)
             .testTag("cinema_url_stream_play_button")
     ) {
-        Text("Play Native Stream", fontWeight = FontWeight.Bold)
+        Text("Auto-Fetch & Play in Cinema", fontWeight = FontWeight.Bold)
     }
 
     Spacer(modifier = Modifier.height(8.dp))
@@ -597,7 +600,7 @@ private fun UrlStreamContent(
             .height(48.dp)
             .testTag("cinema_url_open_web_theater_button")
     ) {
-        Text("Transparent Video-Only Web Theater", fontWeight = FontWeight.SemiBold)
+        Text("Open Live Web Sniffer & Theater", fontWeight = FontWeight.SemiBold)
     }
 }
 

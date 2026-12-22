@@ -33,6 +33,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:largeHeap="true"
+        android:localeConfig="@xml/locales_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.TigerBeatsStudio"
@@ -56,9 +57,16 @@
 
         <!--
           Direct Browser Launcher Alias (disabled by default; toggled via LauncherIconManager).
-          - Expands against namespace (com.example) -> com.example.BrowserLauncherAlias
-          - Distinct taskAffinity prevents opening Browser mode on top of Studio's backstack.
+          Targets dedicated BrowserLaunchActivity so both Browser and YouTube icons can be
+          enabled simultaneously without conflicting with MainActivity's task.
         -->
+        <activity
+            android:name=".BrowserLaunchActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <activity-alias
             android:name=".BrowserLauncherAlias"
             android:enabled="false"
@@ -66,7 +74,7 @@
             android:icon="@mipmap/ic_launcher_browser"
             android:label="@string/launcher_browser_label"
             android:roundIcon="@mipmap/ic_launcher_browser_round"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".BrowserLaunchActivity"
             android:taskAffinity="com.aistudio.tigerbeats.armaco.browser">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -76,9 +84,15 @@
 
         <!--
           Direct YouTube Mode Launcher Alias (disabled by default; toggled via LauncherIconManager).
-          - Expands against namespace (com.example) -> com.example.YouTubeLauncherAlias
-          - Distinct taskAffinity isolates YouTube mode from Studio and Browser tasks.
+          Targets dedicated YouTubeLaunchActivity for conflict-free simultaneous activation.
         -->
+        <activity
+            android:name=".YouTubeLaunchActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <activity-alias
             android:name=".YouTubeLauncherAlias"
             android:enabled="false"
@@ -86,7 +100,7 @@
             android:icon="@mipmap/ic_launcher_youtube"
             android:label="@string/launcher_youtube_label"
             android:roundIcon="@mipmap/ic_launcher_youtube_round"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".YouTubeLaunchActivity"
             android:taskAffinity="com.aistudio.tigerbeats.armaco.youtube">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -111,6 +125,7 @@
             android:name=".YouTubeActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
             android:exported="false"
+            android:launchMode="singleTop"
             android:label="@string/yt_browser_name"
             android:supportsPictureInPicture="true"
             android:theme="@style/Theme.TigerBeatsStudio" />

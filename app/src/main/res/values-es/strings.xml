@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yt_browser_name">Navegador TigerBeats</string>
+    <string name="yt_reload">Recargar</string>
+    <string name="yt_load_error">No se pudo cargar YouTube. Revisa tu conexión.</string>
+    <string name="widget_status_ready">LISTO</string>
+    <string name="widget_btn_studio">Estudio</string>
+    <string name="widget_prev_desc">Pista anterior</string>
+    <string name="widget_play_pause_desc">Reproducir o pausar</string>
+    <string name="widget_next_desc">Siguiente pista</string>
+    <string name="widget_converter_desc">Abrir convertidor de YouTube</string>
+    <string name="widget_open_youtube_desc">Abrir YouTube sin anuncios</string>
+    <string name="widget_open_studio_desc">Abrir TigerBeats Studio</string>
+    <string name="converter_activity_label">Convertidor TigerBeats</string>
+    <string name="notif_stop_label">DETENER</string>
+    <string name="auth_one_login_badge">UNA APP · UN INICIO CON GOOGLE</string>
+    <string name="auth_welcome_title">Inicia sesión en TigerBeats Studio</string>
+    <string name="auth_welcome_subtitle">Usa una cuenta de Google para el reproductor, Firebase Cloud Sync, Google Drive y T-HUB.</string>
+    <string name="auth_sign_in_google_cta">Iniciar sesión con Google</string>
+    <string name="auth_signing_in_label">Iniciando sesión…</string>
+    <string name="auth_checking_session_label">Comprobando tu sesión…</string>
+    <string name="auth_skip_for_now">Continuar sin iniciar sesión</string>
+    <string name="auth_browser_sign_in_cta">Iniciar sesión desde el navegador</string>
+    <string name="cinema_player_label">Cine Líquido</string>
+    <string name="launcher_settings_title">Accesos directos e iconos</string>
+    <string name="launcher_settings_subtitle">Muestra u oculta iconos en la pantalla de inicio para abrir Browser o YouTube.</string>
+    <string name="launcher_primary_badge">Siempre activo (Predeterminado)</string>
+    <string name="launcher_browser_toggle_title">Mostrar icono de navegador</string>
+    <string name="launcher_youtube_toggle_title">Mostrar icono de YouTube</string>
+    <string name="launcher_status_active">Activo</string>
+    <string name="launcher_status_hidden">Oculto</string>
+    <string name="launcher_card_cta_title">Accesos directos e iconos</string>
+    <string name="private_browser_label">Navegador privado</string>
+    <string name="studio_hub_label">Centro Studio</string>
+</resources>

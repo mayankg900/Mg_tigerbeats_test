@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yt_browser_name">เบราว์เซอร์ TigerBeats</string>
+    <string name="yt_reload">โหลดใหม่</string>
+    <string name="yt_load_error">ไม่สามารถโหลด YouTube ได้ โปรดตรวจสอบการเชื่อมต่อ</string>
+    <string name="widget_status_ready">พร้อม</string>
+    <string name="widget_btn_studio">สตูดิโอ</string>
+    <string name="widget_prev_desc">เพลงก่อนหน้า</string>
+    <string name="widget_play_pause_desc">เล่นหรือหยุดชั่วคราว</string>
+    <string name="widget_next_desc">เพลงถัดไป</string>
+    <string name="converter_activity_label">ตัวแปลง TigerBeats</string>
+    <string name="notif_stop_label">หยุด</string>
+    <string name="auth_welcome_title">ลงชื่อเข้าใช้ TigerBeats Studio</string>
+    <string name="auth_sign_in_google_cta">ลงชื่อเข้าใช้ด้วย Google</string>
+    <string name="auth_skip_for_now">ดำเนินการต่อโดยไม่ลงชื่อเข้าใช้</string>
+    <string name="launcher_settings_title">ทางลัดและไอคอน</string>
+    <string name="launcher_status_active">เปิดอยู่</string>
+    <string name="launcher_status_hidden">ซ่อนอยู่</string>
+    <string name="private_browser_label">เบราว์เซอร์ส่วนตัว</string>
+    <string name="studio_hub_label">สตูดิโอฮับ</string>
+</resources>

@@ -115,6 +115,7 @@ class CinemaPlayerActivity : ComponentActivity() {
         ContextCompat.registerReceiver(this, pipActionReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
 
         CinemaPlayerController.ensurePlayer(this)
+        CinemaNetworkBooster.ensureLoaded(this)
         CinemaPlayerController.refreshLibrary(this)
         handleIncomingIntent(intent)
 
@@ -489,14 +490,18 @@ private fun CinemaRootScreen(
     if (isWebTheater) {
         CinemaWebTheater(
             initialUrl = state.webTheaterUrl.orEmpty(),
+            autoExtract = state.webTheaterAutoExtract,
             onBack = { CinemaPlayerController.closeWebTheater() },
             onTryNativeStream = { url ->
                 CinemaPlayerController.openVideo(
                     context = context,
                     uri = Uri.parse(url),
-                    sourceTag = "YouTube",
+                    sourceTag = "Web",
                     resumeFromSaved = false
                 )
+            },
+            onOpenExtractedStream = { extracted ->
+                CinemaPlayerController.openExtractedStream(context, extracted)
             }
         )
     } else if (!isPlayingScreen) {

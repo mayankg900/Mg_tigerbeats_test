@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
@@ -49,6 +50,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -61,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -384,13 +387,13 @@ fun CinemaHubScreen(
                             }
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "YouTube Web Theater",
+                                    text = "Universal Web Theater & Sniffer",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "Video-only transparent mode · hides comments, bars & clutter",
+                                    text = "Auto-fetch video from any site, HLS (.m3u8), MP4 & YouTube",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFFA8CCF0),
                                     maxLines = 1,
@@ -411,6 +414,84 @@ fun CinemaHubScreen(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // Live Network Turbo & Anti-Buffer Pill
+            item(key = "network_boost_banner") {
+                val ctx = LocalContext.current
+                val netSnap by CinemaNetworkBooster.snapshot.collectAsState()
+                val nextMode = remember(netSnap.mode) {
+                    val all = NetworkBoostMode.entries
+                    all[(netSnap.mode.ordinal + 1) % all.size]
+                }
+                LiquidGlassContainer(
+                    shape = RoundedCornerShape(20.dp),
+                    fillBrush = Brush.horizontalGradient(
+                        listOf(Color(0xB806201D), Color(0xB80A182D))
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { CinemaPlayerController.applyNetworkBoostMode(ctx, nextMode) }
+                        .testTag("cinema_hub_network_boost_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF10B981).copy(alpha = 0.2f))
+                                .border(1.dp, Color(0xFF34D399).copy(alpha = 0.5f), RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Speed,
+                                contentDescription = "Streaming Network Boost",
+                                tint = Color(0xFF34D399),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Stream Boost: ${netSnap.mode.label}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = buildString {
+                                    append(netSnap.linkLabel)
+                                    netSnap.lastLatencyMs?.let { append(" · ${it} ms") }
+                                    append(" · HTTP/2 & DNS Cache · tap to cycle")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFA7F3D0),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFF10B981).copy(alpha = 0.22f))
+                                .border(0.8.dp, Color(0xFF34D399).copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                        ) {
+                            Text(
+                                text = netSnap.mode.shortBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Black,
+                                color = Color(0xFFD1FAE5),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
                         }
                     }
                 }

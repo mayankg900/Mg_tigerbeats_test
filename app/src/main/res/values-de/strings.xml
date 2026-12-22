@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yt_browser_name">TigerBeats Browser</string>
+    <string name="yt_reload">Neu laden</string>
+    <string name="yt_load_error">YouTube konnte nicht geladen werden. Verbindung prüfen.</string>
+    <string name="widget_status_ready">BEREIT</string>
+    <string name="widget_btn_studio">Studio</string>
+    <string name="widget_prev_desc">Vorheriger Titel</string>
+    <string name="widget_play_pause_desc">Wiedergabe oder Pause</string>
+    <string name="widget_next_desc">Nächster Titel</string>
+    <string name="widget_converter_desc">YouTube-Konverter öffnen</string>
+    <string name="widget_open_youtube_desc">Werbefreies YouTube öffnen</string>
+    <string name="widget_open_studio_desc">TigerBeats Studio öffnen</string>
+    <string name="converter_activity_label">TigerBeats Konverter</string>
+    <string name="notif_stop_label">STOPP</string>
+    <string name="auth_one_login_badge">EINE APP · EIN GOOGLE-LOGIN</string>
+    <string name="auth_welcome_title">Bei TigerBeats Studio anmelden</string>
+    <string name="auth_welcome_subtitle">Ein Google-Konto für Player, Firebase Sync, Google Drive und T-HUB.</string>
+    <string name="auth_sign_in_google_cta">Mit Google anmelden</string>
+    <string name="auth_signing_in_label">Anmeldung läuft…</string>
+    <string name="auth_checking_session_label">Sitzung wird geprüft…</string>
+    <string name="auth_skip_for_now">Ohne Anmeldung fortfahren</string>
+    <string name="auth_browser_sign_in_cta">Über Browser anmelden</string>
+    <string name="cinema_player_label">Liquid Cinema</string>
+    <string name="launcher_settings_title">App-Verknüpfungen &amp; Symbole</string>
+    <string name="launcher_settings_subtitle">Startbildschirm-Symbole für Browser und YouTube ein- oder ausblenden.</string>
+    <string name="launcher_primary_badge">Immer aktiv (Standard)</string>
+    <string name="launcher_browser_toggle_title">Browser-Symbol anzeigen</string>
+    <string name="launcher_youtube_toggle_title">YouTube-Symbol anzeigen</string>
+    <string name="launcher_status_active">Aktiv</string>
+    <string name="launcher_status_hidden">Ausgeblendet</string>
+    <string name="launcher_card_cta_title">App-Verknüpfungen &amp; Symbole</string>
+    <string name="private_browser_label">Privater Browser</string>
+    <string name="studio_hub_label">Studio Hub</string>
+</resources>

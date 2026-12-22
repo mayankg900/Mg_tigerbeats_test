@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yt_browser_name">Navigateur TigerBeats</string>
+    <string name="yt_reload">Recharger</string>
+    <string name="yt_load_error">Impossible de charger YouTube. Vérifiez votre connexion.</string>
+    <string name="widget_status_ready">PRÊT</string>
+    <string name="widget_btn_studio">Studio</string>
+    <string name="widget_prev_desc">Piste précédente</string>
+    <string name="widget_play_pause_desc">Lecture ou pause</string>
+    <string name="widget_next_desc">Piste suivante</string>
+    <string name="widget_converter_desc">Ouvrir le convertisseur YouTube</string>
+    <string name="widget_open_youtube_desc">Ouvrir YouTube sans pub</string>
+    <string name="widget_open_studio_desc">Ouvrir TigerBeats Studio</string>
+    <string name="converter_activity_label">Convertisseur TigerBeats</string>
+    <string name="notif_stop_label">ARRÊTER</string>
+    <string name="auth_one_login_badge">UNE APP · UNE CONNEXION GOOGLE</string>
+    <string name="auth_welcome_title">Connectez-vous à TigerBeats Studio</string>
+    <string name="auth_welcome_subtitle">Utilisez un seul compte Google pour le lecteur, Firebase, Google Drive et T-HUB.</string>
+    <string name="auth_sign_in_google_cta">Se connecter avec Google</string>
+    <string name="auth_signing_in_label">Connexion en cours…</string>
+    <string name="auth_checking_session_label">Vérification de votre session…</string>
+    <string name="auth_skip_for_now">Continuer sans se connecter</string>
+    <string name="auth_browser_sign_in_cta">Se connecter via le navigateur</string>
+    <string name="cinema_player_label">Cinéma Liquide</string>
+    <string name="launcher_settings_title">Raccourcis et icônes</string>
+    <string name="launcher_settings_subtitle">Afficher ou masquer les icônes directes Navigateur et YouTube.</string>
+    <string name="launcher_primary_badge">Toujours actif (Par défaut)</string>
+    <string name="launcher_browser_toggle_title">Afficher l\'icône Navigateur</string>
+    <string name="launcher_youtube_toggle_title">Afficher l\'icône YouTube</string>
+    <string name="launcher_status_active">Actif</string>
+    <string name="launcher_status_hidden">Masqué</string>
+    <string name="launcher_card_cta_title">Raccourcis et icônes</string>
+    <string name="private_browser_label">Navigateur privé</string>
+    <string name="studio_hub_label">Studio Hub</string>
+</resources>

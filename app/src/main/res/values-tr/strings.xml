@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yt_browser_name">TigerBeats Tarayıcı</string>
+    <string name="yt_reload">Yenile</string>
+    <string name="yt_load_error">YouTube yüklenemedi. Bağlantınızı kontrol edin.</string>
+    <string name="widget_status_ready">HAZIR</string>
+    <string name="widget_btn_studio">Stüdyo</string>
+    <string name="widget_prev_desc">Önceki parça</string>
+    <string name="widget_play_pause_desc">Oynat veya duraklat</string>
+    <string name="widget_next_desc">Sonraki parça</string>
+    <string name="converter_activity_label">TigerBeats Dönüştürücü</string>
+    <string name="notif_stop_label">DURDUR</string>
+    <string name="auth_welcome_title">TigerBeats Studio\'da oturum aç</string>
+    <string name="auth_sign_in_google_cta">Google ile oturum aç</string>
+    <string name="auth_skip_for_now">Oturum açmadan devam et</string>
+    <string name="launcher_settings_title">Kısayollar ve Simgeler</string>
+    <string name="launcher_status_active">Aktif</string>
+    <string name="launcher_status_hidden">Gizli</string>
+    <string name="private_browser_label">Gizli Tarayıcı</string>
+    <string name="studio_hub_label">Stüdyo Merkezi</string>
+</resources>

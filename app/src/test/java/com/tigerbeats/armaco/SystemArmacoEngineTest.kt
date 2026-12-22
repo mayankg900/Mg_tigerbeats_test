@@ -177,4 +177,58 @@ class SystemArmacoEngineTest {
             assertTrue("${mode.name} must have true stereo L/R spatial content ($stereoDiffCount)", stereoDiffCount > 2_000)
         }
     }
+
+    @Test
+    fun zeroClipGainStagingAndSpatializerYieldWorkProperly() {
+        val bassCfg = SystemArmacoConfig(
+            preset = ArmacoPreset.BASS_BEAST,
+            signatureProfile = ArmacoSignatureProfile.BOAT_BASS_STYLE,
+            cleanQualityBoostDb = 6.0f,
+            volumeLevelerStrength = 900,
+            autoPreampHeadroom = true
+        )
+
+        // CRITICAL: LoudnessEnhancer must return 0 when DynamicsProcessing is active (no gain outside limiter)
+        assertEquals(0, bassCfg.computeLoudnessEnhancerGainMb(AudioOutputDevice.WIRED_HEADPHONES, withDynamicsProcessing = true))
+        assertTrue(bassCfg.computeLoudnessEnhancerGainMb(AudioOutputDevice.WIRED_HEADPHONES, withDynamicsProcessing = false) > 0)
+
+        // Auto-preamp headroom trims negative dB to avoid internal Pre-EQ clipping
+        val preampTrim = bassCfg.computeAutoPreampTrimDb(AudioOutputDevice.WIRED_HEADPHONES)
+        assertTrue("Expected negative preamp headroom trim, got $preampTrim", preampTrim < -1.5f)
+        assertEquals(0f, bassCfg.copy(autoPreampHeadroom = false).computeAutoPreampTrimDb(AudioOutputDevice.WIRED_HEADPHONES), 0.001f)
+
+        // Gentle Post-EQ stereo width when native Spatializer is OFF, 0 L/R difference when Spatializer is ON
+        val leftNoSp = bassCfg.computePostEqDbForChannel(0, AudioOutputDevice.WIRED_HEADPHONES, nativeSpatializerActive = false)
+        val rightNoSp = bassCfg.computePostEqDbForChannel(1, AudioOutputDevice.WIRED_HEADPHONES, nativeSpatializerActive = false)
+        val leftWithSp = bassCfg.computePostEqDbForChannel(0, AudioOutputDevice.WIRED_HEADPHONES, nativeSpatializerActive = true)
+        val rightWithSp = bassCfg.computePostEqDbForChannel(1, AudioOutputDevice.WIRED_HEADPHONES, nativeSpatializerActive = true)
+
+        for (i in leftNoSp.indices) {
+            assertTrue("Post-EQ L/R swing must stay fatigue-free (<2 dB)", kotlin.math.abs(leftNoSp[i] - rightNoSp[i]) < 2.0f)
+            assertEquals("Post-EQ must lock L==R when native Spatializer is ON", leftWithSp[i], rightWithSp[i], 0.001f)
+        }
+    }
+
+    @Test
+    fun signatureProfilesAndRoutingModePersist() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        for (sig in ArmacoSignatureProfile.entries) {
+            assertEquals("Signature ${sig.name} must have 10 EQ bands", 10, sig.eqCurveDb.size)
+        }
+        SystemArmacoEngine.initialize(context)
+        SystemArmacoEngine.setSignatureProfile(ArmacoSignatureProfile.DOLBY_ATMOS_STYLE, context)
+        SystemArmacoEngine.setSessionRoutingMode(SessionRoutingMode.HYBRID_SAFE, context)
+        SystemArmacoEngine.setAutoPreampHeadroom(false, context)
+
+        SystemArmacoEngine.initialize(context)
+        val loaded = SystemArmacoEngine.state.value.config
+        assertEquals(ArmacoSignatureProfile.DOLBY_ATMOS_STYLE, loaded.signatureProfile)
+        assertEquals(SessionRoutingMode.HYBRID_SAFE, loaded.sessionRoutingMode)
+        assertFalse(loaded.autoPreampHeadroom)
+
+        // Restore safe defaults
+        SystemArmacoEngine.setAutoPreampHeadroom(true, context)
+        SystemArmacoEngine.setSessionRoutingMode(SessionRoutingMode.AUTO, context)
+        SystemArmacoEngine.setSignatureProfile(ArmacoSignatureProfile.NONE, context)
+    }
 }

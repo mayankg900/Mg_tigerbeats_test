@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yt_browser_name">Trình duyệt TigerBeats</string>
+    <string name="yt_reload">Tải lại</string>
+    <string name="yt_load_error">Không thể tải YouTube. Kiểm tra kết nối mạng.</string>
+    <string name="widget_status_ready">SẴN SÀNG</string>
+    <string name="widget_btn_studio">Studio</string>
+    <string name="widget_prev_desc">Bài trước</string>
+    <string name="widget_play_pause_desc">Phát hoặc tạm dừng</string>
+    <string name="widget_next_desc">Bài tiếp</string>
+    <string name="converter_activity_label">Bộ chuyển đổi TigerBeats</string>
+    <string name="notif_stop_label">DỪNG</string>
+    <string name="auth_welcome_title">Đăng nhập TigerBeats Studio</string>
+    <string name="auth_sign_in_google_cta">Đăng nhập bằng Google</string>
+    <string name="auth_skip_for_now">Tiếp tục không đăng nhập</string>
+    <string name="launcher_settings_title">Lối tắt &amp; Biểu tượng</string>
+    <string name="launcher_status_active">Đang bật</string>
+    <string name="launcher_status_hidden">Đã ẩn</string>
+    <string name="private_browser_label">Trình duyệt riêng tư</string>
+    <string name="studio_hub_label">Studio Hub</string>
+</resources>

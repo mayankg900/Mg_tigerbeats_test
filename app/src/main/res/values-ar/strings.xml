@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yt_browser_name">متصفح TigerBeats</string>
+    <string name="yt_reload">إعادة التحميل</string>
+    <string name="yt_load_error">تعذّر تحميل YouTube. تحقق من اتصالك بالإنترنت.</string>
+    <string name="widget_status_ready">جاهز</string>
+    <string name="widget_btn_studio">الاستوديو</string>
+    <string name="widget_prev_desc">المقطع السابق</string>
+    <string name="widget_play_pause_desc">تشغيل أو إيقاف مؤقت</string>
+    <string name="widget_next_desc">المقطع التالي</string>
+    <string name="widget_converter_desc">فتح محول YouTube</string>
+    <string name="widget_open_youtube_desc">فتح YouTube بدون إعلانات</string>
+    <string name="widget_open_studio_desc">فتح TigerBeats Studio</string>
+    <string name="converter_activity_label">محول TigerBeats</string>
+    <string name="notif_stop_label">إيقاف</string>
+    <string name="auth_one_login_badge">تطبيق واحد · تسجيل دخول Google واحد</string>
+    <string name="auth_welcome_title">تسجيل الدخول إلى TigerBeats Studio</string>
+    <string name="auth_welcome_subtitle">استخدم حساب Google واحد للمشغل ومزامنة Firebase وGoogle Drive وT-HUB.</string>
+    <string name="auth_sign_in_google_cta">تسجيل الدخول عبر Google</string>
+    <string name="auth_signing_in_label">جارٍ تسجيل الدخول…</string>
+    <string name="auth_checking_session_label">جارٍ التحقق من الجلسة…</string>
+    <string name="auth_skip_for_now">المتابعة بدون تسجيل الدخول</string>
+    <string name="auth_browser_sign_in_cta">تسجيل الدخول عبر المتصفح</string>
+    <string name="cinema_player_label">سينما سائلة</string>
+    <string name="launcher_settings_title">الاختصارات وأيقونات المشغّل</string>
+    <string name="launcher_settings_subtitle">إظهار أو إخفاء أيقونات المتصفح وYouTube على الشاشة الرئيسية.</string>
+    <string name="launcher_primary_badge">نشط دائماً (الافتراضي)</string>
+    <string name="launcher_browser_toggle_title">إظهار أيقونة المتصفح</string>
+    <string name="launcher_youtube_toggle_title">إظهار أيقونة YouTube</string>
+    <string name="launcher_status_active">نشط</string>
+    <string name="launcher_status_hidden">مخفي</string>
+    <string name="launcher_card_cta_title">الاختصارات وأيقونات المشغّل</string>
+    <string name="private_browser_label">متصفح خاص</string>
+    <string name="studio_hub_label">مركز الاستوديو</string>
+</resources>

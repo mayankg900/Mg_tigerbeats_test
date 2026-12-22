@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yt_browser_name">TigerBeats બ્રાઉઝર</string>
+    <string name="yt_reload">ફરી લોડ કરો</string>
+    <string name="yt_load_error">YouTube લોડ થઈ શક્યું નથી. ઇન્ટરનેટ તપાસો.</string>
+    <string name="widget_status_ready">તૈયાર</string>
+    <string name="widget_btn_studio">સ્ટુડિયો</string>
+    <string name="widget_prev_desc">પાછલું ગીત</string>
+    <string name="widget_play_pause_desc">ચલાવો અથવા રોકો</string>
+    <string name="widget_next_desc">આગલું ગીત</string>
+    <string name="converter_activity_label">TigerBeats કન્વર્ટર</string>
+    <string name="notif_stop_label">બંધ કરો</string>
+    <string name="auth_welcome_title">TigerBeats Studio માં સાઇન ઇન કરો</string>
+    <string name="auth_sign_in_google_cta">Google થી સાઇન ઇન કરો</string>
+    <string name="auth_skip_for_now">સાઇન ઇન વિના આગળ વધો</string>
+    <string name="launcher_settings_title">એપ શોર્ટકટ્સ અને આઇકન</string>
+    <string name="launcher_status_active">સક્રિય</string>
+    <string name="launcher_status_hidden">છુપાયેલું</string>
+    <string name="private_browser_label">ખાનગી બ્રાઉઝર</string>
+    <string name="studio_hub_label">સ્ટુડિયો હબ</string>
+</resources>

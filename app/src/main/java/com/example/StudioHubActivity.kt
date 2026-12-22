@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
@@ -159,6 +160,7 @@ class StudioHubActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         DownloadQueueManager.ensureLoaded(applicationContext)
+        AppLanguageManager.ensureLoaded(applicationContext)
         com.tigerbeats.armaco.SystemArmacoEngine.initialize(applicationContext)
         val initialTab = HubTab.fromKey(intent?.getStringExtra(EXTRA_INITIAL_TAB))
 
@@ -200,6 +202,20 @@ private fun StudioHubScreen(
     onOpenPrivateBrowser: () -> Unit
 ) {
     var activeTab by remember { mutableStateOf(initialTab) }
+    var showLanguagePicker by remember { mutableStateOf(false) }
+    val activeLanguage by AppLanguageManager.currentLanguage.collectAsState()
+    val hubContext = LocalContext.current
+
+    if (showLanguagePicker) {
+        LanguagePickerDialog(
+            selected = activeLanguage,
+            onSelect = { lang ->
+                AppLanguageManager.applyLanguage(hubContext, lang)
+                showLanguagePicker = false
+            },
+            onDismiss = { showLanguagePicker = false }
+        )
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -246,6 +262,16 @@ private fun StudioHubScreen(
                         }
                     },
                     actions = {
+                        IconButton(
+                            onClick = { showLanguagePicker = true },
+                            modifier = Modifier.testTag("hub_language_button")
+                        ) {
+                            Icon(
+                                Icons.Rounded.Language,
+                                contentDescription = "Language (${activeLanguage.nativeName})",
+                                tint = HubColors.secondary
+                            )
+                        }
                         IconButton(
                             onClick = onOpenPrivateBrowser,
                             modifier = Modifier.testTag("hub_private_browser_button")

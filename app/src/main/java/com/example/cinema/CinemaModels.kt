@@ -120,6 +120,7 @@ data class CinemaUiState(
     val downloadedVideos: List<CinemaVideoItem> = emptyList(),
     val isResolvingStream: Boolean = false,
     val webTheaterUrl: String? = null,
+    val webTheaterAutoExtract: Boolean = false,
     val isWebTheaterMode: Boolean = false,
     val lastFailedStreamUrl: String? = null,
     val errorMessage: String? = null,

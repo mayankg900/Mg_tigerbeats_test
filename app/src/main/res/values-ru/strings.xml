@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="yt_browser_name">Браузер TigerBeats</string>
+    <string name="yt_reload">Обновить</string>
+    <string name="yt_load_error">Не удалось загрузить YouTube. Проверьте подключение.</string>
+    <string name="widget_status_ready">ГОТОВО</string>
+    <string name="widget_btn_studio">Студия</string>
+    <string name="widget_prev_desc">Предыдущий трек</string>
+    <string name="widget_play_pause_desc">Воспроизведение или пауза</string>
+    <string name="widget_next_desc">Следующий трек</string>
+    <string name="widget_converter_desc">Открыть конвертер YouTube</string>
+    <string name="widget_open_youtube_desc">Открыть YouTube без рекламы</string>
+    <string name="widget_open_studio_desc">Открыть TigerBeats Studio</string>
+    <string name="converter_activity_label">Конвертер TigerBeats</string>
+    <string name="notif_stop_label">СТОП</string>
+    <string name="auth_one_login_badge">ОДНО ПРИЛОЖЕНИЕ · ОДИН ВХОД GOOGLE</string>
+    <string name="auth_welcome_title">Войти в TigerBeats Studio</string>
+    <string name="auth_welcome_subtitle">Один аккаунт Google для плеера, Firebase, Google Drive и T-HUB.</string>
+    <string name="auth_sign_in_google_cta">Войти через Google</string>
+    <string name="auth_signing_in_label">Выполняется вход…</string>
+    <string name="auth_checking_session_label">Проверка сеанса…</string>
+    <string name="auth_skip_for_now">Продолжить без входа</string>
+    <string name="auth_browser_sign_in_cta">Войти через браузер</string>
+    <string name="cinema_player_label">Liquid Cinema</string>
+    <string name="launcher_settings_title">Ярлыки и значки</string>
+    <string name="launcher_settings_subtitle">Показывать или скрывать значки быстрого запуска Браузера и YouTube.</string>
+    <string name="launcher_primary_badge">Всегда активен (По умолчанию)</string>
+    <string name="launcher_browser_toggle_title">Показать значок браузера</string>
+    <string name="launcher_youtube_toggle_title">Показать значок YouTube</string>
+    <string name="launcher_status_active">Активен</string>
+    <string name="launcher_status_hidden">Скрыт</string>
+    <string name="launcher_card_cta_title">Ярлыки и значки</string>
+    <string name="private_browser_label">Приватный браузер</string>
+    <string name="studio_hub_label">Studio Hub</string>
+</resources>
