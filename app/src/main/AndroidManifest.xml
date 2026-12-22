@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -15,7 +14,6 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.DUMP" tools:ignore="ProtectedPermissions" />
 
     <queries>
         <intent>
@@ -30,6 +28,7 @@
 
     <application
         android:allowBackup="true"
+        android:extractNativeLibs="true"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -47,6 +46,7 @@
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|smallestScreenSize"
             android:exported="true"
+            android:launchMode="singleTop"
             android:supportsPictureInPicture="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -54,12 +54,75 @@
             </intent-filter>
         </activity>
 
+        <!--
+          Direct Browser Launcher Alias (disabled by default; toggled via LauncherIconManager).
+          - Expands against namespace (com.example) -> com.example.BrowserLauncherAlias
+          - Distinct taskAffinity prevents opening Browser mode on top of Studio's backstack.
+        -->
+        <activity-alias
+            android:name=".BrowserLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_browser"
+            android:label="@string/launcher_browser_label"
+            android:roundIcon="@mipmap/ic_launcher_browser_round"
+            android:targetActivity=".MainActivity"
+            android:taskAffinity="com.aistudio.tigerbeats.armaco.browser">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!--
+          Direct YouTube Mode Launcher Alias (disabled by default; toggled via LauncherIconManager).
+          - Expands against namespace (com.example) -> com.example.YouTubeLauncherAlias
+          - Distinct taskAffinity isolates YouTube mode from Studio and Browser tasks.
+        -->
+        <activity-alias
+            android:name=".YouTubeLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_youtube"
+            android:label="@string/launcher_youtube_label"
+            android:roundIcon="@mipmap/ic_launcher_youtube_round"
+            android:targetActivity=".MainActivity"
+            android:taskAffinity="com.aistudio.tigerbeats.armaco.youtube">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity
+            android:name=".LauncherSettingsActivity"
+            android:exported="false"
+            android:label="@string/launcher_settings_title"
+            android:theme="@style/Theme.TigerBeatsStudio" />
+
+        <activity
+            android:name=".StudioHubActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
+            android:exported="false"
+            android:label="@string/studio_hub_label"
+            android:theme="@style/Theme.TigerBeatsStudio" />
+
         <activity
             android:name=".YouTubeActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
             android:exported="false"
             android:label="@string/yt_browser_name"
             android:supportsPictureInPicture="true"
+            android:theme="@style/Theme.TigerBeatsStudio" />
+
+        <activity
+            android:name=".PrivateBrowserActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/private_browser_label"
+            android:process=":private_browser"
+            android:taskAffinity="com.aistudio.tigerbeats.armaco.private"
             android:theme="@style/Theme.TigerBeatsStudio" />
 
         <activity

@@ -238,6 +238,11 @@ class MainActivity : AppCompatActivity() {
         }
         super.onCreate(savedInstanceState)
         configureAppCheck(this, intent)
+        // Deep-route optional launcher aliases (.BrowserLauncherAlias / .YouTubeLauncherAlias)
+        // before creating the Studio WebView or splash overlay for instant, zero-flicker opening.
+        if (routeToAlternateLauncherIfNeeded(LaunchDestination.fromIntent(intent), isColdStart = true)) {
+            return
+        }
         YouTubeGatewayClient.bindContext(this)
         sink = ExportSink(this)
 
@@ -422,9 +427,9 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(bgColor)
             overScrollMode = View.OVER_SCROLL_NEVER
             WebViewRenderGuard.configureSafeLayer(this)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
-            }
+            val savedGpuMode = getSharedPreferences("tigerbeats_prefs", Context.MODE_PRIVATE)
+                .getString("turbo_gpu_mode", "auto") ?: "auto"
+            WebViewRenderGuard.applyTurboGpuProfile(this, savedGpuMode)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -434,7 +439,6 @@ class MainActivity : AppCompatActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
-            offscreenPreRaster = false
             setSupportZoom(false)
             builtInZoomControls = false
             displayZoomControls = false
@@ -1148,7 +1152,40 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.hasExtra("FIREBASE_APPCHECK_DEBUG_TOKEN")) {
+            configureAppCheck(this, intent)
+        }
+        if (routeToAlternateLauncherIfNeeded(LaunchDestination.fromIntent(intent), isColdStart = false)) {
+            return
+        }
         handleIncomingAudioIntent(intent)
+    }
+
+    /**
+     * Routes alias-initiated launches straight to the dedicated Browser or YouTube mode screen.
+     * Uses distinct task flags so opening one entry point never traps the user on another backstack.
+     */
+    private fun routeToAlternateLauncherIfNeeded(
+        destination: LaunchDestination,
+        isColdStart: Boolean
+    ): Boolean {
+        if (destination == LaunchDestination.DEFAULT) return false
+        val targetIntent = Intent(this, YouTubeActivity::class.java).apply {
+            destination.initialUrl?.let { putExtra(YouTubeActivity.EXTRA_INITIAL_URL, it) }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            if (isColdStart) {
+                addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            }
+        }
+        startActivity(targetIntent)
+        if (isColdStart) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            }
+            finish()
+        }
+        return true
     }
 
     private fun handleIncomingAudioIntent(intent: Intent?) {
@@ -1608,6 +1645,36 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun openPrivateBrowser(initialUrl: String? = null) {
+            runOnUiThread {
+                if (!isFinishing && trustedPage(webView?.url)) {
+                    val safeUrl = initialUrl?.trim()
+                        ?.takeIf { it.startsWith("https://", ignoreCase = true) && it.length <= 512 }
+                    PrivateBrowserActivity.launch(this@MainActivity, safeUrl)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openStudioHub(initialTab: String? = null) {
+            runOnUiThread {
+                if (!isFinishing && trustedPage(webView?.url)) {
+                    val safeTab = initialTab?.trim()?.lowercase()?.takeIf {
+                        it in setOf(
+                            StudioHubActivity.TAB_QUEUE,
+                            StudioHubActivity.TAB_LIBRARY,
+                            StudioHubActivity.TAB_LYRICS,
+                            StudioHubActivity.TAB_AUDIO,
+                            StudioHubActivity.TAB_HEALTH,
+                            StudioHubActivity.TAB_FAQ
+                        )
+                    } ?: StudioHubActivity.TAB_QUEUE
+                    StudioHubActivity.launch(this@MainActivity, safeTab)
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun openCinemaPlayer(uri: String? = null, title: String? = null) {
             runOnUiThread {
                 if (!isFinishing && trustedPage(webView?.url)) {
@@ -1628,6 +1695,26 @@ class MainActivity : AppCompatActivity() {
                     startActivity(Intent(this@MainActivity, com.tigerbeats.armaco.SystemArmacoActivity::class.java))
                 }
             }
+        }
+
+        @JavascriptInterface
+        fun openLauncherSettings() {
+            runOnUiThread {
+                if (!isFinishing && trustedPage(webView?.url)) {
+                    startActivity(Intent(this@MainActivity, LauncherSettingsActivity::class.java))
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun isAdBlockEnabled(): Boolean =
+            UBlockLiteEngine.ensureLoaded(this@MainActivity).enabled
+
+        @JavascriptInterface
+        fun setAdBlockEnabled(enabled: Boolean): Boolean {
+            return UBlockLiteEngine.updateConfig(this@MainActivity) {
+                it.copy(enabled = enabled)
+            }.enabled
         }
 
         @JavascriptInterface
@@ -3317,15 +3404,21 @@ class MainActivity : AppCompatActivity() {
             return res.hasLyrics()
         }
 
-        /** Opens the Inbuilt Lyrics Browser modal with ARMAC-O Ad Shield and 1-tap lyrics capture into the player. */
+        /** Opens the Inbuilt Lyrics Browser modal with 1-tap lyrics extraction and Gemini AI transcription. */
         @JavascriptInterface
         fun openInbuiltLyricsBrowser(query: String?, rawTitle: String?, rawArtist: String?) {
+            openInbuiltLyricsBrowserWithUri(query, rawTitle, rawArtist, null)
+        }
+
+        @JavascriptInterface
+        fun openInbuiltLyricsBrowserWithUri(query: String?, rawTitle: String?, rawArtist: String?, trackUri: String?) {
             runOnUiThread {
                 InbuiltLyricsBrowserSheet.show(
                     activity = this@MainActivity,
                     queryHint = query.orEmpty(),
                     rawTitle = rawTitle.orEmpty(),
-                    rawArtist = rawArtist.orEmpty()
+                    rawArtist = rawArtist.orEmpty(),
+                    trackUri = trackUri
                 ) { captured ->
                     val b64 = Base64.encodeToString(
                         captured.toJson().toString().toByteArray(StandardCharsets.UTF_8),
@@ -3336,6 +3429,118 @@ class MainActivity : AppCompatActivity() {
                     webView?.post { webView?.evaluateJavascript(js, null) }
                 }
             }
+        }
+
+        /** Transcribes lyrics via Gemini AI (Firebase AI Logic) using multimodal local audio bytes when available. */
+        @JavascriptInterface
+        fun transcribeLyricsWithGeminiAsync(
+            title: String?,
+            artist: String?,
+            trackUri: String?,
+            copyrightHint: String?,
+            callbackId: String?
+        ) {
+            val cb = callbackId.orEmpty()
+            lifecycleScope.launch(Dispatchers.IO) {
+                val payload = when (
+                    val res = GeminiLyricsEngine.transcribeLyrics(
+                        context = this@MainActivity,
+                        rawTitle = title,
+                        rawArtist = artist,
+                        trackUri = trackUri,
+                        copyrightHint = copyrightHint
+                    )
+                ) {
+                    is GeminiLyricsEngine.TranscriptionResult.Success -> res.payload.toJson()
+                    is GeminiLyricsEngine.TranscriptionResult.Error -> JSONObject()
+                        .put("ok", false)
+                        .put("error", res.message)
+                }
+                val b64 = Base64.encodeToString(
+                    payload.toString().toByteArray(StandardCharsets.UTF_8),
+                    Base64.NO_WRAP
+                )
+                val js = "if(window.__onGeminiLyricsResult){window.__onGeminiLyricsResult(" +
+                    "${JSONObject.quote(cb)},${JSONObject.quote(b64)});}"
+                webView?.post { webView?.evaluateJavascript(js, null) }
+            }
+        }
+
+        /** Lists all available human and auto-generated YouTube subtitle tracks for a link or ID. */
+        @JavascriptInterface
+        fun listYouTubeSubtitlesAsync(urlOrId: String?, callbackId: String?) {
+            val cb = callbackId.orEmpty()
+            lifecycleScope.launch(Dispatchers.IO) {
+                val res = try {
+                    LyricsHarshEngine.listYouTubeSubtitles(urlOrId)
+                } catch (t: Throwable) {
+                    JSONObject().put("ok", false).put("error", t.message ?: "Failed to fetch subtitle list.")
+                }
+                val b64 = Base64.encodeToString(
+                    res.toString().toByteArray(StandardCharsets.UTF_8),
+                    Base64.NO_WRAP
+                )
+                val js = "if(window.__onArmacoSubtitleList){window.__onArmacoSubtitleList(" +
+                    "${JSONObject.quote(cb)},${JSONObject.quote(b64)});}"
+                webView?.post { webView?.evaluateJavascript(js, null) }
+            }
+        }
+
+        /** Downloads YouTube subtitles (.srt/.vtt/.lrc/.txt) to Downloads/TigerBeatsStudio/Subtitles/. */
+        @JavascriptInterface
+        fun downloadYouTubeSubtitleAsync(
+            urlOrId: String?,
+            langCode: String?,
+            format: String?,
+            customTitle: String?,
+            callbackId: String?
+        ) {
+            val cb = callbackId.orEmpty()
+            lifecycleScope.launch(Dispatchers.IO) {
+                val res = try {
+                    LyricsHarshEngine.downloadYouTubeSubtitle(
+                        context = this@MainActivity,
+                        urlOrId = urlOrId,
+                        preferredLang = langCode,
+                        format = format,
+                        customTitle = customTitle
+                    )
+                } catch (t: Throwable) {
+                    JSONObject().put("ok", false).put("error", t.message ?: "Failed to download subtitles.")
+                }
+                val b64 = Base64.encodeToString(
+                    res.toString().toByteArray(StandardCharsets.UTF_8),
+                    Base64.NO_WRAP
+                )
+                val js = "if(window.__onArmacoSubtitleDownloaded){window.__onArmacoSubtitleDownloaded(" +
+                    "${JSONObject.quote(cb)},${JSONObject.quote(b64)});}"
+                webView?.post { webView?.evaluateJavascript(js, null) }
+            }
+        }
+
+        /** Applies & persists native WebView GPU/compositor budget ("auto" / "turbo" / "ultra"). */
+        @JavascriptInterface
+        fun setTurboGpuMode(mode: String?): String {
+            val normalized = when (mode?.trim()?.lowercase()) {
+                "turbo", "on", "1", "true" -> "turbo"
+                "ultra", "off", "cinema", "0", "false" -> "ultra"
+                else -> "auto"
+            }
+            getSharedPreferences("tigerbeats_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("turbo_gpu_mode", normalized)
+                .apply()
+            runOnUiThread {
+                webView?.let { WebViewRenderGuard.applyTurboGpuProfile(it, normalized) }
+            }
+            return normalized
+        }
+
+        /** Returns the saved native Turbo GPU mode ("auto" / "turbo" / "ultra"). */
+        @JavascriptInterface
+        fun getTurboGpuMode(): String {
+            return getSharedPreferences("tigerbeats_prefs", Context.MODE_PRIVATE)
+                .getString("turbo_gpu_mode", "auto") ?: "auto"
         }
 
         /** Opens or updates the small round inbuilt YouTube browser on the flip side of the Player MG logo disc. */

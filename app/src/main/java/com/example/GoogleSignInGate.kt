@@ -178,23 +178,21 @@ fun GoogleSignInGateScreen(
                     // Brand Crest
                     Box(
                         modifier = Modifier
-                            .size(88.dp)
-                            .clip(CircleShape)
+                            .size(116.dp)
                             .background(
                                 Brush.radialGradient(
                                     colors = listOf(
-                                        scheme.primary.copy(alpha = 0.28f),
-                                        scheme.surfaceVariant
+                                        scheme.primary.copy(alpha = 0.24f),
+                                        Color.Transparent
                                     )
                                 )
-                            )
-                            .border(2.dp, scheme.primary.copy(alpha = 0.65f), CircleShape),
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.ic_tigerbeats_mg_logo),
+                            painter = painterResource(id = R.drawable.ic_metallic_mg_crest),
                             contentDescription = stringResource(R.string.auth_logo_desc),
-                            modifier = Modifier.size(60.dp)
+                            modifier = Modifier.size(104.dp)
                         )
                     }
 

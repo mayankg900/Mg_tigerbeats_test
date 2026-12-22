@@ -451,58 +451,11 @@ class ConversionService : Service() {
                     } catch (secondErr: Exception) {
                         if (cancelled.get()) throw CancelledException()
                         ConversionPriorityMemory.recordFailure(this, engineBucket, secondEngine)
-                        // Tier-6 Smart Conversion Fallback (Audio MP3/M4A/WAV/FLAC/OPUS):
-                        // When YouTube blocks this network IP on both direct gateway & yt-dlp, resolve exact song via
-                        // unblocked oEmbed + high-confidence 320kbps Smart Mirror, then apply full FFmpeg encode + art + EQ!
-                        val mirrorRecovered = if (videoId != null && !wantVideo) {
-                            try {
-                                update("YouTube IP blocked — resolving via ARMAC-O Smart Mirror…", 18, "running", null, null)
-                                val mirrorClient = YouTubeGatewayClient.buildDownloadClient(proxyUrl)
-                                val mirror = SmartAdFreeMirrorResolver.resolveExactAudioMirror(
-                                    videoId = videoId,
-                                    rawTitle = outputName,
-                                    rawArtist = artistTag,
-                                    client = mirrorClient
-                                )
-                                if (mirror != null) {
-                                    val tmpMirror = File(dir, "smart_mirror_audio.tmp")
-                                    val written = downloadChunkedOrDirect(
-                                        client = mirrorClient,
-                                        rawUrl = mirror.streamUrl,
-                                        userAgent = mirror.userAgent,
-                                        knownLength = mirror.contentLength,
-                                        dest = tmpMirror,
-                                        label = "Downloading via ${mirror.gatewayName}"
-                                    )
-                                    if (written >= MIN_VALID_MEDIA_BYTES) {
-                                        val mExt = if (mirror.mimeType.contains("mpeg")) "mp3" else "m4a"
-                                        val mFile = File(dir, "smart_mirror.$mExt")
-                                        if (!tmpMirror.renameTo(mFile)) {
-                                            tmpMirror.copyTo(mFile, overwrite = true)
-                                            tmpMirror.delete()
-                                        }
-                                        finalizeMedia(DownloadedMedia(mFile, mirror.title, mirror.mimeType, mExt))
-                                    } else {
-                                        tmpMirror.delete()
-                                        null
-                                    }
-                                } else {
-                                    null
-                                }
-                            } catch (mErr: CancelledException) {
-                                throw mErr
-                            } catch (mErr: Exception) {
-                                Log.w("TigerBeats", "Smart Mirror conversion fallback skipped: ${mErr.message}")
-                                null
-                            }
-                        } else {
-                            null
-                        }
-                        if (mirrorRecovered != null) {
-                            mirrorRecovered
-                        } else {
-                            val firstReason = firstErr.message?.trim().orEmpty().take(160)
-                            val secondReason = secondErr.message?.trim().orEmpty().take(120)
+                        // Never silently substitute a third-party mirror track (Saavn/Audius) for an explicit YouTube URL:
+                        // users must receive the exact audio of the requested videoId, or a clear error if YouTube blocked it.
+                        run {
+                            val firstReason = firstErr.message?.trim().orEmpty().take(180)
+                            val secondReason = secondErr.message?.trim().orEmpty().take(140)
                             val combined = if (firstEngine == ConversionPriorityMemory.ENGINE_SEAL_YTDLP) {
                                 if (firstReason.isNotEmpty()) "Fast Engine: $firstReason | Gateway: $secondReason"
                                 else secondReason.ifEmpty { "Conversion failed" }
@@ -510,7 +463,14 @@ class ConversionService : Service() {
                                 if (secondReason.isNotEmpty()) "Fast Engine: $secondReason | Gateway: $firstReason"
                                 else firstReason.ifEmpty { "Conversion failed" }
                             }
-                            throw IllegalStateException(combined, firstErr)
+                            val firstIsFfmpeg = ConversionFailure.classify(firstErr) == ConversionFailure.FFMPEG
+                            val secondIsFfmpeg = ConversionFailure.classify(secondErr) == ConversionFailure.FFMPEG
+                            val primaryCause = when {
+                                firstIsFfmpeg -> firstErr
+                                secondIsFfmpeg -> secondErr
+                                else -> firstErr
+                            }
+                            throw IllegalStateException(combined, primaryCause)
                         }
                     }
                 } finally {
@@ -637,7 +597,7 @@ class ConversionService : Service() {
             },
             isCancelled = { cancelled.get() }
         )
-        if (!ok && !cancelled.get() && !SealYtDlpEngine.isFfmpegVerified && SealYtDlpEngine.repairFfmpegIfNeeded(this)) {
+        if (!ok && !cancelled.get() && !SealYtDlpEngine.isFfmpegVerified && SealYtDlpEngine.repairFfmpegIfNeeded(this, forceFullReextract = true)) {
             dest.delete()
             ok = SealYtDlpEngine.transcodeFormatWithBundledFfmpeg(
                 context = this,
@@ -746,7 +706,7 @@ class ConversionService : Service() {
             },
             isCancelled = { cancelled.get() }
         )
-        if (!ok && !cancelled.get() && SealYtDlpEngine.repairFfmpegIfNeeded(this)) {
+        if (!ok && !cancelled.get() && SealYtDlpEngine.repairFfmpegIfNeeded(this, forceFullReextract = !SealYtDlpEngine.isFfmpegVerified)) {
             dest.delete()
             ok = SealYtDlpEngine.transcodeFormatWithBundledFfmpeg(
                 context = this,
@@ -1946,6 +1906,15 @@ class ConversionService : Service() {
         if (uri != null) event.putExtra("uri", uri)
         if (name != null) event.putExtra("name", name)
         sendBroadcast(event)
+        if (!state.isNullOrBlank()) {
+            DownloadQueueManager.onServiceBroadcast(
+                applicationContext,
+                state,
+                message.orEmpty(),
+                progress,
+                uri.orEmpty()
+            )
+        }
         if (state == "running") {
             getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification(message.orEmpty(), progress))
         }
@@ -2083,7 +2052,7 @@ class ConversionService : Service() {
         private const val HLS_PARALLEL_WORKERS = 6
         internal const val MIN_VALID_MEDIA_BYTES = 16_384L // Reject tiny/corrupt byte-sized downloads
         @Volatile
-        private var active = false
+        internal var active = false
 
         fun isConversionRunning(): Boolean = active
 

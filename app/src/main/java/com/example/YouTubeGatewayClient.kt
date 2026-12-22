@@ -1084,72 +1084,27 @@ object YouTubeGatewayClient {
             }
         }
 
-        // Tier 4 & Tier 6 Smart Race: When direct YouTube clients are blocked on this IP,
-        // race real Chromium WebView Harvester (Tier 4) in parallel with Smart Ad-Free Mirror (Tier 6)
-        // so playback unblocks fast instead of hanging serially for 25s!
+        // Tier 4: Real Chromium WebView Harvester for exact videoId audio stream (never substitutes another song)
         if (results.isEmpty() && ctx != null) {
-            val recoveryEcs = ExecutorCompletionService<Pair<Int, ResolvedStream?>>(racePool)
-            val recoveryFutures = listOf(
-                recoveryEcs.submit(Callable {
-                    val wv = PoTokenManager.resolveStreamViaWebViewBlocking(
-                        context = ctx,
-                        videoId = videoId,
-                        wantVideo = false,
-                        timeoutMs = 9_500L
-                    )
-                    val ok = if (wv != null) probeWithHlsFallback(wv) else null
-                    4 to ok
-                }),
-                recoveryEcs.submit(Callable {
-                    val mirror = SmartAdFreeMirrorResolver.resolveExactAudioMirror(
-                        videoId = videoId,
-                        rawTitle = fallbackTitle,
-                        rawArtist = fallbackAuthor,
-                        client = client
-                    )
-                    6 to mirror
-                })
-            )
-            var mirrorBackup: ResolvedStream? = null
-            val recDeadline = System.currentTimeMillis() + 9_800L
-            for (i in recoveryFutures.indices) {
-                val rem = if (mirrorBackup != null) {
-                    // If Smart Mirror already resolved, give WebView at most 2.2s to return native YouTube audio first
-                    minOf(2_200L, (recDeadline - System.currentTimeMillis()).coerceAtLeast(100L))
-                } else {
-                    (recDeadline - System.currentTimeMillis()).coerceAtLeast(150L)
-                }
-                val completed = try { recoveryEcs.poll(rem, TimeUnit.MILLISECONDS) } catch (_: Exception) { null } ?: break
-                val (tier, stream) = try { completed.get() } catch (_: Exception) { (0 to null) }
-                if (stream != null) {
-                    if (tier == 4) {
-                        results.add(stream)
-                        if (mirrorBackup != null) results.add(mirrorBackup)
-                        break
-                    } else if (tier == 6) {
-                        mirrorBackup = stream
-                    }
-                }
+            val wv = try {
+                PoTokenManager.resolveStreamViaWebViewBlocking(
+                    context = ctx,
+                    videoId = videoId,
+                    wantVideo = false,
+                    timeoutMs = 9_500L
+                )
+            } catch (_: Throwable) {
+                null
             }
-            recoveryFutures.forEach { if (!it.isDone) it.cancel(true) }
-            if (results.isEmpty() && mirrorBackup != null) {
-                results.add(mirrorBackup)
+            val verified = if (wv != null) probeWithHlsFallback(wv) else null
+            if (verified != null) {
+                results.add(verified)
             }
         }
 
-        // Tier 5: Upgraded ARMAC-O Fast Engine (yt-dlp + WebView Cookies + PO Token + matched UA)
+        // Tier 5: Upgraded ARMAC-O Fast Engine (yt-dlp + WebView Cookies + PO Token + matched UA) for exact videoId
         if (results.isEmpty() && ctx != null) {
             SealYtDlpEngine.resolveAudioStreamFallback(ctx, videoId, proxyUrl)?.let { results.add(it) }
-        }
-
-        // Tier 6 fallback when appContext wasn't bound (e.g., pure JVM tests)
-        if (results.isEmpty() && ctx == null) {
-            SmartAdFreeMirrorResolver.resolveExactAudioMirror(
-                videoId = videoId,
-                rawTitle = fallbackTitle,
-                rawArtist = fallbackAuthor,
-                client = client
-            )?.let { results.add(it) }
         }
 
         if (results.isEmpty() && unverifiedFallback != null) {

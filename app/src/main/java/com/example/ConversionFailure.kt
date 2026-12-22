@@ -30,6 +30,12 @@ enum class ConversionFailure(val message: String) {
         fun classify(error: Throwable): ConversionFailure {
             val m = error.message.orEmpty().lowercase(Locale.ROOT)
             return when {
+                containsAny(
+                    m,
+                    "cannot link", "libavdevice", "libavcodec", "libavformat", "libavfilter",
+                    "libc++_shared", "ffmpeg transcode", "ffmpeg probe", "ffmpeg", "postprocessing",
+                    "exit=134", "could not convert"
+                ) -> FFMPEG
                 containsAny(m, "http error 429", "429 too many requests", "retry-after", "too many requests") -> RATE_LIMITED
                 containsAny(m, "po token", "po_token", "proof of origin", "challenge", "not a bot", "ejs challenge") -> CHALLENGE_REQUIRED
                 containsAny(m, "http error 403", "403 forbidden") -> ACCESS_DENIED
@@ -47,7 +53,6 @@ enum class ConversionFailure(val message: String) {
                     "output already exists", "save the file", "downloads file"
                 ) -> STORAGE
                 containsAny(m, "choose a local file", "read the selected file") -> LOCAL_INPUT
-                containsAny(m, "ffmpeg", "postprocessing", "could not convert", "cannot link", "libc++_shared") -> FFMPEG
                 containsAny(m, "requested format", "did not provide a compatible", "no video formats") -> FORMAT_UNAVAILABLE
                 error is SocketTimeoutException || containsAny(
                     m,

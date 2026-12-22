@@ -62,10 +62,11 @@ class KhammaGhaniLaunchOverlay(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val stageView: BoosterStageView
     private var mustacheView: RoyalMustacheView? = null
+    private var metallicCrestView: MetallicCrestView? = null
     private val innerContent: LinearLayout
     private val statusLabel: TextView
     private val percentLabel: TextView
-    private val progressBarView: BoosterProgressBarView
+    private val waveformSheetView: AcousticWaveformSheetView
     private var bootAnimator: ValueAnimator? = null
     private var ambientAnimator: ValueAnimator? = null
     private var released = false
@@ -285,29 +286,22 @@ class KhammaGhaniLaunchOverlay(
             innerContent.addView(tagline)
             animatedHeroes.addAll(listOf(mView, divider, hindiGreeting, engGreeting, tagline))
         } else {
-            // Clean theme-matched opening crest & TigerBeats Studio branding (Khamma Ghani stays Royal Gold only)
-            val logoBadge = FrameLayout(context).apply {
+            // Sculpted 3D metallic MG Tiger crest (full clarity, floating with no flat 2D border)
+            val crestSizeDp = (min(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels) / resources.displayMetrics.density * 0.56f)
+                .toInt()
+                .coerceIn(176, 232)
+            val crestView = MetallicCrestView(context, themeSpec).apply {
                 alpha = 0f
                 scaleX = 0.78f
                 scaleY = 0.78f
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.argb(150, 8, 10, 16))
-                    setStroke(dp(2), ColorUtils.setAlphaComponent(themeSpec.accentColor, 200))
+                contentDescription = "TigerBeats MG 3D Metallic Logo"
+                layoutParams = LinearLayout.LayoutParams(dp(crestSizeDp), dp(crestSizeDp)).apply {
+                    topMargin = dp(4)
+                    bottomMargin = dp(10)
                 }
-                layoutParams = LinearLayout.LayoutParams(dp(104), dp(104)).apply {
-                    bottomMargin = dp(14)
-                }
-                addView(ImageView(context).apply {
-                    setImageResource(R.drawable.ic_tigerbeats_mg_logo)
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    contentDescription = "TigerBeats MG Logo"
-                    clipToOutline = true
-                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL }
-                    layoutParams = LayoutParams(dp(86), dp(86), Gravity.CENTER)
-                })
             }
-            innerContent.addView(logoBadge)
+            metallicCrestView = crestView
+            innerContent.addView(crestView)
 
             val divider = RoyalDividerView(context, themeSpec.accentColor, themeSpec.secondaryAccentColor).apply {
                 alpha = 0f
@@ -366,7 +360,7 @@ class KhammaGhaniLaunchOverlay(
                 )
             }
             innerContent.addView(tagline)
-            animatedHeroes.addAll(listOf(logoBadge, divider, headline, editionTitle, tagline))
+            animatedHeroes.addAll(listOf(crestView, divider, headline, editionTitle, tagline))
         }
 
         // Bottom flexible spacer
@@ -418,19 +412,20 @@ class KhammaGhaniLaunchOverlay(
         statusRow.addView(statusLabel)
         statusRow.addView(percentLabel)
 
-        progressBarView = BoosterProgressBarView(
+        waveformSheetView = AcousticWaveformSheetView(
             context = context,
-            accentColor = themeSpec.accentColor,
-            midColor = if (isRoyalGold) GOLD_MID else themeSpec.secondaryAccentColor,
-            endColor = if (isRoyalGold) GOLD_BRIGHT else Color.WHITE
+            accentColor = if (isRoyalGold) GOLD_MID else themeSpec.accentColor,
+            secondaryColor = if (isRoyalGold) GOLD_BRIGHT else themeSpec.secondaryAccentColor,
+            highlightColor = if (isRoyalGold) Color.parseColor("#FFFDF0") else Color.WHITE
         ).apply {
+            contentDescription = "Audio waveform loading sheet"
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(8)
+                dp(68)
             )
         }
         telemetryBox.addView(statusRow)
-        telemetryBox.addView(progressBarView)
+        telemetryBox.addView(waveformSheetView)
         innerContent.addView(telemetryBox)
 
         addView(innerContent)
@@ -450,10 +445,11 @@ class KhammaGhaniLaunchOverlay(
             if (allowTapSkip) triggerSkip()
         }
 
-        // Load photorealistic hero backdrop for non-Gold themes, or mustache for Royal Gold
+        // Load photorealistic hero backdrop for non-Gold themes + crisp 3D metallic crest, or mustache for Royal Gold
         if (isRoyalGold) {
             decodeMustacheBitmapAsync()
         } else {
+            decodeMetallicCrestAsync()
             decodeHeroBackdropAsync()
         }
 
@@ -485,6 +481,8 @@ class KhammaGhaniLaunchOverlay(
                 val v = anim.animatedValue as Float
                 stageView.phase = v
                 mustacheView?.shimmerPhase = v
+                metallicCrestView?.shimmerPhase = v
+                waveformSheetView.phase = v
             }
             start()
         }
@@ -493,7 +491,7 @@ class KhammaGhaniLaunchOverlay(
             interpolator = DecelerateInterpolator(1.25f)
             addUpdateListener { anim ->
                 val p = anim.animatedValue as Float
-                progressBarView.progress = p
+                waveformSheetView.progress = p
                 stageView.bootProgress = p
                 percentLabel.text = "${(p * 100f).toInt().coerceIn(0, 100)}%"
                 val idx = when {
@@ -524,6 +522,30 @@ class KhammaGhaniLaunchOverlay(
                     val mv = mustacheView
                     if (!released && mv != null) {
                         mv.setMustacheBitmap(bmp)
+                    } else {
+                        runCatching { bmp.recycle() }
+                    }
+                }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    private fun decodeMetallicCrestAsync() {
+        Thread {
+            val bmp = try {
+                val opts = BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inSampleSize = 1
+                }
+                BitmapFactory.decodeResource(resources, R.drawable.ic_metallic_mg_crest, opts)
+            } catch (_: Throwable) {
+                null
+            }
+            if (bmp != null) {
+                mainHandler.post {
+                    val cv = metallicCrestView
+                    if (!released && cv != null) {
+                        cv.setCrestBitmap(bmp)
                     } else {
                         runCatching { bmp.recycle() }
                     }
@@ -579,6 +601,7 @@ class KhammaGhaniLaunchOverlay(
             innerContent.getChildAt(i)?.animate()?.cancel()
         }
         mustacheView?.releaseBitmap()
+        metallicCrestView?.releaseBitmap()
         stageView.releaseBackdropBitmap()
     }
 
@@ -1072,12 +1095,116 @@ class KhammaGhaniLaunchOverlay(
         }
     }
 
-    /** Game Booster horizontal progress rail with glowing spark head */
-    private class BoosterProgressBarView(
+    /**
+     * Renders the sculpted 3D machined titanium & chrome MG Tiger crest at full clarity,
+     * floating directly over a soft ambient theme glow with a smooth hardware-accelerated
+     * diagonal metallic specular sheen clipped cleanly to the crest silhouette.
+     */
+    private class MetallicCrestView(
+        context: Context,
+        private val spec: LiquidThemePalette.Spec
+    ) : View(context) {
+
+        private var crestBmp: Bitmap? = null
+        private val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+        }
+        private val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val drawRect = RectF()
+        private val drawMatrix = Matrix()
+        private var sheenShader: LinearGradient? = null
+
+        var shimmerPhase: Float = 0f
+            set(value) {
+                field = value
+                invalidate()
+            }
+
+        init {
+            setLayerType(LAYER_TYPE_HARDWARE, null)
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w <= 0 || h <= 0) return
+            val wf = w.toFloat()
+            val hf = h.toFloat()
+            auraPaint.shader = RadialGradient(
+                wf * 0.5f, hf * 0.50f, min(wf, hf) * 0.48f,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(spec.accentColor, 95),
+                    ColorUtils.setAlphaComponent(spec.secondaryAccentColor, 34),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.52f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            sheenShader = LinearGradient(
+                -wf * 0.16f, 0f, wf * 0.16f, hf * 0.36f,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    Color.argb(105, 255, 255, 255),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            sheenPaint.shader = sheenShader
+        }
+
+        fun setCrestBitmap(bmp: Bitmap) {
+            crestBmp = bmp
+            invalidate()
+        }
+
+        fun releaseBitmap() {
+            val old = crestBmp
+            crestBmp = null
+            if (old != null && !old.isRecycled) runCatching { old.recycle() }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+
+            val cx = w * 0.5f
+            val cy = h * 0.5f
+            val pulse = 0.92f + 0.08f * sin(shimmerPhase * 2.0 * PI).toFloat()
+            canvas.drawCircle(cx, cy, min(w, h) * 0.48f * pulse, auraPaint)
+
+            val bmp = crestBmp ?: return
+            if (bmp.isRecycled) return
+
+            val floatOffset = sin(shimmerPhase * 2.0 * PI).toFloat() * (3.0f * resources.displayMetrics.density)
+            val pad = min(w, h) * 0.02f
+            drawRect.set(pad, pad + floatOffset, w - pad, h - pad + floatOffset)
+
+            val save = canvas.saveLayer(0f, 0f, w, h, null)
+            canvas.drawBitmap(bmp, null, drawRect, imgPaint)
+
+            val sheenX = ((shimmerPhase * 1.45f) % 1.45f - 0.22f) * w
+            sheenShader?.let { shader ->
+                drawMatrix.setTranslate(sheenX, 0f)
+                shader.setLocalMatrix(drawMatrix)
+                canvas.drawRect(drawRect, sheenPaint)
+            }
+            canvas.restoreToCount(save)
+        }
+    }
+
+    /**
+     * Glassmorphic Acoustic Waveform Sheet: translucent beveled rounded card containing
+     * a crisp center axis, studio grid ticks, dual layered silk harmonic wave ribbons,
+     * 36 mirror-symmetrical audio bars with live wave animation, and a luminous playhead
+     * sweeping seamlessly from 0% to 100% with boot progress.
+     */
+    private class AcousticWaveformSheetView(
         context: Context,
         private val accentColor: Int,
-        private val midColor: Int,
-        private val endColor: Int
+        private val secondaryColor: Int,
+        private val highlightColor: Int
     ) : View(context) {
 
         var progress: Float = 0f
@@ -1086,68 +1213,200 @@ class KhammaGhaniLaunchOverlay(
                 invalidate()
             }
 
-        private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(120, 40, 40, 46)
+        var phase: Float = 0f
+            set(value) {
+                field = value
+                invalidate()
+            }
+
+        private val barCount = 36
+        private val barEnvelope = FloatArray(barCount) { i ->
+            val norm = i.toFloat() / (barCount - 1).coerceAtLeast(1)
+            val arch = sin(norm * PI).toFloat().let { it * it * 0.65f + it * 0.35f }
+            val harmonic = 0.56f + 0.44f * kotlin.math.abs(sin(norm * PI * 4.5 + 0.4)).toFloat()
+            (0.18f + arch * harmonic * 0.82f).coerceIn(0.16f, 0.96f)
         }
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val sparkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FFFDF0")
+
+        private val sheetBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val sheetRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
         }
-        private val rect = RectF()
-        private var fillShader: LinearGradient? = null
-        private val fillMatrix = Matrix()
-        private var sparkShader: RadialGradient? = null
-        private val sparkMatrix = Matrix()
+        private val topHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+        private val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+        private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+        private val ribbonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val barActivePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val barIdlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val headLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val headGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        private val sheetRect = RectF()
+        private val barRect = RectF()
+        private val clipPath = Path()
+        private val wavePathA = Path()
+        private val wavePathB = Path()
+        private var headGlowShader: RadialGradient? = null
+        private val headGlowMatrix = Matrix()
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
             if (w <= 0 || h <= 0) return
             val wf = w.toFloat()
             val hf = h.toFloat()
-            val r = hf * 0.5f
-            val sparkR = (hf * 1.45f).coerceAtLeast(1f)
-            fillShader = LinearGradient(
-                0f, 0f, wf, 0f,
-                intArrayOf(accentColor, midColor, endColor),
-                floatArrayOf(0f, 0.55f, 1f),
+            val d = resources.displayMetrics.density
+            val r = 14f * d
+            sheetRect.set(0.5f * d, 0.5f * d, wf - 0.5f * d, hf - 0.5f * d)
+            clipPath.reset()
+            clipPath.addRoundRect(sheetRect, r, r, Path.Direction.CW)
+
+            sheetBgPaint.shader = LinearGradient(
+                0f, 0f, 0f, hf,
+                intArrayOf(
+                    Color.argb(145, 22, 28, 42),
+                    Color.argb(175, 10, 14, 22),
+                    Color.argb(190, 7, 10, 16)
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
                 Shader.TileMode.CLAMP
             )
-            fillPaint.shader = fillShader
-            sparkShader = RadialGradient(
-                0f, r, sparkR,
-                intArrayOf(Color.parseColor("#FFFDF0"), ColorUtils.setAlphaComponent(endColor, 140), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.38f, 1f),
+            sheetRimPaint.strokeWidth = 1.0f * d
+            sheetRimPaint.shader = LinearGradient(
+                0f, 0f, wf, hf,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(highlightColor, 72),
+                    ColorUtils.setAlphaComponent(accentColor, 118),
+                    ColorUtils.setAlphaComponent(secondaryColor, 84)
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
                 Shader.TileMode.CLAMP
             )
-            sparkPaint.shader = sparkShader
+            topHighlightPaint.strokeWidth = 1.0f * d
+            topHighlightPaint.color = Color.argb(56, 255, 255, 255)
+            axisPaint.strokeWidth = 1.0f * d
+            axisPaint.color = ColorUtils.setAlphaComponent(highlightColor, 46)
+            gridPaint.strokeWidth = 0.8f * d
+            gridPaint.color = ColorUtils.setAlphaComponent(highlightColor, 22)
+
+            barActivePaint.shader = LinearGradient(
+                0f, hf * 0.14f, wf, hf * 0.86f,
+                intArrayOf(accentColor, secondaryColor, highlightColor),
+                floatArrayOf(0f, 0.62f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            barIdlePaint.color = ColorUtils.setAlphaComponent(accentColor, 58)
+
+            headLinePaint.strokeWidth = 1.8f * d
+            headLinePaint.color = highlightColor
+
+            val glowR = (hf * 0.42f).coerceAtLeast(1f)
+            headGlowShader = RadialGradient(
+                0f, hf * 0.5f, glowR,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(highlightColor, 130),
+                    ColorUtils.setAlphaComponent(accentColor, 70),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.4f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            headGlowPaint.shader = headGlowShader
         }
 
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
-            val r = h * 0.5f
-            rect.set(0f, 0f, w, h)
-            canvas.drawRoundRect(rect, r, r, trackPaint)
+            val d = resources.displayMetrics.density
+            val r = 14f * d
+            val cy = h * 0.5f
+            val padX = 12f * d
+            val usableW = (w - padX * 2f).coerceAtLeast(1f)
+            val maxHalfH = h * 0.37f
 
-            val fillW = (w * progress).coerceAtLeast(if (progress > 0f) h else 0f)
-            if (fillW > 0f) {
-                fillShader?.let { shader ->
-                    fillMatrix.setScale(fillW / w, 1f)
-                    shader.setLocalMatrix(fillMatrix)
-                }
-                rect.set(0f, 0f, fillW, h)
-                canvas.drawRoundRect(rect, r, r, fillPaint)
+            // Glass sheet surface & clip
+            canvas.drawRoundRect(sheetRect, r, r, sheetBgPaint)
+            val save = canvas.save()
+            canvas.clipPath(clipPath)
 
-                // Leading hardware-accelerated glow spark
-                val sparkX = (fillW - r).coerceAtLeast(r)
-                val sparkR = h * 1.45f
-                sparkShader?.let { shader ->
-                    sparkMatrix.setTranslate(sparkX, 0f)
-                    shader.setLocalMatrix(sparkMatrix)
-                }
-                canvas.drawCircle(sparkX, r, sparkR, sparkPaint)
+            // Studio horizontal axis and vertical grid ticks
+            canvas.drawLine(0f, cy, w, cy, axisPaint)
+            val gridSteps = 8
+            for (g in 1 until gridSteps) {
+                val gx = padX + (usableW * g / gridSteps.toFloat())
+                canvas.drawLine(gx, h * 0.16f, gx, h * 0.84f, gridPaint)
             }
+
+            // Dual layered silk harmonic wave ribbons
+            wavePathA.reset()
+            wavePathB.reset()
+            val sampleSteps = 44
+            for (s in 0..sampleSteps) {
+                val t = s.toFloat() / sampleSteps.toFloat()
+                val x = padX + t * usableW
+                val env = sin(t * PI).toFloat()
+                val yA = cy + sin((t * 10.5f - phase * 4.0f) * PI).toFloat() * maxHalfH * 0.70f * env
+                val yB = cy - sin((t * 7.8f + phase * 3.0f) * PI).toFloat() * maxHalfH * 0.48f * env
+                if (s == 0) {
+                    wavePathA.moveTo(x, yA)
+                    wavePathB.moveTo(x, yB)
+                } else {
+                    wavePathA.lineTo(x, yA)
+                    wavePathB.lineTo(x, yB)
+                }
+            }
+            ribbonPaint.strokeWidth = 1.6f * d
+            ribbonPaint.color = ColorUtils.setAlphaComponent(accentColor, 82)
+            canvas.drawPath(wavePathA, ribbonPaint)
+            ribbonPaint.strokeWidth = 1.2f * d
+            ribbonPaint.color = ColorUtils.setAlphaComponent(secondaryColor, 95)
+            canvas.drawPath(wavePathB, ribbonPaint)
+
+            // 36 mirror-symmetrical audio waveform bars
+            val slotW = usableW / barCount.toFloat()
+            val barW = (slotW * 0.56f).coerceIn(1.8f * d, 4.4f * d)
+            val activeLimitX = padX + usableW * progress
+
+            for (i in 0 until barCount) {
+                val t = i.toFloat() / (barCount - 1).coerceAtLeast(1)
+                val cxBar = padX + (i + 0.5f) * slotW
+                val liveWave = 0.72f + 0.28f * sin((phase * 2.0 * PI) + i * 0.52).toFloat()
+                val halfH = (barEnvelope[i] * liveWave * maxHalfH).coerceAtLeast(2.2f * d)
+                barRect.set(cxBar - barW * 0.5f, cy - halfH, cxBar + barW * 0.5f, cy + halfH)
+                val isLit = cxBar <= activeLimitX || progress >= 0.995f
+                val corner = barW * 0.5f
+                canvas.drawRoundRect(barRect, corner, corner, if (isLit) barActivePaint else barIdlePaint)
+            }
+
+            // Luminous vertical playhead scan-line tracking progress
+            if (progress > 0.01f && progress < 0.999f) {
+                val px = activeLimitX
+                headGlowShader?.let { shader ->
+                    headGlowMatrix.setTranslate(px, 0f)
+                    shader.setLocalMatrix(headGlowMatrix)
+                }
+                canvas.drawCircle(px, cy, h * 0.42f, headGlowPaint)
+                canvas.drawLine(px, h * 0.11f, px, h * 0.89f, headLinePaint)
+            }
+
+            // Crisp top glass specular sheen line
+            canvas.drawLine(r, 1.4f * d, w - r, 1.4f * d, topHighlightPaint)
+            canvas.restoreToCount(save)
+
+            // Crisp outer glass bevel border
+            canvas.drawRoundRect(sheetRect, r, r, sheetRimPaint)
         }
     }
 

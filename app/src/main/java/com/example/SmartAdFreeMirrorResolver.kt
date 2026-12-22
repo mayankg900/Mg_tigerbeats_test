@@ -363,9 +363,16 @@ object SmartAdFreeMirrorResolver {
         }
     }
 
+    private val VERSION_MODIFIERS = setOf(
+        "remix", "slowed", "reverb", "sped", "lofi", "phonk", "cover", "acoustic",
+        "live", "instrumental", "karaoke", "mashup", "8d", "nightcore", "bass",
+        "boosted", "unplugged", "reprise", "edit", "flip", "bootleg", "spedup"
+    )
+
     /**
-     * Computes normalized token similarity (0.0..1.0) between requested track and a mirror candidate.
-     * Heavily weights title token recall so unrelated songs never match.
+     * Computes strict normalized token similarity (0.0..1.0) between requested track and a mirror candidate.
+     * Rejects mismatched version modifiers (e.g., slowed vs normal, remix vs original) and low recall/precision
+     * so unrelated songs are NEVER substituted for the user's requested track.
      */
     fun computeTrackMatchScore(
         targetTitle: String,
@@ -373,6 +380,10 @@ object SmartAdFreeMirrorResolver {
         candTitle: String,
         candArtist: String
     ): Double {
+        val targetMods = extractVersionModifiers(targetTitle)
+        val candMods = extractVersionModifiers(candTitle)
+        if (targetMods != candMods) return 0.0
+
         val tTokens = tokenize(targetTitle)
         val cTokens = tokenize(candTitle)
         if (tTokens.isEmpty() || cTokens.isEmpty()) return 0.0
@@ -380,33 +391,39 @@ object SmartAdFreeMirrorResolver {
         val exactTitleOverlap = tTokens.count { it in cTokens }.toDouble()
         val titleRecall = exactTitleOverlap / tTokens.size.toDouble()
         val titlePrecision = exactTitleOverlap / cTokens.size.toDouble()
-        val titleF1 = if (titleRecall + titlePrecision > 0.0) {
-            (2.0 * titleRecall * titlePrecision) / (titleRecall + titlePrecision)
-        } else {
-            0.0
-        }
+        if (titleRecall < 0.85 || titlePrecision < 0.70) return 0.0
 
-        // Exact normalized substring bonus (handles "Guzaarish" vs "Guzaarish (From Ghajini)")
+        val titleF1 = (2.0 * titleRecall * titlePrecision) / (titleRecall + titlePrecision)
         val normT = tTokens.joinToString(" ")
         val normC = cTokens.joinToString(" ")
-        val containsBonus = if (normC == normT) 0.18 else if (normC.contains(normT) || normT.contains(normC)) 0.08 else 0.0
+        val containsBonus = if (normC == normT) 0.16 else if (normC.contains(normT)) 0.06 else 0.0
 
         val aTokens = tokenize(targetArtist)
         val caTokens = tokenize("$candArtist $candTitle")
         val artistBoost = if (aTokens.isNotEmpty() && caTokens.isNotEmpty()) {
             val aHit = aTokens.count { it in caTokens }.toDouble() / aTokens.size.toDouble()
+            if (aHit < 0.5) return 0.0
             aHit * 0.22
         } else {
-            0.06
+            0.04
         }
 
-        return (titleF1 * 0.78 + containsBonus + artistBoost).coerceIn(0.0, 1.0)
+        val score = (titleF1 * 0.78 + containsBonus + artistBoost).coerceIn(0.0, 1.0)
+        return if (score >= 0.84) score else 0.0
+    }
+
+    private fun extractVersionModifiers(input: String): Set<String> {
+        val norm = input.lowercase(Locale.US)
+            .replace("sped up", "spedup")
+            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .split(Regex("\\s+"))
+        return norm.filter { it in VERSION_MODIFIERS }.toSet()
     }
 
     private fun tokenize(input: String): Set<String> {
         val stopWords = setOf(
             "the", "official", "video", "audio", "song", "full", "lyrics", "lyrical",
-            "hd", "4k", "from", "feat", "ft", "remix", "version", "music"
+            "hd", "4k", "from", "feat", "ft", "music"
         )
         return input.lowercase(Locale.US)
             .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")

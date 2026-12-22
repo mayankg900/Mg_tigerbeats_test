@@ -44,7 +44,7 @@ object PoTokenManager {
     private const val KEY_UPDATED_AT = "updated_at_ms"
     private const val KEY_MANUAL = "is_manual"
 
-    private const val TOKEN_TTL_MS = 6L * 60L * 60L * 1000L // 6 hours
+    private const val TOKEN_TTL_MS = 45L * 60L * 1000L // 45 min (fresh BotGuard WebPO session window)
     private const val LIVE_STREAM_TTL_MS = 25L * 60L * 1000L // 25 minutes
     private val mintInFlight = AtomicBoolean(false)
     private val harvesterInFlight = AtomicBoolean(false)
@@ -284,6 +284,22 @@ object PoTokenManager {
             .apply()
     }
 
+    /** Clears a stale/poisoned auto-minted PO Token after HTTP 403 while preserving manual user tokens and VisitorData. */
+    fun invalidateAutoToken(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_MANUAL, false)) return
+        prefs.edit()
+            .remove(KEY_PO_TOKEN)
+            .remove(KEY_PLAYER_PO_TOKEN)
+            .putLong(KEY_UPDATED_AT, 0L)
+            .apply()
+        context.applicationContext.getSharedPreferences(ConversionService.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove("gvs_po_token")
+            .remove("player_po_token")
+            .apply()
+    }
+
     /** Extracts `pot=` from any googlevideo.com/videoplayback URL sniffed in WebView. */
     fun extractPotFromUrl(rawUrl: String?): String? {
         if (rawUrl.isNullOrBlank() || !rawUrl.contains("pot=", ignoreCase = true)) return null
@@ -332,7 +348,7 @@ object PoTokenManager {
         val vis = bundle?.visitorData?.takeIf { it.isNotBlank() }
 
         if (gvs != null || player != null) {
-            parts.add("player_client=default,mweb,android_vr")
+            parts.add("player_client=mweb,web_embedded,web_safari,android_vr")
             val potList = ArrayList<String>()
             if (gvs != null) {
                 potList.add("mweb.gvs+$gvs")
@@ -344,10 +360,6 @@ object PoTokenManager {
                 potList.add("mweb.player+$player")
                 potList.add("web.player+$player")
                 potList.add("web_embedded.player+$player")
-            }
-            if (gvs != null) {
-                potList.add("web+$gvs")
-                potList.add("mweb+$gvs")
             }
             parts.add("po_token=${potList.joinToString(",")}")
         } else {

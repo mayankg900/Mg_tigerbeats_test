@@ -136,4 +136,33 @@ object WebViewRenderGuard {
         webView.setLayerType(View.LAYER_TYPE_NONE, null)
         return shouldUseLightweightCompositing(webView.context)
     }
+
+    /**
+     * Dynamically tunes WebView GPU/compositor budgets for Turbo GPU ("turbo"), Auto ("auto"),
+     * or full Cinema visuals ("ultra") without risking EGL FBO leaks or software-layer OOM crashes.
+     */
+    fun applyTurboGpuProfile(webView: WebView, mode: String): String {
+        val normalized = when (mode.lowercase()) {
+            "turbo", "on", "1", "true" -> "turbo"
+            "ultra", "off", "cinema", "0", "false" -> "ultra"
+            else -> "auto"
+        }
+        val useLight = when (normalized) {
+            "turbo" -> true
+            "ultra" -> false
+            else -> shouldUseLightweightCompositing(webView.context)
+        }
+        webView.setLayerType(View.LAYER_TYPE_NONE, null)
+        webView.settings.offscreenPreRaster = !useLight && !isEmulatorEnvironment()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            webView.setRendererPriorityPolicy(
+                WebView.RENDERER_PRIORITY_IMPORTANT,
+                normalized == "turbo"
+            )
+        }
+        if (useLight) {
+            try { webView.freeMemory() } catch (_: Throwable) {}
+        }
+        return if (useLight) "turbo" else "ultra"
+    }
 }

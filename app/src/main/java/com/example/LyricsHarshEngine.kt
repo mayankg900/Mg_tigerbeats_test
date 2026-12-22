@@ -1,7 +1,11 @@
 package com.example
 
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Log
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -54,7 +58,25 @@ object LyricsHarshEngine {
     private const val KEY_CACHE_MAP = "cache_entries_json"
     private const val MAX_CACHE_ENTRIES = 220
     private const val UA_BROWSER =
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Mobile Safari/537.36"
+
+    private val STANDALONE_VERSION_MODIFIER_RE = Regex(
+        "\\b(?:super\\s+slowed|ultra\\s+slowed|extra\\s+slowed|slowed\\s*\\+?\\s*reverb|slowed\\s+and\\s+reverb|slowed\\s+reverb|" +
+            "sped\\s+up|speed\\s+up|nightcore|daycore|bass\\s+boosted|bass\\s+boost|8d\\s+audio|16d\\s+audio|3d\\s+audio|" +
+            "8d|16d|slowed|reverb|lofi\\s+remix|lo-fi\\s+mix|dj\\s+remix|lyrics\\s+video|lyric\\s+video|lyrical\\s+video|" +
+            "official\\s+music\\s+video|official\\s+video|official\\s+audio|full\\s+video\\s+song|full\\s+song|full\\s+audio|" +
+            "video\\s+song|audio\\s+song|pagalworld\\S*|djpunjab\\S*|mr-jatt\\S*|320\\s*kbps|128\\s*kbps|full\\s+hd|" +
+            "lyrics|lyrical|visualizer|extended\\s+mix|tiktok\\s+version|whatsapp\\s+status|ringtone|1\\s*hour|30\\s*min|" +
+            "4k|1080p|hq|hd)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val INSTRUMENTAL_HINT_RE = Regex(
+        "\\b(?:phonk|drift\\s*phonk|brazilian\\s*phonk|montagem|funk|instrumental|type\\s*beat|beats?|bgm|ost|theme|" +
+            "synthwave|cyberpunk|techno|trance|dubstep|dnb|drum\\s+and\\s+bass|edm|house\\s+music|ambient|" +
+            "piano\\s+cover|flute|violin|guitar\\s+cover|slowed|reverb|aura|sigma|gigachad)\\b",
+        RegexOption.IGNORE_CASE
+    )
 
     private val executor = Executors.newCachedThreadPool()
 
@@ -143,7 +165,7 @@ object LyricsHarshEngine {
             .replace(Regex("Armaco MG Audio\\s*[—-]\\s*No Track Loaded", RegexOption.IGNORE_CASE), "")
             .replace(Regex("\\[[^\\]]*?(official|video|audio|lyric|4k|1080p|hd|full|hq|320|128|kbps|slowed|reverb|lofi|lo-fi|8d|3d|bass|boost|remix|mashup|unplugged|acoustic|cover|pagal|jatt|songspk|mr-jatt|djpunjab|mp3|download|vevo|status|ringtone|from\\s+[^\\]]+)[^\\]]*?]", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("\\([^)]*?(official|video|audio|lyric|4k|1080p|hd|full song|hq|320|128|kbps|slowed|reverb|lofi|lo-fi|8d|3d|bass|boost|remix|mashup|unplugged|acoustic|cover|pagal|jatt|songspk|mp3|download|vevo|status|ringtone|from\\s+[^)]+|prod\\.?\\s*by[^)]+)[^)]*?\\)", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("\\b(official\\s+music\\s+video|official\\s+video|official\\s+audio|lyrical\\s+video|full\\s+video\\s+song|full\\s+song|full\\s+audio|video\\s+song|audio\\s+song|slowed\\s*\\+?\\s*reverb|slowed\\s+and\\s+reverb|bass\\s+boosted|8d\\s+audio|lofi\\s+remix|lo-fi\\s+mix|dj\\s+remix|pagalworld\\S*|djpunjab\\S*|mr-jatt\\S*|320\\s*kbps|128\\s*kbps|full\\s+hd)\\b", RegexOption.IGNORE_CASE), " ")
+            .replace(STANDALONE_VERSION_MODIFIER_RE, " ")
             .replace(Regex("\\b(T-Series|Zee\\s*Music\\s*Company|Sony\\s*Music\\s*India|YRF|Tips\\s*Official|Saregama\\s*Music|Speed\\s*Records|White\\s*Hill\\s*Music|Desi\\s*Melodies|Aditya\\s*Music|Think\\s*Music|Lahari\\s*Music|Coke\\s*Studio|VEVO)\\b", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
@@ -226,6 +248,49 @@ object LyricsHarshEngine {
         )
     }
 
+    /** Returns just the clean main song name (e.g. "aura phonk slowed" -> "aura phonk"). */
+    fun extractMainSongName(rawTitleInput: String?, rawArtistInput: String? = null): String {
+        val parsed = parseTrackQuery(rawTitleInput, rawArtistInput)
+        return parsed.cleanTitle.ifBlank { parsed.rawTitle.trim() }
+    }
+
+    private fun isLikelyInstrumentalOrPhonk(rawTitle: String?, cleanTitle: String, artist: String): Boolean {
+        val combined = "$rawTitle $cleanTitle $artist"
+        return INSTRUMENTAL_HINT_RE.containsMatchIn(combined)
+    }
+
+    /** Generates synced rhythmic cues for phonk, electronic, and instrumental tracks with no sung lyrics. */
+    fun buildInstrumentalBeatLrc(title: String, durationSec: Int): String {
+        val safeSec = durationSec.coerceIn(48, 360)
+        val cues = listOf(
+            "♪ Tune...",
+            "Tunee...",
+            "Beat...",
+            "Bass...",
+            "Tune... Tunee...",
+            "Drop...",
+            "Flow... ♪",
+            "Beat... Beat...",
+            "Vibe...",
+            "Tunee... ~",
+            "Sub... Bass...",
+            "♪ Tune..."
+        )
+        val stepSec = if (safeSec <= 90) 4 else 5
+        val sb = StringBuilder()
+        var t = 0
+        var idx = 0
+        while (t < safeSec) {
+            sb.append(formatLrcTimestamp(t * 1000L))
+                .append(' ')
+                .append(cues[idx % cues.size])
+                .append('\n')
+            t += stepSec
+            idx++
+        }
+        return sb.toString().trim()
+    }
+
     private fun cleanArtistString(raw: String): String {
         return raw
             .replace(Regex("\\s*-\\s*Topic$", RegexOption.IGNORE_CASE), "")
@@ -260,10 +325,12 @@ object LyricsHarshEngine {
         forceRefresh: Boolean = false
     ): LyricsResult {
         val parsed = parseTrackQuery(rawTitle, rawArtist)
-        val searchHint = listOf(parsed.cleanTitle, parsed.cleanArtist)
-            .filter { it.isNotBlank() }
-            .joinToString(" ")
-            .ifBlank { parsed.rawTitle }
+        val mainName = parsed.cleanTitle.ifBlank { parsed.rawTitle }
+        val searchHint = if (mainName.isNotBlank()) {
+            if (mainName.contains("lyrics", ignoreCase = true)) mainName else "$mainName lyrics full"
+        } else {
+            ""
+        }
 
         if (parsed.cleanTitle.isBlank() && videoId.isNullOrBlank()) {
             return LyricsResult(ok = false, searchHint = searchHint)
@@ -390,10 +457,18 @@ object LyricsHarshEngine {
             }
         }
 
+        // Phonk / electronic / instrumental tracks get synced rhythmic cues instead of empty errors
+        val beatLrc = buildInstrumentalBeatLrc(mainName, durationSec)
+        val isInstrumental = isLikelyInstrumentalOrPhonk(rawTitle, parsed.cleanTitle, parsed.cleanArtist)
         return LyricsResult(
-            ok = false,
-            title = parsed.cleanTitle,
+            ok = true,
+            syncedLyrics = beatLrc,
+            plainLyrics = "",
+            title = parsed.cleanTitle.ifBlank { mainName },
             artist = parsed.cleanArtist,
+            source = if (isInstrumental) "Beat Sync · Instrumental" else "Beat Sync",
+            isSynced = true,
+            fromCache = false,
             searchHint = searchHint
         )
     }
@@ -630,118 +705,473 @@ object LyricsHarshEngine {
     }
 
     // =========================================================================
-    // SOURCE 3: YouTube Official TimedText / Captions -> Synced LRC
-    // (Watch HTML + Innertube ANDROID player API fallback)
+    // SOURCE 3: YouTube Official TimedText / Subtitles Engine (SRT/VTT/LRC/TXT)
+    // (Watch HTML + Innertube ANDROID / IOS / WEB + json3 & XML srv3 fallback)
     // =========================================================================
-    private fun fetchFromYouTubeCaptions(videoId: String, parsed: ParsedTrackQuery): LyricsResult? {
-        var tracks: JSONArray? = null
+    data class CaptionTrackInfo(
+        val languageCode: String,
+        val languageName: String,
+        val baseUrl: String,
+        val isAutoGenerated: Boolean
+    )
 
-        // 3a. Watch HTML captionTracks
+    data class SubtitleCue(
+        val startMs: Long,
+        val endMs: Long,
+        val text: String
+    )
+
+    fun extractYouTubeVideoId(input: String?): String? {
+        val raw = input?.trim().orEmpty()
+        if (raw.isBlank()) return null
+        if (Regex("^[A-Za-z0-9_-]{11}$").matches(raw)) return raw
+        val patterns = listOf(
+            Regex("[?&]v=([A-Za-z0-9_-]{11})"),
+            Regex("youtu\\.be/([A-Za-z0-9_-]{11})"),
+            Regex("/shorts/([A-Za-z0-9_-]{11})"),
+            Regex("/embed/([A-Za-z0-9_-]{11})"),
+            Regex("/live/([A-Za-z0-9_-]{11})")
+        )
+        for (p in patterns) {
+            val m = p.find(raw)
+            if (m != null) return m.groupValues[1]
+        }
+        return null
+    }
+
+    private fun fetchYouTubeCaptionTracksAndTitle(videoId: String): Pair<List<CaptionTrackInfo>, String> {
+        var tracksJson: JSONArray? = null
+        var videoTitle = ""
+
+        // 3a. Watch HTML captionTracks + title
         val watchUrl = "https://www.youtube.com/watch?v=$videoId&hl=en"
-        val html = httpGetText(watchUrl, mapOf("User-Agent" to UA_BROWSER, "Accept-Language" to "en-US,en;q=0.9,hi;q=0.8"))
+        val html = httpGetText(
+            watchUrl,
+            mapOf("User-Agent" to UA_BROWSER, "Accept-Language" to "en-US,en;q=0.9,hi;q=0.8")
+        )
         if (!html.isNullOrBlank()) {
+            val titleMatch = Regex("<meta\\s+property=\"og:title\"\\s+content=\"([^\"]+)\"").find(html)
+                ?: Regex("<title>([^<]+)</title>").find(html)
+            if (titleMatch != null) {
+                videoTitle = unescapeHtmlEntities(titleMatch.groupValues[1])
+                    .replace(Regex("\\s*-\\s*YouTube\\s*$", RegexOption.IGNORE_CASE), "")
+                    .trim()
+            }
             val capMatch = Regex("\"captionTracks\"\\s*:\\s*(\\[.*?])", RegexOption.DOT_MATCHES_ALL).find(html)
             if (capMatch != null) {
-                tracks = try { JSONArray(capMatch.groupValues[1]) } catch (_: Throwable) { null }
+                tracksJson = try { JSONArray(capMatch.groupValues[1]) } catch (_: Throwable) { null }
             }
         }
 
-        // 3b. Innertube ANDROID /youtubei/v1/player fallback (bypasses consent walls & HTML obfuscation)
-        if (tracks == null || tracks.length() == 0) {
-            tracks = fetchYouTubeCaptionTracksViaInnertube(videoId)
+        // 3b. Innertube multi-client fallback (ANDROID -> IOS -> WEB)
+        if (tracksJson == null || tracksJson.length() == 0) {
+            val (innertubeTracks, innertubeTitle) = fetchYouTubeCaptionTracksViaInnertube(videoId)
+            tracksJson = innertubeTracks
+            if (videoTitle.isBlank()) videoTitle = innertubeTitle
         }
-        if (tracks == null || tracks.length() == 0) return null
+        if (tracksJson == null || tracksJson.length() == 0) return emptyList<CaptionTrackInfo>() to videoTitle
 
-        var bestTrackUrl: String? = null
-        var bestScore = -1
-        for (i in 0 until tracks.length()) {
-            val t = tracks.optJSONObject(i) ?: continue
-            val baseUrl = t.optString("baseUrl", "").replace("\\u0026", "&")
+        val parsedTracks = mutableListOf<CaptionTrackInfo>()
+        val seenKeys = mutableSetOf<String>()
+        for (i in 0 until tracksJson.length()) {
+            val t = tracksJson.optJSONObject(i) ?: continue
+            val baseUrl = t.optString("baseUrl", "").replace("\\u0026", "&").replace("&amp;", "&")
             if (!baseUrl.startsWith("https://")) continue
-            val lang = t.optString("languageCode", "").lowercase(Locale.US)
+            val lang = t.optString("languageCode", "und").trim().ifBlank { "und" }
             val kind = t.optString("kind", "").lowercase(Locale.US)
-            var score = if (kind == "asr") 10 else 50
-            if (lang.startsWith("en")) score += 20
-            else if (lang.startsWith("hi") || lang.startsWith("pa") || lang.startsWith("ta") || lang.startsWith("te")) score += 18
-            if (score > bestScore) {
-                bestScore = score
-                bestTrackUrl = baseUrl
+            val isAsr = kind == "asr"
+            val nameObj = t.optJSONObject("name")
+            val name = nameObj?.optString("simpleText", "").orEmpty().ifBlank {
+                val runs = nameObj?.optJSONArray("runs")
+                buildString {
+                    if (runs != null) {
+                        for (r in 0 until runs.length()) {
+                            append(runs.optJSONObject(r)?.optString("text", "").orEmpty())
+                        }
+                    }
+                }
+            }.ifBlank { lang.uppercase(Locale.US) }
+            val key = "${lang.lowercase(Locale.US)}|${if (isAsr) "asr" else "manual"}"
+            if (seenKeys.add(key)) {
+                parsedTracks.add(
+                    CaptionTrackInfo(
+                        languageCode = lang,
+                        languageName = name.trim(),
+                        baseUrl = baseUrl,
+                        isAutoGenerated = isAsr
+                    )
+                )
             }
         }
-        val capUrl = bestTrackUrl ?: return null
-        val json3Url = if (capUrl.contains("fmt=")) capUrl else "$capUrl&fmt=json3"
-        val jsonText = httpGetText(json3Url, mapOf("User-Agent" to UA_BROWSER)) ?: return null
 
-        val lrcLines = mutableListOf<String>()
+        val sorted = parsedTracks.sortedByDescending { captionTrackPriority(it, "") }
+        return sorted to videoTitle
+    }
+
+    private fun captionTrackPriority(track: CaptionTrackInfo, preferredLang: String): Int {
+        val lang = track.languageCode.lowercase(Locale.US)
+        val pref = preferredLang.trim().lowercase(Locale.US)
+        var score = if (track.isAutoGenerated) 10 else 60
+        if (pref.isNotBlank() && pref != "auto") {
+            if (lang == pref) score += 200
+            else if (lang.startsWith("$pref-") || lang.startsWith(pref.substringBefore('-'))) score += 120
+        } else {
+            if (lang == "en" || lang.startsWith("en-")) score += 35
+            else if (lang.startsWith("hi") || lang.startsWith("pa") || lang.startsWith("ta") || lang.startsWith("te") || lang.startsWith("ur")) score += 28
+            else if (lang.startsWith("es") || lang.startsWith("fr") || lang.startsWith("ja") || lang.startsWith("ko")) score += 15
+        }
+        return score
+    }
+
+    private fun fetchSubtitleCues(baseUrl: String): List<SubtitleCue> {
+        val stripped = baseUrl.replace(Regex("([?&])fmt=[^&]*"), "$1").replace("?&", "?").trimEnd('?', '&')
+        val sep = if (stripped.contains('?')) "&" else "?"
+
+        // 1) Try json3 (highest precision timing)
+        val jsonText = httpGetText("${stripped}${sep}fmt=json3", mapOf("User-Agent" to UA_BROWSER))
+        if (!jsonText.isNullOrBlank() && jsonText.trimStart().startsWith("{")) {
+            val cues = parseJson3Cues(jsonText)
+            if (cues.isNotEmpty()) return deduplicateRollingCues(cues)
+        }
+
+        // 2) Fallback: XML timedtext / srv3
+        val xmlText = httpGetText(stripped, mapOf("User-Agent" to UA_BROWSER))
+            ?: httpGetText("${stripped}${sep}fmt=srv3", mapOf("User-Agent" to UA_BROWSER))
+        if (!xmlText.isNullOrBlank() && xmlText.contains("<")) {
+            val cues = parseXmlSubtitleCues(xmlText)
+            if (cues.isNotEmpty()) return deduplicateRollingCues(cues)
+        }
+
+        return emptyList()
+    }
+
+    private fun parseJson3Cues(jsonText: String): List<SubtitleCue> {
+        val cues = mutableListOf<SubtitleCue>()
         try {
             val root = JSONObject(jsonText)
-            val events = root.optJSONArray("events") ?: return null
+            val events = root.optJSONArray("events") ?: return emptyList()
             for (i in 0 until events.length()) {
                 val ev = events.optJSONObject(i) ?: continue
                 val startMs = ev.optLong("tStartMs", -1L)
+                if (startMs < 0L) continue
+                val durMs = ev.optLong("dDurationMs", 0L).coerceAtLeast(0L)
                 val segs = ev.optJSONArray("segs") ?: continue
-                val lineBuilder = StringBuilder()
+                val sb = StringBuilder()
                 for (s in 0 until segs.length()) {
-                    val segText = segs.optJSONObject(s)?.optString("utf8", "").orEmpty()
-                    lineBuilder.append(segText)
+                    sb.append(segs.optJSONObject(s)?.optString("utf8", "").orEmpty())
                 }
-                val cleanLine = lineBuilder.toString()
-                    .replace("\n", " ")
+                val clean = sb.toString()
+                    .replace('\n', ' ')
                     .replace(Regex("\\s+"), " ")
                     .trim()
-                if (cleanLine.isBlank() || cleanLine == "[Music]" || cleanLine == "♪") continue
-                if (startMs >= 0L) {
-                    lrcLines.add("${formatLrcTimestamp(startMs)} $cleanLine")
-                }
+                if (clean.isBlank() || clean == "[Music]" || clean == "♪") continue
+                val endMs = if (durMs > 0L) startMs + durMs else startMs + 2800L
+                cues.add(SubtitleCue(startMs, endMs, clean))
             }
         } catch (_: Throwable) {
-            return null
+            return emptyList()
+        }
+        return cues
+    }
+
+    private fun parseXmlSubtitleCues(xmlText: String): List<SubtitleCue> {
+        val cues = mutableListOf<SubtitleCue>()
+        // srv3 format: <p t="1234" d="5678">...</p>
+        val pRegex = Regex("<p\\b([^>]*)>(.*?)</p>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        for (m in pRegex.findAll(xmlText)) {
+            val attrs = m.groupValues[1]
+            val tMs = Regex("\\bt=\"(\\d+)\"").find(attrs)?.groupValues?.get(1)?.toLongOrNull() ?: continue
+            val dMs = Regex("\\bd=\"(\\d+)\"").find(attrs)?.groupValues?.get(1)?.toLongOrNull() ?: 2600L
+            val text = unescapeHtmlEntities(m.groupValues[2].replace(Regex("<[^>]+>"), " "))
+                .replace('\n', ' ')
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (text.isBlank() || text == "[Music]" || text == "♪") continue
+            cues.add(SubtitleCue(tMs, tMs + dMs.coerceAtLeast(600L), text))
+        }
+        if (cues.isNotEmpty()) return cues
+
+        // Classic timedtext format: <text start="1.23" dur="4.56">...</text>
+        val textRegex = Regex("<text\\b([^>]*)>(.*?)</text>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        for (m in textRegex.findAll(xmlText)) {
+            val attrs = m.groupValues[1]
+            val startSec = Regex("\\bstart=\"([0-9.]+)\"").find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: continue
+            val durSec = Regex("\\bdur=\"([0-9.]+)\"").find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: 2.6
+            val text = unescapeHtmlEntities(m.groupValues[2].replace(Regex("<[^>]+>"), " "))
+                .replace('\n', ' ')
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (text.isBlank() || text == "[Music]" || text == "♪") continue
+            val startMs = (startSec * 1000.0).toLong().coerceAtLeast(0L)
+            val endMs = startMs + (durSec * 1000.0).toLong().coerceAtLeast(600L)
+            cues.add(SubtitleCue(startMs, endMs, text))
+        }
+        return cues
+    }
+
+    private fun deduplicateRollingCues(rawCues: List<SubtitleCue>): List<SubtitleCue> {
+        if (rawCues.size <= 1) return rawCues
+        val sorted = rawCues.sortedBy { it.startMs }
+        val result = ArrayList<SubtitleCue>(sorted.size)
+        for (cue in sorted) {
+            if (result.isEmpty()) {
+                result.add(cue)
+                continue
+            }
+            val prev = result.last()
+            val prevNorm = prev.text.lowercase(Locale.US)
+            val curNorm = cue.text.lowercase(Locale.US)
+            if (curNorm == prevNorm && cue.startMs - prev.startMs < 3500L) {
+                result[result.lastIndex] = prev.copy(endMs = max(prev.endMs, cue.endMs))
+            } else if (curNorm.startsWith(prevNorm) && cue.startMs - prev.startMs < 1400L && prev.text.length < cue.text.length) {
+                // Rolling YouTube ASR cue extending previous partial line
+                result[result.lastIndex] = SubtitleCue(prev.startMs, max(prev.endMs, cue.endMs), cue.text)
+            } else {
+                val fixedPrevEnd = if (prev.endMs > cue.startMs && cue.startMs > prev.startMs + 250L) cue.startMs - 40L else prev.endMs
+                result[result.lastIndex] = prev.copy(endMs = fixedPrevEnd)
+                result.add(cue)
+            }
+        }
+        return result
+    }
+
+    private fun formatSubtitleTimestamp(ms: Long, vtt: Boolean): String {
+        val clamped = ms.coerceAtLeast(0L)
+        val hours = clamped / 3_600_000L
+        val mins = (clamped % 3_600_000L) / 60_000L
+        val secs = (clamped % 60_000L) / 1000L
+        val millis = clamped % 1000L
+        val sep = if (vtt) "." else ","
+        return String.format(Locale.US, "%02d:%02d:%02d%s%03d", hours, mins, secs, sep, millis)
+    }
+
+    fun formatSubtitles(cues: List<SubtitleCue>, format: String): String {
+        val fmt = format.trim().lowercase(Locale.US)
+        return when (fmt) {
+            "vtt" -> buildString {
+                append("WEBVTT\n\n")
+                cues.forEach { c ->
+                    append(formatSubtitleTimestamp(c.startMs, true))
+                    append(" --> ")
+                    append(formatSubtitleTimestamp(c.endMs, true))
+                    append('\n')
+                    append(c.text)
+                    append("\n\n")
+                }
+            }.trimEnd() + "\n"
+            "lrc" -> cues.joinToString("\n") { "${formatLrcTimestamp(it.startMs)} ${it.text}" }
+            "txt" -> cues.joinToString("\n") { it.text }
+            else -> buildString {
+                cues.forEachIndexed { idx, c ->
+                    append(idx + 1).append('\n')
+                    append(formatSubtitleTimestamp(c.startMs, false))
+                    append(" --> ")
+                    append(formatSubtitleTimestamp(c.endMs, false))
+                    append('\n')
+                    append(c.text)
+                    append("\n\n")
+                }
+            }.trimEnd() + "\n"
+        }
+    }
+
+    /** Lists all available human & auto-generated YouTube subtitle tracks for a link or video ID. */
+    fun listYouTubeSubtitles(urlOrId: String?): JSONObject {
+        val videoId = extractYouTubeVideoId(urlOrId)
+            ?: return JSONObject().put("ok", false).put("error", "Enter a valid YouTube link or video ID.")
+        val (tracks, title) = fetchYouTubeCaptionTracksAndTitle(videoId)
+        val arr = JSONArray()
+        for (t in tracks) {
+            arr.put(
+                JSONObject()
+                    .put("lang", t.languageCode)
+                    .put("name", t.languageName)
+                    .put("auto", t.isAutoGenerated)
+            )
+        }
+        return JSONObject()
+            .put("ok", tracks.isNotEmpty())
+            .put("videoId", videoId)
+            .put("title", title)
+            .put("tracks", arr)
+            .put("error", if (tracks.isEmpty()) "No subtitles/captions found for this video." else "")
+    }
+
+    /** Downloads YouTube subtitles as .srt, .vtt, .lrc, or .txt into Downloads/TigerBeatsStudio/Subtitles/. */
+    fun downloadYouTubeSubtitle(
+        context: Context,
+        urlOrId: String?,
+        preferredLang: String?,
+        format: String?,
+        customTitle: String? = null
+    ): JSONObject {
+        val videoId = extractYouTubeVideoId(urlOrId)
+            ?: return JSONObject().put("ok", false).put("error", "Enter a valid YouTube link or video ID.")
+        val fmt = format?.trim()?.lowercase(Locale.US)
+            ?.takeIf { it in setOf("srt", "vtt", "lrc", "txt") } ?: "srt"
+        val (tracks, discoveredTitle) = fetchYouTubeCaptionTracksAndTitle(videoId)
+        if (tracks.isEmpty()) {
+            return JSONObject()
+                .put("ok", false)
+                .put("videoId", videoId)
+                .put("error", "No subtitles or auto-captions are available for this YouTube video.")
         }
 
-        if (lrcLines.size < 4) return null
-        val synced = lrcLines.joinToString("\n")
+        val pref = preferredLang?.trim().orEmpty()
+        val chosen = tracks.maxByOrNull { captionTrackPriority(it, pref) } ?: tracks.first()
+        val cues = fetchSubtitleCues(chosen.baseUrl)
+        if (cues.isEmpty()) {
+            return JSONObject()
+                .put("ok", false)
+                .put("videoId", videoId)
+                .put("error", "Subtitle track was found but could not be parsed.")
+        }
+
+        val rendered = formatSubtitles(cues, fmt)
+        val rawTitle = customTitle?.trim()?.takeIf { it.isNotBlank() }
+            ?: discoveredTitle.takeIf { it.isNotBlank() }
+            ?: "YouTube_$videoId"
+        val safeTitle = rawTitle
+            .replace(Regex("[^A-Za-z0-9._\\- ]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(64)
+            .ifBlank { "YouTube_$videoId" }
+        val langTag = chosen.languageCode.replace(Regex("[^A-Za-z0-9_-]"), "").ifBlank { "sub" }
+        val fileName = "${safeTitle}_${langTag}.$fmt"
+        val mime = when (fmt) {
+            "vtt" -> "text/vtt"
+            "srt" -> "application/x-subrip"
+            else -> "text/plain"
+        }
+
+        val (savedUri, savedPath) = saveSubtitleToDownloads(context, fileName, mime, rendered)
+        val availArr = JSONArray()
+        for (t in tracks) {
+            availArr.put(
+                JSONObject()
+                    .put("lang", t.languageCode)
+                    .put("name", t.languageName)
+                    .put("auto", t.isAutoGenerated)
+            )
+        }
+        return JSONObject()
+            .put("ok", savedUri != null || rendered.isNotBlank())
+            .put("videoId", videoId)
+            .put("title", rawTitle)
+            .put("fileName", fileName)
+            .put("uri", savedUri.orEmpty())
+            .put("mime", mime)
+            .put("savedPath", savedPath)
+            .put("format", fmt)
+            .put("language", chosen.languageCode)
+            .put("languageName", chosen.languageName)
+            .put("isAutoGenerated", chosen.isAutoGenerated)
+            .put("cueCount", cues.size)
+            .put("content", if (rendered.length <= 160_000) rendered else rendered.substring(0, 160_000))
+            .put("lrcPreview", if (fmt == "lrc") rendered else formatSubtitles(cues, "lrc"))
+            .put("tracks", availArr)
+    }
+
+    private fun saveSubtitleToDownloads(
+        context: Context,
+        fileName: String,
+        mime: String,
+        content: String
+    ): Pair<String?, String> {
+        val bytes = content.toByteArray(StandardCharsets.UTF_8)
+        val relPath = "${Environment.DIRECTORY_DOWNLOADS}/TigerBeatsStudio/Subtitles"
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, mime)
+                    put(MediaStore.Downloads.RELATIVE_PATH, relPath)
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return null to "Downloads/TigerBeatsStudio/Subtitles"
+                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                context.contentResolver.update(uri, values, null, null)
+                uri.toString() to "Downloads/TigerBeatsStudio/Subtitles/$fileName"
+            } catch (t: Throwable) {
+                Log.w(TAG, "MediaStore subtitle save failed: ${t.message}")
+                null to "Downloads/TigerBeatsStudio/Subtitles/$fileName"
+            }
+        } else {
+            try {
+                val dir = File(
+                    context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir,
+                    "TigerBeatsStudio/Subtitles"
+                )
+                if (!dir.exists()) dir.mkdirs()
+                val outFile = File(dir, fileName)
+                outFile.writeBytes(bytes)
+                Uri.fromFile(outFile).toString() to outFile.absolutePath
+            } catch (t: Throwable) {
+                Log.w(TAG, "Legacy subtitle save failed: ${t.message}")
+                null to "Subtitles/$fileName"
+            }
+        }
+    }
+
+    private fun fetchFromYouTubeCaptions(videoId: String, parsed: ParsedTrackQuery): LyricsResult? {
+        val (tracks, _) = fetchYouTubeCaptionTracksAndTitle(videoId)
+        if (tracks.isEmpty()) return null
+        val chosen = tracks.first()
+        val cues = fetchSubtitleCues(chosen.baseUrl)
+        if (cues.size < 4) return null
+        val synced = formatSubtitles(cues, "lrc")
         return LyricsResult(
             ok = true,
             syncedLyrics = synced,
             title = parsed.cleanTitle,
             artist = parsed.cleanArtist,
-            source = "YouTube Synced Captions",
+            source = if (chosen.isAutoGenerated) "YouTube Auto Captions (${chosen.languageCode})" else "YouTube Synced Captions (${chosen.languageCode})",
             isSynced = true
         )
     }
 
-    private fun fetchYouTubeCaptionTracksViaInnertube(videoId: String): JSONArray? {
-        return try {
-            val payload = JSONObject()
-                .put("videoId", videoId)
-                .put(
-                    "context",
-                    JSONObject().put(
-                        "client",
-                        JSONObject()
-                            .put("clientName", "ANDROID")
-                            .put("clientVersion", "19.29.37")
-                            .put("androidSdkVersion", 34)
-                            .put("hl", "en")
-                    )
-                )
-            val req = Request.Builder()
-                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
-                .header("User-Agent", "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip")
-                .header("Content-Type", "application/json")
-                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val body = resp.body?.string() ?: return null
-                JSONObject(body)
-                    .optJSONObject("captions")
-                    ?.optJSONObject("playerCaptionsTracklistRenderer")
-                    ?.optJSONArray("captionTracks")
-            }
-        } catch (_: Throwable) {
-            null
+    private fun fetchYouTubeCaptionTracksViaInnertube(videoId: String): Pair<JSONArray?, String> {
+        val clients = listOf(
+            Triple("ANDROID", "19.29.37", "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip"),
+            Triple("IOS", "19.45.4", "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X)"),
+            Triple("WEB", "2.20241120.01.00", UA_BROWSER)
+        )
+        var discoveredTitle = ""
+        for ((clientName, clientVersion, ua) in clients) {
+            try {
+                val clientObj = JSONObject()
+                    .put("clientName", clientName)
+                    .put("clientVersion", clientVersion)
+                    .put("hl", "en")
+                if (clientName == "ANDROID") clientObj.put("androidSdkVersion", 34)
+                val payload = JSONObject()
+                    .put("videoId", videoId)
+                    .put("context", JSONObject().put("client", clientObj))
+                val req = Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                    .header("User-Agent", ua)
+                    .header("Content-Type", "application/json")
+                    .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val body = resp.body?.string() ?: return@use
+                    val root = JSONObject(body)
+                    if (discoveredTitle.isBlank()) {
+                        discoveredTitle = root.optJSONObject("videoDetails")?.optString("title", "").orEmpty()
+                    }
+                    val arr = root.optJSONObject("captions")
+                        ?.optJSONObject("playerCaptionsTracklistRenderer")
+                        ?.optJSONArray("captionTracks")
+                    if (arr != null && arr.length() > 0) return arr to discoveredTitle
+                }
+            } catch (_: Throwable) {}
         }
+        return null to discoveredTitle
     }
 
     // =========================================================================
@@ -812,10 +1242,37 @@ object LyricsHarshEngine {
     // =========================================================================
     // SOURCE 5: Genius Public Search + Balanced-DIV HTML Lyrics Extractor
     // =========================================================================
+    private fun isBlockedHtmlResponse(html: String): Boolean {
+        val sample = html.take(4096).lowercase(Locale.US)
+        return "just a moment..." in sample ||
+            "cf-browser-verification" in sample ||
+            "checking your browser before accessing" in sample ||
+            "sorry, you have been blocked" in sample ||
+            "attention required! | cloudflare" in sample ||
+            "enable javascript and cookies to continue" in sample ||
+            "access denied | genius" in sample
+    }
+
     private fun fetchFromGeniusPublic(parsed: ParsedTrackQuery): LyricsResult? {
-        val q = parsed.searchQueries.firstOrNull()?.takeIf { it.isNotBlank() } ?: return null
-        val searchUrl = "https://genius.com/api/search/multi?per_page=5&q=${urlEncode(q)}"
-        val searchBody = httpGetText(searchUrl, mapOf("User-Agent" to UA_BROWSER)) ?: return null
+        val apiHeaders = mapOf(
+            "User-Agent" to UA_BROWSER,
+            "Accept" to "application/json, text/plain, */*",
+            "Accept-Language" to "en-US,en;q=0.9,hi;q=0.8",
+            "Referer" to "https://genius.com/",
+            "Sec-Fetch-Dest" to "empty",
+            "Sec-Fetch-Mode" to "cors",
+            "Sec-Fetch-Site" to "same-origin"
+        )
+        val pageHeaders = mapOf(
+            "User-Agent" to UA_BROWSER,
+            "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language" to "en-US,en;q=0.9,hi;q=0.8",
+            "Referer" to "https://genius.com/",
+            "Sec-Fetch-Dest" to "document",
+            "Sec-Fetch-Mode" to "navigate",
+            "Sec-Fetch-Site" to "same-origin",
+            "Upgrade-Insecure-Requests" to "1"
+        )
 
         var bestUrl: String? = null
         var bestTitle = parsed.cleanTitle
@@ -823,38 +1280,51 @@ object LyricsHarshEngine {
         val targetTokens = tokenize("${parsed.cleanTitle} ${parsed.cleanArtist}")
         var bestScore = -1.0
 
-        try {
-            val sections = JSONObject(searchBody)
-                .optJSONObject("response")
-                ?.optJSONArray("sections") ?: return null
-            for (s in 0 until sections.length()) {
-                val sec = sections.optJSONObject(s) ?: continue
-                val type = sec.optString("type", "")
-                if (type != "song" && type != "top_hit") continue
-                val hits = sec.optJSONArray("hits") ?: continue
-                for (h in 0 until hits.length()) {
-                    val res = hits.optJSONObject(h)?.optJSONObject("result") ?: continue
-                    val pageUrl = res.optString("url", "")
-                    if (!pageUrl.startsWith("https://genius.com/")) continue
-                    val t = res.optString("title", "")
-                    val a = res.optString("artist_names", "")
-                    val score = tokenOverlapScore(targetTokens, tokenize("$t $a"))
-                    if (score > bestScore) {
-                        bestScore = score
-                        bestUrl = pageUrl
-                        bestTitle = t.ifBlank { parsed.cleanTitle }
-                        bestArtist = a.ifBlank { parsed.cleanArtist }
+        for (q in parsed.searchQueries.take(3)) {
+            if (q.isBlank()) continue
+            val searchUrls = listOf(
+                "https://genius.com/api/search/multi?per_page=5&q=${urlEncode(q)}",
+                "https://genius.com/api/search/song?per_page=5&q=${urlEncode(q)}"
+            )
+            for (searchUrl in searchUrls) {
+                val searchBody = httpGetText(searchUrl, apiHeaders) ?: continue
+                if (isBlockedHtmlResponse(searchBody)) continue
+                try {
+                    val root = JSONObject(searchBody).optJSONObject("response") ?: continue
+                    val sections = root.optJSONArray("sections")
+                    if (sections != null) {
+                        for (s in 0 until sections.length()) {
+                            val sec = sections.optJSONObject(s) ?: continue
+                            val type = sec.optString("type", "")
+                            if (type != "song" && type != "top_hit") continue
+                            val hits = sec.optJSONArray("hits") ?: continue
+                            for (h in 0 until hits.length()) {
+                                val res = hits.optJSONObject(h)?.optJSONObject("result") ?: continue
+                                val pageUrl = res.optString("url", "")
+                                if (!pageUrl.startsWith("https://genius.com/")) continue
+                                val t = res.optString("title", "")
+                                val a = res.optString("artist_names", "")
+                                val score = tokenOverlapScore(targetTokens, tokenize("$t $a"))
+                                if (score > bestScore) {
+                                    bestScore = score
+                                    bestUrl = pageUrl
+                                    bestTitle = t.ifBlank { parsed.cleanTitle }
+                                    bestArtist = a.ifBlank { parsed.cleanArtist }
+                                }
+                            }
+                        }
                     }
-                }
+                    if (bestUrl != null && bestScore >= 0.45) break
+                } catch (_: Throwable) {}
             }
-        } catch (_: Throwable) {
-            return null
+            if (bestUrl != null && bestScore >= 0.45) break
         }
 
         val songUrl = bestUrl ?: return null
         if (bestScore < 0.20) return null
 
-        val pageHtml = httpGetText(songUrl, mapOf("User-Agent" to UA_BROWSER)) ?: return null
+        val pageHtml = httpGetText(songUrl, pageHeaders) ?: return null
+        if (isBlockedHtmlResponse(pageHtml)) return null
         val combined = extractGeniusLyricsFromHtml(pageHtml)
         if (combined.length < 40) return null
 
@@ -1402,6 +1872,8 @@ object LyricsHarshEngine {
     private fun httpGetText(url: String, headers: Map<String, String> = emptyMap()): String? {
         return try {
             val builder = Request.Builder().url(url)
+                .header("Accept", "application/json,text/html,application/xhtml+xml,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9,hi;q=0.8")
             for ((k, v) in headers) builder.header(k, v)
             httpClient.newCall(builder.build()).execute().use { resp ->
                 if (!resp.isSuccessful) return null

@@ -1,7 +1,5 @@
 package com.tigerbeats.armaco
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -38,10 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BluetoothAudio
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Equalizer
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
@@ -54,12 +49,14 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SurroundSound
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
+import com.example.UBlockLiteEngine
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -305,6 +302,16 @@ fun SystemArmacoControlContent(
                     onAddPresetTile = { requestAddQuickTile(context, MgArmacoPresetTileService::class.java, "ARMAC-O Preset") }
                 )
 
+                UBlockLiteShieldCard(context = context)
+
+                LauncherShortcutsEntryCard(
+                    onOpenLauncherSettings = {
+                        context.startActivity(
+                            android.content.Intent(context, com.example.LauncherSettingsActivity::class.java)
+                        )
+                    }
+                )
+
                 ArmacoSlidersCard(
                     surroundEnabled = state.config.surroundVirtualizerEnabled,
                     virtualizerStrength = state.config.virtualizerStrength,
@@ -369,14 +376,6 @@ fun SystemArmacoControlContent(
                     },
                     onCompatSession0Toggle = { enabled ->
                         SystemArmacoEngine.setCompatibilityMode(context, enabled)
-                    },
-                    onCopyAdbCommand = {
-                        copyAdbCommand(context)
-                    },
-                    onRefreshDump = {
-                        val granted = SystemArmacoEngine.refreshDumpPermissionStatus(context)
-                        val msg = if (granted) "ADB DUMP permission active" else "ADB DUMP permission not granted yet"
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     }
                 )
 
@@ -1466,16 +1465,9 @@ private fun SliderControlRow(
 private fun ArmacoRoutingAndCompatibilityCard(
     state: SystemArmacoState,
     onAutoDeviceToggle: (Boolean) -> Unit,
-    onCompatSession0Toggle: (Boolean) -> Unit,
-    onCopyAdbCommand: () -> Unit,
-    onRefreshDump: () -> Unit
+    onCompatSession0Toggle: (Boolean) -> Unit
 ) {
-    val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val adbCommand = remember(context.packageName) {
-        SystemArmacoEngine.getAdbDumpCommand(context)
-    }
-    var showAdvancedAdb by remember { mutableStateOf(false) }
 
     Card(
         shape = RoundedCornerShape(22.dp),
@@ -1505,97 +1497,6 @@ private fun ArmacoRoutingAndCompatibilityCard(
                 onCheckedChange = onAutoDeviceToggle,
                 testTag = "armaco_auto_device_switch"
             )
-
-            HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { showAdvancedAdb = !showAdvancedAdb }
-                        .padding(vertical = 4.dp)
-                        .testTag("armaco_advanced_adb_toggle"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Advanced: Deep Session Discovery (ADB)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = if (state.hasDumpPermission) {
-                                "Granted — deep session discovery active"
-                            } else {
-                                "Optional power-user grant · tap to expand"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (state.hasDumpPermission) colors.tertiary else colors.onSurfaceVariant
-                        )
-                    }
-                    Icon(
-                        imageVector = if (showAdvancedAdb) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = if (showAdvancedAdb) "Collapse ADB instructions" else "Expand ADB instructions",
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-
-                AnimatedVisibility(visible = showAdvancedAdb) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = colors.surface,
-                            border = BorderStroke(1.dp, colors.outline)
-                        ) {
-                            Text(
-                                text = adbCommand,
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                color = colors.onSurfaceVariant,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = onCopyAdbCommand,
-                                border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.55f)),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("armaco_copy_adb_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
-                                    contentDescription = "Copy ADB command",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Copy ADB Command")
-                            }
-                            IconButton(
-                                onClick = onRefreshDump,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("armaco_refresh_dump_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "Refresh DUMP permission status",
-                                    tint = colors.primary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -1651,17 +1552,6 @@ private fun deviceIconFor(device: AudioOutputDevice): ImageVector = when (device
     AudioOutputDevice.WIRED_HEADPHONES -> Icons.Rounded.Headphones
     AudioOutputDevice.BLUETOOTH -> Icons.Rounded.BluetoothAudio
     AudioOutputDevice.USB_OR_EXTERNAL -> Icons.Rounded.Usb
-}
-
-private fun copyAdbCommand(context: Context) {
-    try {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val cmd = SystemArmacoEngine.getAdbDumpCommand(context)
-        clipboard.setPrimaryClip(ClipData.newPlainText("ADB DUMP Command", cmd))
-        Toast.makeText(context, "ADB command copied to clipboard", Toast.LENGTH_SHORT).show()
-    } catch (_: Throwable) {
-        Toast.makeText(context, "Unable to copy command", Toast.LENGTH_SHORT).show()
-    }
 }
 
 @Composable
@@ -1747,6 +1637,211 @@ private fun QuickSettingsAccessCard(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LauncherShortcutsEntryCard(
+    onOpenLauncherSettings: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.38f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = androidx.compose.ui.res.stringResource(com.example.R.string.launcher_card_cta_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = androidx.compose.ui.res.stringResource(com.example.R.string.launcher_card_cta_subtitle),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant
+                )
+            }
+            FilledTonalButton(
+                onClick = onOpenLauncherSettings,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("open_launcher_settings_button")
+            ) {
+                Text(
+                    text = "Manage Launcher Icons",
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UBlockLiteShieldCard(context: Context) {
+    val colors = MaterialTheme.colorScheme
+    var config by remember { mutableStateOf(UBlockLiteEngine.ensureLoaded(context)) }
+    var sessionBlocked by remember { mutableStateOf(UBlockLiteEngine.getSessionBlockedCount()) }
+    var lifetimeBlocked by remember { mutableStateOf(UBlockLiteEngine.getLifetimeBlockedCount()) }
+
+    LaunchedEffect(context) {
+        config = UBlockLiteEngine.ensureLoaded(context)
+        sessionBlocked = UBlockLiteEngine.getSessionBlockedCount()
+        lifetimeBlocked = UBlockLiteEngine.getLifetimeBlockedCount()
+    }
+
+    val accent = if (config.enabled) colors.tertiary else colors.onSurfaceVariant
+    val ruleCount = remember(config) { config.activeRuleCount() }
+
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (config.enabled) colors.tertiary.copy(alpha = 0.45f) else colors.outline.copy(alpha = 0.6f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("armaco_ublock_lite_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = "uBlock Lite Ad Shield",
+                        tint = accent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "uBlock Lite Ad Shield",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onSurface
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(99.dp),
+                            color = accent.copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                text = if (config.enabled) config.mode.label.uppercase(Locale.ROOT) else "OFF",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = accent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "$sessionBlocked blocked now · $lifetimeBlocked lifetime · $ruleCount active rules",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = config.enabled,
+                    onCheckedChange = { enabled ->
+                        config = UBlockLiteEngine.updateConfig(context) { it.copy(enabled = enabled) }
+                        sessionBlocked = UBlockLiteEngine.getSessionBlockedCount()
+                        lifetimeBlocked = UBlockLiteEngine.getLifetimeBlockedCount()
+                        Toast.makeText(
+                            context,
+                            if (enabled) "uBlock Lite Ad Shield ON (${config.mode.label})" else "uBlock Lite Ad Shield OFF",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    modifier = Modifier.testTag("armaco_ublock_lite_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = colors.onPrimary,
+                        checkedTrackColor = colors.tertiary,
+                        uncheckedThumbColor = colors.onSurfaceVariant,
+                        uncheckedTrackColor = colors.surface
+                    )
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                UBlockLiteEngine.FilterMode.entries.forEach { mode ->
+                    val selected = config.enabled && config.mode == mode
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            config = UBlockLiteEngine.updateConfig(context) {
+                                it.copy(enabled = true, mode = mode)
+                            }
+                            sessionBlocked = UBlockLiteEngine.getSessionBlockedCount()
+                            lifetimeBlocked = UBlockLiteEngine.getLifetimeBlockedCount()
+                        },
+                        label = {
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = colors.tertiary.copy(alpha = 0.22f),
+                            selectedLabelColor = colors.tertiary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = colors.outline,
+                            selectedBorderColor = colors.tertiary.copy(alpha = 0.65f)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("armaco_ublock_mode_${mode.id}")
+                    )
+                }
+            }
+
+            Text(
+                text = "Turn Ad Shield OFF if a website or video stream triggers bot verification or stops loading.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant
+            )
         }
     }
 }

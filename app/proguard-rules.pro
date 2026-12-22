@@ -40,6 +40,9 @@
 -keep class com.yausername.youtubedl_common.** {
     *;
 }
+-keep class org.apache.commons.compress.archivers.zip.** {
+    *;
+}
 
 # ARMAC-O SOP Whole-Device Audio Engine (com.tigerbeats.armaco)
 -keep class com.tigerbeats.armaco.SystemArmacoService { *; }

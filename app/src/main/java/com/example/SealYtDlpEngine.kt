@@ -10,10 +10,14 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import org.json.JSONObject
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
 import java.util.Collections
 import java.util.Locale
 import java.util.UUID
+import java.util.zip.ZipFile
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -118,20 +122,41 @@ object SealYtDlpEngine {
     private fun packagesRootDir(context: Context): File =
         File(context.applicationContext.noBackupFilesDir, "youtubedl-android/packages")
 
-    /** Returns true when `libffmpeg.zip.so` shared codec libraries (`libavcodec`, `libavformat`) are extracted on disk. */
+    private val REQUIRED_FFMPEG_SONAMES = listOf(
+        "libavcodec.so.61",
+        "libavdevice.so.61",
+        "libavfilter.so.10",
+        "libavformat.so.61",
+        "libavutil.so.59",
+        "libswresample.so.5",
+        "libswscale.so.8",
+        "libpostproc.so.58",
+        "libmp3lame.so.0",
+        "libz.so.1"
+    )
+
+    /** Returns true when a shared library entry resolves to a real ELF binary (>4 KB, starts with 0x7F 'E' 'L' 'F'). */
+    internal fun isValidElfLibrary(file: File): Boolean {
+        if (!file.exists() || file.length() <= 4_096L) return false
+        return try {
+            val h = ByteArray(4)
+            file.inputStream().use { if (it.read(h) < 4) return false }
+            h[0] == 0x7F.toByte() && h[1] == 'E'.code.toByte() && h[2] == 'L'.code.toByte() && h[3] == 'F'.code.toByte()
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** Returns true when EVERY core FFmpeg SONAME (`libavdevice.so.61`, `libavcodec.so.61`, etc.) resolves to a real ELF file. */
     internal fun hasExtractedFfmpegLibs(context: Context): Boolean {
         val libDir = File(packagesRootDir(context), "ffmpeg/usr/lib")
         if (!libDir.isDirectory) return false
-        val files = libDir.listFiles() ?: return false
-        var hasAvCodec = false
-        var hasAvFormat = false
-        for (f in files) {
-            val name = f.name
-            if (name.startsWith("libavcodec.so")) hasAvCodec = true
-            if (name.startsWith("libavformat.so")) hasAvFormat = true
-            if (hasAvCodec && hasAvFormat) return true
+        for (soname in REQUIRED_FFMPEG_SONAMES) {
+            if (!isValidElfLibrary(File(libDir, soname))) {
+                return false
+            }
         }
-        return false
+        return true
     }
 
     /**
@@ -167,10 +192,16 @@ object SealYtDlpEngine {
         val pyLibZ1 = File(pyLibDir, "libz.so.1")
         val pyLibZ = File(pyLibDir, "libz.so")
         val ffAvCodec61 = File(ffLibDir, "libavcodec.so.61")
+        val ffAvDevice61 = File(ffLibDir, "libavdevice.so.61")
+        val ffAvFormat61 = File(ffLibDir, "libavformat.so.61")
+        val ffAvFilter10 = File(ffLibDir, "libavfilter.so.10")
         return isValidLibEntry(pyLibZ1) &&
             isValidLibEntry(pyLibZ) &&
             ytDlpScript.isFile && ytDlpScript.length() > 0L &&
-            isValidLibEntry(ffAvCodec61)
+            isValidLibEntry(ffAvCodec61) &&
+            isValidLibEntry(ffAvDevice61) &&
+            isValidLibEntry(ffAvFormat61) &&
+            isValidLibEntry(ffAvFilter10)
     }
 
     /** Returns true when all four strict yt-dlp + FFmpeg runtime prerequisites are present. */
@@ -334,21 +365,291 @@ object SealYtDlpEngine {
         return allOk
     }
 
-    @Synchronized
-    internal fun repairPythonIfNeeded(context: Context): Boolean {
-        val appCtx = context.applicationContext
-        val pySymlinksOk = verifyAndRepairRequiredSymlinks(packagesRootDir(appCtx), checkPython = true, checkFfmpeg = false)
-        if (pySymlinksOk && hasHealthyPythonZlib(appCtx) && hasCppSharedLib(appCtx)) {
+    /**
+     * Resolves a relative POSIX symlink chain (up to 8 hops, e.g. `libformw.so -> libformw.so.6 -> libformw.so.6.5`)
+     * to a concrete non-symlink regular file on disk, or null if broken/cyclic.
+     */
+    private fun resolveSymlinkTargetFile(
+        linkParent: File,
+        initialTarget: String,
+        symlinkMap: Map<String, String> = emptyMap(),
+        targetRoot: File? = null
+    ): File? {
+        var currentDir = linkParent
+        var currentTarget = initialTarget.trim()
+        val seen = HashSet<String>()
+        for (hop in 0 until 8) {
+            if (currentTarget.isEmpty() || !seen.add("${currentDir.absolutePath}/$currentTarget")) return null
+            val candidate = if (currentTarget.startsWith("/")) File(currentTarget) else File(currentDir, currentTarget)
+            val normKey = if (targetRoot != null) {
+                try {
+                    val rootP = targetRoot.canonicalPath.trimEnd('/') + "/"
+                    val candP = candidate.canonicalPath
+                    if (candP.startsWith(rootP)) candP.removePrefix(rootP) else ""
+                } catch (_: Throwable) {
+                    ""
+                }
+            } else {
+                ""
+            }
+            val chained = if (normKey.isNotEmpty()) symlinkMap[normKey] else null
+            if (chained != null) {
+                currentDir = candidate.parentFile ?: currentDir
+                currentTarget = chained
+                continue
+            }
+            if (candidate.isFile && !isSymbolicLinkCompat(candidate) && candidate.length() > 0L) {
+                return candidate
+            }
+            if (isSymbolicLinkCompat(candidate)) {
+                val nextTarget = try { Os.readlink(candidate.absolutePath) } catch (_: Throwable) { null } ?: return null
+                currentDir = candidate.parentFile ?: currentDir
+                currentTarget = nextTarget
+                continue
+            }
+            return null
+        }
+        return null
+    }
+
+    /** Creates or repairs a single POSIX symlink, falling back to copying the resolved real target file on failure. */
+    private fun ensureSingleSymlinkOrCopy(
+        linkFile: File,
+        targetName: String,
+        symlinkMap: Map<String, String> = emptyMap(),
+        targetRoot: File? = null
+    ): Boolean {
+        val cleanTarget = targetName.trim()
+        if (cleanTarget.isEmpty()) return false
+        val parent = linkFile.parentFile ?: return false
+        if (!parent.exists() && !parent.mkdirs()) return false
+
+        val isSym = isSymbolicLinkCompat(linkFile)
+        val healthy = if (linkFile.name.contains(".so")) isValidElfLibrary(linkFile) else (linkFile.exists() && linkFile.length() > 0L)
+        if (healthy && (isSym || (linkFile.isFile && linkFile.length() > 4_096L))) {
             return true
         }
+        // Try creating real POSIX symlink first (saves ~40 MB of duplicate storage)
+        try {
+            if (linkFile.exists() || isSym) linkFile.delete()
+            Os.symlink(cleanTarget, linkFile.absolutePath)
+            val afterOk = if (linkFile.name.contains(".so")) isValidElfLibrary(linkFile) else (linkFile.exists() && linkFile.length() > 0L)
+            if (afterOk) return true
+        } catch (e: Throwable) {
+            val warnKey = "${parent.name}/${linkFile.name}"
+            if (symlinkFallbackWarned.add(warnKey)) {
+                Log.w(TAG, "Os.symlink failed for ${linkFile.absolutePath} -> $cleanTarget (${e.message}); copying real target")
+            }
+        }
+        // Fallback: copy the concrete resolved target file (100% reliable on Android 7.x / restricted filesystems)
+        val resolved = resolveSymlinkTargetFile(parent, cleanTarget, symlinkMap, targetRoot) ?: return false
+        return try {
+            if (linkFile.exists() || isSymbolicLinkCompat(linkFile)) linkFile.delete()
+            resolved.copyTo(linkFile, overwrite = true)
+            linkFile.setReadable(true, false)
+            if (linkFile.name.contains(".so")) isValidElfLibrary(linkFile) else (linkFile.exists() && linkFile.length() > 0L)
+        } catch (copyErr: Throwable) {
+            Log.e(TAG, "Copy fallback failed for ${linkFile.absolutePath} <- ${resolved.absolutePath}: ${copyErr.message}")
+            false
+        }
+    }
+
+    /**
+     * Pure-Kotlin ZIP Central Directory parser returning POSIX `st_mode` bits (`externalFileAttributes >> 16`)
+     * for Unix-created archive entries (`versionMadeBy >> 8 == 3`).
+     * Avoids transitive compile-time dependency on `org.apache.commons.compress` and avoids upstream
+     * `ZipUtils.unzip` bugs where `Os.symlink` runs before `parentFile.mkdirs()`.
+     */
+    private fun readZipUnixModes(zipFile: File): Map<String, Int> {
+        val modes = HashMap<String, Int>(256)
+        RandomAccessFile(zipFile, "r").use { raf ->
+            val fileLen = raf.length()
+            if (fileLen < 22L) return modes
+            val searchLen = minOf(fileLen, 65_557L).toInt()
+            val tailOffset = fileLen - searchLen
+            val tail = ByteArray(searchLen)
+            raf.seek(tailOffset)
+            raf.readFully(tail)
+            var eocdIdx = -1
+            for (i in searchLen - 22 downTo 0) {
+                if (tail[i] == 0x50.toByte() &&
+                    tail[i + 1] == 0x4B.toByte() &&
+                    tail[i + 2] == 0x05.toByte() &&
+                    tail[i + 3] == 0x06.toByte()
+                ) {
+                    eocdIdx = i
+                    break
+                }
+            }
+            if (eocdIdx < 0) return modes
+            val eocdBuf = ByteBuffer.wrap(tail, eocdIdx, searchLen - eocdIdx).order(ByteOrder.LITTLE_ENDIAN)
+            val totalEntries = eocdBuf.getShort(10).toInt() and 0xFFFF
+            val cdSize = eocdBuf.getInt(12).toLong() and 0xFFFF_FFFFL
+            val cdOffset = eocdBuf.getInt(16).toLong() and 0xFFFF_FFFFL
+            if (totalEntries == 0xFFFF || cdOffset == 0xFFFF_FFFFL) return modes
+            if (cdSize <= 0L || cdSize > 64L * 1024L * 1024L || cdOffset + cdSize > fileLen) return modes
+
+            val cdBytes = ByteArray(cdSize.toInt())
+            raf.seek(cdOffset)
+            raf.readFully(cdBytes)
+            val cdBuf = ByteBuffer.wrap(cdBytes).order(ByteOrder.LITTLE_ENDIAN)
+            var pos = 0
+            while (pos + 46 <= cdBuf.limit()) {
+                if (cdBuf.getInt(pos) != 0x02014b50) break
+                val versionMadeBy = cdBuf.getShort(pos + 4).toInt() and 0xFFFF
+                val hostOs = versionMadeBy ushr 8
+                val fileNameLen = cdBuf.getShort(pos + 28).toInt() and 0xFFFF
+                val extraLen = cdBuf.getShort(pos + 30).toInt() and 0xFFFF
+                val commentLen = cdBuf.getShort(pos + 32).toInt() and 0xFFFF
+                val externalAttr = cdBuf.getInt(pos + 38)
+                val nameStart = pos + 46
+                val nextPos = nameStart + fileNameLen + extraLen + commentLen
+                if (nextPos > cdBuf.limit()) break
+                if (hostOs == 3 && fileNameLen > 0) {
+                    val unixMode = (externalAttr ushr 16) and 0xFFFF
+                    if (unixMode != 0) {
+                        val name = String(cdBytes, nameStart, fileNameLen, Charsets.UTF_8)
+                        modes[name] = unixMode
+                    }
+                }
+                pos = nextPos
+            }
+        }
+        return modes
+    }
+
+    /**
+     * Manifest-driven in-place symlink repair reading EVERY POSIX symlink entry straight from
+     * `libffmpeg.zip.so` (all 55) or `libpython.zip.so` (all 49). Fixes missing links, dangling links,
+     * and tiny text stubs created by plain unzip tools in ~20ms without re-extracting the full archive.
+     */
+    internal fun verifyAndRepairZipSymlinksFromArchive(zipFile: File, targetDir: File): Boolean {
+        if (!zipFile.isFile || !targetDir.isDirectory) return false
+        return try {
+            val unixModes = readZipUnixModes(zipFile)
+            val symlinkNames = unixModes.filterValues { (it and 0xF000) == 0xA000 }.keys
+            if (symlinkNames.isEmpty()) return true
+            val canonicalRoot = targetDir.canonicalPath.trimEnd('/') + "/"
+            val symlinkEntries = LinkedHashMap<String, String>(symlinkNames.size)
+            ZipFile(zipFile).use { zf ->
+                for (name in symlinkNames) {
+                    val entry = zf.getEntry(name) ?: continue
+                    val target = zf.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8).trim() }
+                    if (target.isNotEmpty()) {
+                        symlinkEntries[name] = target
+                    }
+                }
+            }
+            if (symlinkEntries.isEmpty()) return true
+            var allOk = true
+            var repaired = 0
+            // 2 rounds so chained symlinks (e.g. libformw.so -> .6 -> .6.5) always resolve cleanly
+            for (pass in 0 until 2) {
+                var passOk = true
+                for ((relName, target) in symlinkEntries) {
+                    val linkFile = File(targetDir, relName)
+                    val parentCanonical = linkFile.parentFile?.canonicalPath?.trimEnd('/')?.plus("/") ?: continue
+                    if (!parentCanonical.startsWith(canonicalRoot) && parentCanonical != canonicalRoot) continue
+                    val wasOk = (if (linkFile.name.contains(".so")) isValidElfLibrary(linkFile) else (linkFile.exists() && linkFile.length() > 0L)) &&
+                        (isSymbolicLinkCompat(linkFile) || linkFile.length() > 4_096L)
+                    if (wasOk) continue
+                    val ok = ensureSingleSymlinkOrCopy(linkFile, target, symlinkEntries, targetDir)
+                    if (ok) repaired++ else passOk = false
+                }
+                allOk = passOk
+                if (allOk) break
+            }
+            if (repaired > 0) {
+                Log.i(TAG, "Repaired $repaired POSIX symlink(s) from ${zipFile.name} into ${targetDir.name}")
+                resetBundledLibCache()
+            }
+            allOk
+        } catch (t: Throwable) {
+            Log.w(TAG, "Archive symlink manifest check failed for ${zipFile.name}: ${t.message}")
+            false
+        }
+    }
+
+    /**
+     * Bulletproof two-pass POSIX-symlink ZIP extractor fixing the upstream `ZipUtils.unzip` bug
+     * (which invokes `Os.symlink` without calling `parentFile.mkdirs()` first and breaks when entries
+     * arrive before their directories or targets).
+     * - Pass 1: Extract all directories & regular files first via `java.util.zip.ZipFile`.
+     * - Pass 2: Materialize all POSIX symlinks from Central Directory modes (with multi-hop copy fallback).
+     */
+    private fun unzipPreservingSymlinks(zipFile: File, targetDir: File) {
+        val canonicalRoot = targetDir.canonicalPath.trimEnd('/') + "/"
+        val unixModes = readZipUnixModes(zipFile)
+        val symlinkEntries = LinkedHashMap<String, String>()
+        val buf = ByteArray(65_536)
+
+        ZipFile(zipFile).use { zf ->
+            // Pass 1: directories & regular files
+            val entries = zf.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                val name = entry.name ?: continue
+                val outFile = File(targetDir, name)
+                if (!outFile.canonicalPath.startsWith(canonicalRoot)) continue
+                val unixMode = unixModes[name] ?: 0
+                val isUnixSymlink = (unixMode and 0xF000) == 0xA000
+                when {
+                    entry.isDirectory -> outFile.mkdirs()
+                    isUnixSymlink -> {
+                        val target = zf.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8).trim() }
+                        if (target.isNotEmpty()) symlinkEntries[name] = target
+                    }
+                    else -> {
+                        outFile.parentFile?.mkdirs()
+                        zf.getInputStream(entry).use { input ->
+                            outFile.outputStream().use { out ->
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n <= 0) break
+                                    out.write(buf, 0, n)
+                                }
+                            }
+                        }
+                        if ((unixMode and 0b001_000_000) != 0) {
+                            try { outFile.setExecutable(true, false) } catch (_: Throwable) {}
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pass 2: materialize ALL POSIX symlinks (2 rounds for chained symlinks like libformw.so -> .6 -> .6.5)
+        for (round in 0 until 2) {
+            var remaining = 0
+            for ((relName, target) in symlinkEntries) {
+                val linkFile = File(targetDir, relName)
+                if (!linkFile.canonicalPath.startsWith(canonicalRoot)) continue
+                val ok = ensureSingleSymlinkOrCopy(linkFile, target, symlinkEntries, targetDir)
+                if (!ok) remaining++
+            }
+            if (remaining == 0) break
+        }
+    }
+
+    @Synchronized
+    internal fun repairPythonIfNeeded(context: Context, forceFullReextract: Boolean = false): Boolean {
+        val appCtx = context.applicationContext
         val nativeDir = appCtx.applicationInfo.nativeLibraryDir?.let { File(it) }
         val pyZip = nativeDir?.let { File(it, "libpython.zip.so") }
+        val pyDir = File(packagesRootDir(appCtx), "python")
+
+        if (!forceFullReextract && pyZip != null && pyZip.isFile && pyDir.isDirectory) {
+            verifyAndRepairZipSymlinksFromArchive(pyZip, pyDir)
+            val pySymlinksOk = verifyAndRepairRequiredSymlinks(packagesRootDir(appCtx), checkPython = true, checkFfmpeg = false)
+            if (pySymlinksOk && hasHealthyPythonZlib(appCtx) && hasCppSharedLib(appCtx)) {
+                return true
+            }
+        }
         if (pyZip == null || !pyZip.isFile || pyZip.length() < 1024L) {
             lastInitError = "libpython.zip.so missing from nativeLibraryDir"
             Log.e(TAG, "Python repair failed: path=${pyZip?.absolutePath}, expected=>=1024B, actual=missing")
             return false
         }
-        val pyDir = File(packagesRootDir(appCtx), "python")
         return try {
             deleteRecursivelyQuiet(pyDir)
             pyDir.mkdirs()
@@ -358,7 +659,7 @@ object SealYtDlpEngine {
             resetBundledLibCache()
             val ok = linksHealthy && hasHealthyPythonZlib(appCtx)
             if (ok) {
-                Log.i(TAG, "Python runtime + zlib + symlinks repaired cleanly from libpython.zip.so")
+                Log.i(TAG, "Python runtime + zlib + all symlinks repaired cleanly from libpython.zip.so")
                 lastInitError = null
                 isYtDlpReady = isRuntimeReady(appCtx)
             } else {
@@ -382,42 +683,6 @@ object SealYtDlpEngine {
             }
             target.delete()
         } catch (_: Exception) {}
-    }
-
-    private fun unzipPreservingSymlinks(zipFile: File, targetDir: File) {
-        try {
-            val cls = Class.forName("com.yausername.youtubedl_common.utils.ZipUtils")
-            val instance = cls.getField("INSTANCE").get(null)
-            val unzipMethod = cls.getMethod("unzip", File::class.java, File::class.java)
-            unzipMethod.invoke(instance, zipFile, targetDir)
-            return
-        } catch (e: Exception) {
-            Log.w(TAG, "ZipUtils reflection fallback to direct ZipInputStream: ${e.message}")
-        }
-        val canonicalRoot = targetDir.canonicalPath
-        java.util.zip.ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
-            var entry = zis.nextEntry
-            val buf = ByteArray(65536)
-            while (entry != null) {
-                val outFile = File(targetDir, entry.name)
-                if (outFile.canonicalPath.startsWith(canonicalRoot)) {
-                    if (entry.isDirectory) {
-                        outFile.mkdirs()
-                    } else {
-                        outFile.parentFile?.mkdirs()
-                        outFile.outputStream().use { out ->
-                            while (true) {
-                                val n = zis.read(buf)
-                                if (n <= 0) break
-                                out.write(buf, 0, n)
-                            }
-                        }
-                    }
-                }
-                zis.closeEntry()
-                entry = zis.nextEntry
-            }
-        }
     }
 
     /**
@@ -536,42 +801,54 @@ object SealYtDlpEngine {
      * applying any 16 KB WebP overrides, and ensuring `libc++_shared.so` is present.
      */
     @Synchronized
-    fun repairFfmpegIfNeeded(context: Context): Boolean {
+    fun repairFfmpegIfNeeded(context: Context, forceFullReextract: Boolean = false): Boolean {
         val appCtx = context.applicationContext
-        val ffSymlinksOk = verifyAndRepairRequiredSymlinks(packagesRootDir(appCtx), checkPython = false, checkFfmpeg = true)
-        if (ffSymlinksOk && hasExtractedFfmpegLibs(appCtx) && findBundledFfmpegBinary(appCtx) != null) {
+        val nativeDir = appCtx.applicationInfo.nativeLibraryDir?.let { File(it) }
+        val zipLib = nativeDir?.let { File(it, "libffmpeg.zip.so") }
+        val ffmpegDir = File(packagesRootDir(appCtx), "ffmpeg")
+
+        // Step 1: fast in-place manifest repair of ALL 55 POSIX symlinks in libffmpeg.zip.so (~20ms)
+        if (!forceFullReextract && zipLib != null && zipLib.isFile && ffmpegDir.isDirectory) {
+            verifyAndRepairZipSymlinksFromArchive(zipLib, ffmpegDir)
+            val ffSymlinksOk = verifyAndRepairRequiredSymlinks(packagesRootDir(appCtx), checkPython = false, checkFfmpeg = true)
             ensureCppSharedLib(appCtx)
             applyWebpOverridesFromNativeDir(appCtx)
-            if (hasCppSharedLib(appCtx)) {
+            if (ffSymlinksOk && hasExtractedFfmpegLibs(appCtx) && hasCppSharedLib(appCtx) && findBundledFfmpegBinary(appCtx) != null) {
+                resetBundledLibCache()
+                isFfmpegReady = true
                 return true
             }
         }
-        val nativeDir = appCtx.applicationInfo.nativeLibraryDir?.let { File(it) }
-        val zipLib = nativeDir?.let { File(it, "libffmpeg.zip.so") }
+
         if (zipLib == null || !zipLib.isFile || zipLib.length() < 1024L) {
             lastFfmpegError = "libffmpeg.zip.so missing from nativeLibraryDir (${nativeDir?.absolutePath ?: "null"})"
             Log.e(TAG, lastFfmpegError.orEmpty())
             return false
         }
-        val ffmpegDir = File(packagesRootDir(appCtx), "ffmpeg")
+
+        // Step 2: full clean two-pass extraction with POSIX symlink preservation + copy fallback
         return try {
             deleteRecursivelyQuiet(ffmpegDir)
             ffmpegDir.mkdirs()
             unzipPreservingSymlinks(zipLib, ffmpegDir)
+            verifyAndRepairZipSymlinksFromArchive(zipLib, ffmpegDir)
             val linksHealthy = verifyAndRepairRequiredSymlinks(packagesRootDir(appCtx), checkPython = false, checkFfmpeg = true)
             ensureCppSharedLib(appCtx)
             applyWebpOverridesFromNativeDir(appCtx)
             resetBundledLibCache()
-            val ok = linksHealthy && hasExtractedFfmpegLibs(appCtx) && hasCppSharedLib(appCtx)
+            val libsHealthy = hasExtractedFfmpegLibs(appCtx)
+            val cppHealthy = hasCppSharedLib(appCtx)
+            val ok = linksHealthy && libsHealthy && cppHealthy
             if (ok) {
                 lastFfmpegError = null
                 isFfmpegReady = findBundledFfmpegBinary(appCtx) != null
                 isFfmpegVerified = false
                 isYtDlpReady = isRuntimeReady(appCtx)
             } else {
+                val missing = REQUIRED_FFMPEG_SONAMES.filter { !isValidElfLibrary(File(ffmpegDir, "usr/lib/$it")) }
                 lastFfmpegError = when {
+                    missing.isNotEmpty() -> "FFmpeg missing ELF libs after repair: ${missing.joinToString(", ")}"
                     !linksHealthy -> "FFmpeg required symlinks missing or corrupted after extraction"
-                    !hasExtractedFfmpegLibs(appCtx) -> "FFmpeg shared libraries did not unpack cleanly"
                     else -> "libc++_shared.so missing for FFmpeg dynamic linker"
                 }
                 Log.e(TAG, lastFfmpegError.orEmpty())
@@ -584,7 +861,36 @@ object SealYtDlpEngine {
         }
     }
 
-    /** Runs a quick `libffmpeg.so -version` probe to confirm dynamic linking succeeds on this device. */
+    private fun runSingleFfmpegVersionProbe(context: Context, bin: File, timeoutMs: Long): Pair<Boolean, String> {
+        resetBundledLibCache()
+        val pb = ProcessBuilder(listOf(bin.absolutePath, "-version")).redirectErrorStream(true)
+        configureFfmpegEnvironment(context, pb)
+        val proc = pb.start()
+        val outText = StringBuilder()
+        val reader = Thread {
+            try {
+                proc.inputStream.bufferedReader().use { r ->
+                    val buf = CharArray(512)
+                    while (true) {
+                        val n = r.read(buf)
+                        if (n < 0) break
+                        if (outText.length < 1400) outText.append(buf, 0, n)
+                    }
+                }
+            } catch (_: Exception) {}
+        }.apply { isDaemon = true; start() }
+        waitForProcessWithTimeout(proc, timeoutMs, "FFmpeg -version probe")
+        try { reader.join(500L) } catch (_: InterruptedException) {}
+        val rawOut = outText.toString()
+        val ok = proc.exitValue() == 0 && rawOut.contains("ffmpeg version", ignoreCase = true)
+        return ok to if (ok) rawOut else "exit=${proc.exitValue()} ${rawOut.trim().take(240)}"
+    }
+
+    /**
+     * Runs a quick `libffmpeg.so -version` probe to confirm dynamic linking succeeds on this device.
+     * Automatically self-heals broken POSIX symlinks (e.g. `libavdevice.so.61 not found`, `exit=134`)
+     * and retries once after full two-pass re-extraction if needed.
+     */
     @Synchronized
     private fun verifyFfmpegExecutable(
         context: Context,
@@ -593,38 +899,37 @@ object SealYtDlpEngine {
     ): Boolean {
         if (isFfmpegVerified && !force) return true
         val bin = findBundledFfmpegBinary(context) ?: return false
-        if (!hasExtractedFfmpegLibs(context)) return false
+        if (!hasExtractedFfmpegLibs(context)) {
+            repairFfmpegIfNeeded(context, forceFullReextract = false)
+        }
         ensureCppSharedLib(context)
         applyWebpOverridesFromNativeDir(context)
         return try {
-            val pb = ProcessBuilder(listOf(bin.absolutePath, "-version")).redirectErrorStream(true)
-            configureFfmpegEnvironment(context, pb)
-            val proc = pb.start()
-            val outText = StringBuilder()
-            val reader = Thread {
-                try {
-                    proc.inputStream.bufferedReader().use { r ->
-                        val buf = CharArray(512)
-                        while (true) {
-                            val n = r.read(buf)
-                            if (n < 0) break
-                            if (outText.length < 1200) outText.append(buf, 0, n)
-                        }
-                    }
-                } catch (_: Exception) {}
-            }.apply { isDaemon = true; start() }
-            waitForProcessWithTimeout(proc, timeoutMs, "FFmpeg -version probe")
-            try { reader.join(500L) } catch (_: InterruptedException) {}
-            val rawOut = outText.toString()
-            val ok = proc.exitValue() == 0 && rawOut.contains("ffmpeg version", ignoreCase = true)
+            var (ok, detail) = runSingleFfmpegVersionProbe(context, bin, timeoutMs)
+            // Auto-heal dynamic linker crashes (missing libavdevice.so.61, stub symlinks, exit=134) automatically
+            if (!ok && (detail.contains("CANNOT LINK", ignoreCase = true) ||
+                    detail.contains("not found", ignoreCase = true) ||
+                    detail.contains("exit=134") ||
+                    detail.contains("exit=127"))
+            ) {
+                Log.w(TAG, "FFmpeg probe failed ($detail); running full two-pass symlink repair and retrying…")
+                if (repairFfmpegIfNeeded(context, forceFullReextract = true)) {
+                    resetBundledLibCache()
+                    val retry = runSingleFfmpegVersionProbe(context, bin, timeoutMs)
+                    ok = retry.first
+                    detail = retry.second
+                }
+            }
             if (ok) {
-                val firstLine = rawOut.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+                val firstLine = detail.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
                 ffmpegVersion = firstLine.take(160)
                 isFfmpegVerified = true
+                isFfmpegReady = true
                 lastFfmpegError = null
             } else {
                 isFfmpegVerified = false
-                lastFfmpegError = "FFmpeg probe exit=${proc.exitValue()} ${rawOut.trim().take(240)}"
+                isFfmpegReady = false
+                lastFfmpegError = "FFmpeg probe $detail"
                 Log.w(TAG, lastFfmpegError.orEmpty())
             }
             ok
@@ -751,23 +1056,8 @@ object SealYtDlpEngine {
                 return
             }
             if (!sessionUpdateAttempted.compareAndSet(false, true)) return
-            val prevVer = refreshYtDlpVersion(appCtx).ifBlank { "unknown" }
-            val status = YoutubeDL.getInstance().updateYoutubeDL(
-                appCtx,
-                YoutubeDL.UpdateChannel._STABLE
-            )
-            val newVer = refreshYtDlpVersion(appCtx).ifBlank { prevVer }
-            appCtx.getSharedPreferences(ENGINE_PREFS, Context.MODE_PRIVATE).edit()
-                .putLong(KEY_LAST_UPDATE_CHECK_MS, System.currentTimeMillis())
-                .apply()
-            if (status == YoutubeDL.UpdateStatus.DONE) {
-                lastUpdateChannel = "stable"
-                lastUpdateNote = "yt-dlp updated (stable · $newVer)"
-                Log.i(TAG, "Cold-start yt-dlp updated: $prevVer -> $newVer")
-            } else {
-                lastUpdateNote = "yt-dlp up to date (stable · $newVer)"
-                Log.i(TAG, "Cold-start yt-dlp already current: $newVer")
-            }
+            val res = updateYtDlp(appCtx, preferNightly = true, escalateToNightlyIfUpToDate = false)
+            Log.i(TAG, "Cold-start yt-dlp update check complete: ${res.message}")
         } catch (e: Throwable) {
             Log.w(TAG, "Cold-start yt-dlp update failed: ${e.message ?: e.javaClass.simpleName}")
         }
@@ -816,7 +1106,21 @@ object SealYtDlpEngine {
                 lastFfmpegError = e.message ?: e.javaClass.simpleName
                 Log.w(TAG, "FFmpeg module init warning: $lastFfmpegError")
             }
-            verifyAndRepairRequiredSymlinks(packagesRootDir(appCtx), checkPython = true, checkFfmpeg = true)
+            val nativeDir = appCtx.applicationInfo.nativeLibraryDir?.let { File(it) }
+            val pkgsRoot = packagesRootDir(appCtx)
+            nativeDir?.let { nd ->
+                val pyZip = File(nd, "libpython.zip.so")
+                val pyDir = File(pkgsRoot, "python")
+                if (pyZip.isFile && pyDir.isDirectory) {
+                    verifyAndRepairZipSymlinksFromArchive(pyZip, pyDir)
+                }
+                val ffZip = File(nd, "libffmpeg.zip.so")
+                val ffDir = File(pkgsRoot, "ffmpeg")
+                if (ffZip.isFile && ffDir.isDirectory) {
+                    verifyAndRepairZipSymlinksFromArchive(ffZip, ffDir)
+                }
+            }
+            verifyAndRepairRequiredSymlinks(pkgsRoot, checkPython = true, checkFfmpeg = true)
             ensureCppSharedLib(appCtx)
             applyWebpOverridesFromNativeDir(appCtx)
             if (!hasExtractedFfmpegLibs(appCtx) || !hasCppSharedLib(appCtx)) {
@@ -898,7 +1202,7 @@ object SealYtDlpEngine {
             opts.add("--http-chunk-size" to if (wantVideo) "10M" else "4M")
         }
         if (forceIpv4) {
-            opts.add("--force-ipv4" to null)
+            opts.add("-4" to null)
         }
         opts.add("--concurrent-fragments" to if (relaxedFormat) "4" else if (wantVideo) "6" else "4")
 
@@ -948,7 +1252,12 @@ object SealYtDlpEngine {
                 quality in 64..320 -> quality
                 else -> 320
             }
-            formatSelector = if (relaxedFormat) "bestaudio/best" else "bestaudio[ext=m4a]/bestaudio/best"
+            formatSelector = if (relaxedFormat) {
+                "bestaudio/best"
+            } else {
+                // Prefer the original audio track to avoid secondary dubbed or audio-description tracks
+                "bestaudio[format_note*=original][ext=m4a]/bestaudio[format_note*=original]/bestaudio[ext=m4a][language_preference>=0]/bestaudio[ext=m4a]/bestaudio/best"
+            }
             if (!omitFormatSelector) {
                 opts.add("-f" to formatSelector)
             }
@@ -1160,30 +1469,34 @@ object SealYtDlpEngine {
         val defaultPlans = if (isYouTube) {
             when {
                 hasManualPoToken -> listOf(
-                    AttemptPlan("pot_direct_fast", "yt-dlp Fast$potTag", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = hasAuthCookies, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
-                    AttemptPlan("yt_direct_vr_tv", "yt-dlp Fast Direct", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,tv;player_skip=webpage,configs", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
-                    AttemptPlan("yt_direct_vr_ios", "yt-dlp Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless;player_skip=webpage,configs", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
-                    AttemptPlan("yt_native_ejs", "yt-dlp Native EJS", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = hasAuthCookies, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false),
-                    AttemptPlan("yt_fallback_safari", "yt-dlp Compatibility", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_simply,web_safari,mweb,web_embedded", omitExtractorArgs = false, omitFormatSelector = true, useCookies = hasAuthCookies, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
+                    AttemptPlan("pot_direct_fast", "yt-dlp Fast$potTag", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = hasAuthCookies, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_direct_vr_tv", "yt-dlp Android VR / TV", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,tv,default", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_tv_embedded", "yt-dlp TV Embedded", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=tv_embedded,android_vr,web_embedded", omitExtractorArgs = false, omitFormatSelector = false, useCookies = hasAuthCookies, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_direct_vr_ios", "yt-dlp Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_native_ejs", "yt-dlp Native EJS", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = hasAuthCookies, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
+                    AttemptPlan("yt_fallback_safari", "yt-dlp Compatibility", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_simply,web_embedded,web_safari,mweb", omitExtractorArgs = false, omitFormatSelector = true, useCookies = hasAuthCookies, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true)
                 )
                 hasAuthCookies -> listOf(
-                    AttemptPlan("yt_direct_vr_tv", "yt-dlp Fast Direct", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,tv;player_skip=webpage,configs", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
-                    AttemptPlan("yt_auth_native", "yt-dlp Authenticated Fast", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
-                    AttemptPlan("yt_direct_vr_ios", "yt-dlp Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless;player_skip=webpage,configs", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
-                    AttemptPlan("yt_auth_compat", "yt-dlp Compatibility", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_simply,web_safari,mweb,web", omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
+                    AttemptPlan("yt_direct_vr_tv", "yt-dlp Android VR / TV", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,tv,default", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_auth_native", "yt-dlp Authenticated Fast", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_auth_tv_embedded", "yt-dlp TV Embedded (Signed-In)", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=tv_embedded,web_embedded,mweb", omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_direct_vr_ios", "yt-dlp Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_auth_compat", "yt-dlp Compatibility", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_simply,web_embedded,web_safari,mweb", omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true)
                 )
                 hasFreshPoToken -> listOf(
-                    AttemptPlan("pot_direct_fast", "yt-dlp Fast$potTag", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
-                    AttemptPlan("yt_direct_vr_tv", "yt-dlp Fast Direct", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,tv;player_skip=webpage,configs", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
-                    AttemptPlan("yt_direct_vr_ios", "yt-dlp Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless;player_skip=webpage,configs", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
-                    AttemptPlan("yt_native_ejs", "yt-dlp Native EJS", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false),
-                    AttemptPlan("yt_fallback_safari", "yt-dlp Compatibility", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_simply,web_safari,mweb,web_embedded", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
+                    AttemptPlan("pot_direct_fast", "yt-dlp Fast$potTag", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_direct_vr_tv", "yt-dlp Android VR / TV", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,tv,default", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_tv_embedded", "yt-dlp TV Embedded", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=tv_embedded,android_vr,web_embedded", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_direct_vr_ios", "yt-dlp Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_native_ejs", "yt-dlp Native EJS", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
+                    AttemptPlan("yt_fallback_safari", "yt-dlp Compatibility", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_simply,web_embedded,web_safari,mweb", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true)
                 )
                 else -> listOf(
-                    AttemptPlan("yt_direct_vr_tv", "yt-dlp Fast Direct", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,tv;player_skip=webpage,configs", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
-                    AttemptPlan("yt_direct_vr_ios", "yt-dlp Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless;player_skip=webpage,configs", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
-                    AttemptPlan("yt_native_default", "yt-dlp Native Fast", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = false),
-                    AttemptPlan("yt_fallback_safari", "yt-dlp Compatibility", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_simply,web_safari,mweb,web_embedded", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = false)
+                    AttemptPlan("yt_direct_vr_tv", "yt-dlp Android VR / TV", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,tv,default", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_tv_embedded", "yt-dlp TV Embedded", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=tv_embedded,android_vr,web_embedded", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_direct_vr_ios", "yt-dlp Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_native_default", "yt-dlp Native Fast", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_fallback_safari", "yt-dlp Compatibility", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_simply,web_embedded,web_safari,mweb", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true)
                 )
             }
         } else {
@@ -1452,29 +1765,33 @@ object SealYtDlpEngine {
                     errLower.contains("format is not available") ||
                     errLower.contains("po token") ||
                     errLower.contains("login_required")
-                if (isYouTube && needsFreshPoToken && !mintedMidCascade && activeTokenBundle?.isFresh() != true) {
+                if (isYouTube && needsFreshPoToken && !mintedMidCascade && !hasManualPoToken) {
                     mintedMidCascade = true
-                    onProgress(11, "Minting per-video BotGuard PO Token…")
+                    // Discard any stale/poisoned auto PO Token so the next attempt never reuses a 403 token
+                    PoTokenManager.invalidateAutoToken(context)
+                    activeTokenBundle = null
+                    onProgress(11, "Refreshing per-video BotGuard PO Token…")
                     activeTokenBundle = PoTokenManager.mintForVideoBlocking(
                         context = context,
                         client = YouTubeGatewayClient.defaultClient,
                         videoId = ytVideoId,
-                        timeoutMs = 8_500L
+                        timeoutMs = 9_500L
                     )
                     cookiesFile = PoTokenManager.exportYouTubeCookiesFile(workDir, context.filesDir)
+                    val refreshedHasAuth = cookiesFile != null && PoTokenManager.hasAuthenticatedYouTubeCookies()
                     // Immediately execute a PO Token attempt bound to this videoId!
-                    if (activeTokenBundle.isFresh()) {
+                    if (activeTokenBundle?.isFresh() == true) {
                         val freshPotPlan = AttemptPlan(
                             id = "pot_mid_cascade",
-                            label = "yt-dlp Fast + PO Token",
+                            label = "yt-dlp Fast + Fresh PO Token",
                             relaxedFormat = false,
                             overrideExtractorArgs = null,
                             omitExtractorArgs = false,
                             omitFormatSelector = false,
-                            useCookies = hasAuthCookies,
+                            useCookies = refreshedHasAuth,
                             useFfmpeg = hasFfmpeg,
                             enableRemoteEjs = true,
-                            forceIpv4 = false
+                            forceIpv4 = true
                         )
                         try {
                             return runSingleAttempt("pot_fresh", freshPotPlan)
@@ -1566,7 +1883,7 @@ object SealYtDlpEngine {
 
         val defaultCascade = if (isYt) {
             listOf(
-                "android_vr" to "youtube:player_client=android_vr,tv;player_skip=webpage,configs",
+                "android_vr" to "youtube:player_client=android_vr,tv",
                 "pot_token" to PoTokenManager.buildYtDlpExtractorArgs(tokenBundle),
                 "tv_safari" to "youtube:player_client=tv_simply,web_safari",
                 "default" to null
@@ -1581,7 +1898,6 @@ object SealYtDlpEngine {
         ) { it.first }
 
         val probeClient = YouTubeGatewayClient.buildClient(proxyUrl)
-        val jsRuntimeArg = findBundledJsRuntime(context)?.let { (name, bin) -> "$name:${bin.absolutePath}" }
         var unverifiedFallback: ResolvedStream? = null
 
         for ((planId, extractorArgs) in extractorCascade) {
@@ -1592,6 +1908,7 @@ object SealYtDlpEngine {
                     addOption("--no-playlist")
                     addOption("--no-warnings")
                     addOption("--no-check-formats")
+                    if (isYt) addOption("-4")
                     addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
                     addOption("--print", "%(title)s")
                     addOption("--print", "%(http_headers.User-Agent)s")
@@ -1695,7 +2012,6 @@ object SealYtDlpEngine {
         }
         val cookieWorkDir = File(context.cacheDir, "tb_cinema_cookies").apply { mkdirs() }
         val cookiesFile = if (isYt) PoTokenManager.exportYouTubeCookiesFile(cookieWorkDir, context.filesDir) else null
-        val jsRuntimeArg = findBundledJsRuntime(context)?.let { (name, bin) -> "$name:${bin.absolutePath}" }
         val hCap = maxHeight.coerceIn(360, 2160)
 
         data class VideoPlan(val id: String, val args: String?, val format: String, val cookieless: Boolean, val ejs: Boolean)
@@ -1703,7 +2019,7 @@ object SealYtDlpEngine {
             listOf(
                 VideoPlan(
                     "vr_ios_mux",
-                    "youtube:player_client=android_vr,ios;player_skip=webpage,configs",
+                    "youtube:player_client=android_vr,ios",
                     "b[height<=$hCap][ext=mp4]/b[ext=mp4]/bv*[height<=$hCap][ext=mp4]+ba[ext=m4a]/b",
                     cookieless = true,
                     ejs = false
@@ -1736,6 +2052,7 @@ object SealYtDlpEngine {
                     addOption("--no-playlist")
                     addOption("--no-warnings")
                     addOption("--no-check-formats")
+                    if (isYt) addOption("-4")
                     // Only purge yt-dlp signature cache on retry plans so first attempt stays fast
                     if (planIdx > 0) addOption("--rm-cache-dir")
                     addOption("-f", plan.format)
@@ -1927,13 +2244,19 @@ object SealYtDlpEngine {
 
     /** Collects `LD_LIBRARY_PATH` in exact priority order: ffmpeg usr/lib -> python usr/lib -> discovered .so dirs -> nativeLibraryDir. */
     private fun collectBundledLibPaths(context: Context): String {
-        cachedBundledLibPaths?.takeIf { it.isNotEmpty() }?.let { return it }
         val appCtx = context.applicationContext
+        val ffNoBackup = File(appCtx.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
+        val ffFiles = File(appCtx.filesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
+        cachedBundledLibPaths?.takeIf { cached ->
+            cached.isNotEmpty() &&
+                ((ffNoBackup.isDirectory && isValidElfLibrary(File(ffNoBackup, "libavdevice.so.61")) && cached.contains(ffNoBackup.absolutePath)) ||
+                    (ffFiles.isDirectory && isValidElfLibrary(File(ffFiles, "libavdevice.so.61")) && cached.contains(ffFiles.absolutePath)))
+        }?.let { return it }
         val dirs = LinkedHashSet<String>()
         val explicitDirs = listOf(
-            File(appCtx.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib"),
+            ffNoBackup,
             File(appCtx.noBackupFilesDir, "youtubedl-android/packages/python/usr/lib"),
-            File(appCtx.filesDir, "youtubedl-android/packages/ffmpeg/usr/lib"),
+            ffFiles,
             File(appCtx.filesDir, "youtubedl-android/packages/python/usr/lib")
         )
         for (d in explicitDirs) {
@@ -3070,13 +3393,15 @@ object SealYtDlpEngine {
         val libsOk = cachedFfmpegLibsOk
         val cppOk = cachedCppOk
         val resolvedYtVer = ytDlpVersion.ifBlank { refreshYtDlpVersion(context) }
+        val resolvedFfmpegReady = isFfmpegVerified || (isFfmpegReady && binPath.isNotEmpty() && libsOk && cppOk && lastFfmpegError.isNullOrBlank())
         return JSONObject()
             .put("ytDlpReady", isYtDlpReady)
             .put("ytDlpVersion", resolvedYtVer)
             .put("updateChannel", lastUpdateChannel)
             .put("jsRuntime", jsRuntime)
-            .put("ffmpegReady", (isFfmpegReady || (binPath.isNotEmpty() && libsOk && cppOk)))
+            .put("ffmpegReady", resolvedFfmpegReady)
             .put("ffmpegVerified", isFfmpegVerified)
+            .put("ffmpegLibsOk", libsOk)
             .put("ffmpegVersion", ffmpegVersion)
             .put("cppSharedReady", cppOk)
             .put("ffmpegPath", binPath)

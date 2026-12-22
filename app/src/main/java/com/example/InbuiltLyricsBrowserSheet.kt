@@ -9,7 +9,9 @@ import android.net.Uri
 import android.view.Gravity
 import android.view.ViewGroup
 import android.view.Window
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -20,10 +22,14 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 
 /**
  * Inbuilt ARMAC-O Lyrics Browser modal that runs directly inside the app while music keeps playing.
@@ -41,16 +47,17 @@ object InbuiltLyricsBrowserSheet {
         queryHint: String,
         rawTitle: String,
         rawArtist: String,
+        trackUri: String? = null,
         onLyricsCaptured: (LyricsHarshEngine.LyricsResult) -> Unit
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
         try { activeDialog?.dismiss() } catch (_: Throwable) {}
 
-        val parsed = LyricsHarshEngine.parseTrackQuery(rawTitle, rawArtist)
-        val cleanQuery = queryHint.trim().ifBlank {
-            listOf(parsed.cleanTitle, parsed.cleanArtist).filter { it.isNotBlank() }.joinToString(" ")
-        }.ifBlank { "song lyrics" }
-        val lyricsSearch = if (cleanQuery.contains("lyrics", ignoreCase = true)) cleanQuery else "$cleanQuery lyrics"
+        val mainName = LyricsHarshEngine.extractMainSongName(
+            queryHint.trim().ifBlank { rawTitle },
+            rawArtist
+        ).ifBlank { "song" }
+        val lyricsSearch = if (mainName.contains("lyrics", ignoreCase = true)) mainName else "$mainName lyrics full"
         val encoded = try { URLEncoder.encode(lyricsSearch, "UTF-8") } catch (_: Exception) { lyricsSearch }
 
         val theme = LiquidThemePalette.forContext(activity)
@@ -110,7 +117,7 @@ object InbuiltLyricsBrowserSheet {
             maxLines = 1
         }
         val subtitleTv = TextView(activity).apply {
-            text = "🛡 ARMAC-O Ad Shield · $cleanQuery"
+            text = "Direct mode · $lyricsSearch"
             setTextColor(Color.parseColor("#94A3B8"))
             textSize = 11f
             maxLines = 1
@@ -162,13 +169,26 @@ object InbuiltLyricsBrowserSheet {
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             settings.allowFileAccess = false
             settings.allowContentAccess = false
+            // Standard mobile Chrome UA without "; wv" marker prevents unnecessary bot challenges
+            val defaultUa = settings.userAgentString.orEmpty()
+            if (defaultUa.isNotBlank()) {
+                settings.userAgentString = defaultUa
+                    .replace(Regex(";\\s*wv\\b"), "")
+                    .replace(Regex("\\s+Version/\\d+\\.\\d+"), "")
+                    .trim()
+            }
+            try {
+                val cm = CookieManager.getInstance()
+                cm.setAcceptCookie(true)
+                cm.setAcceptThirdPartyCookies(this, true)
+            } catch (_: Throwable) {}
         }
 
         val providers = listOf(
             "Google" to "https://www.google.com/search?q=$encoded",
             "DuckDuckGo" to "https://duckduckgo.com/?q=$encoded",
-            "Genius" to "https://genius.com/search?q=${try { URLEncoder.encode(cleanQuery, "UTF-8") } catch (_: Exception) { cleanQuery }}",
-            "Bollywood" to "https://www.google.com/search?q=${try { URLEncoder.encode("$cleanQuery lyrics site:lyricsmint.com OR site:genius.com OR site:jiosaavn.com", "UTF-8") } catch (_: Exception) { encoded }}"
+            "Genius" to "https://genius.com/search?q=${try { URLEncoder.encode(mainName, "UTF-8") } catch (_: Exception) { mainName }}",
+            "Bollywood" to "https://www.google.com/search?q=${try { URLEncoder.encode("$mainName lyrics full site:lyricsmint.com OR site:genius.com OR site:jiosaavn.com", "UTF-8") } catch (_: Exception) { encoded }}"
         )
 
         providers.forEach { (label, url) ->
@@ -201,6 +221,10 @@ object InbuiltLyricsBrowserSheet {
             }
         }
 
+        val sheetScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        var autoSwitchedFromBlock = false
+        val fallbackSearchUrl = providers[1].second // DuckDuckGo lyrics search (rarely blocks mobile WebView)
+
         var btnExtractRef: Button? = null
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -209,23 +233,67 @@ object InbuiltLyricsBrowserSheet {
                 return scheme != "https" && scheme != "http"
             }
 
-            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                val reqUrl = request?.url?.toString() ?: return null
-                if (UBlockLiteEngine.evaluateRequest(reqUrl).blocked) {
-                    UBlockLiteEngine.recordBlocked(activity, 1)
-                    return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?
+            ) {
+                super.onReceivedHttpError(view, request, errorResponse)
+                val isMain = request?.isForMainFrame == true
+                val status = errorResponse?.statusCode ?: 0
+                val host = request?.url?.host?.lowercase().orEmpty()
+                if (isMain && (status == 403 || status == 429 || status == 503) && !autoSwitchedFromBlock) {
+                    autoSwitchedFromBlock = true
+                    val label = if (host.contains("genius")) "Genius" else "Site"
+                    Toast.makeText(
+                        activity,
+                        "$label blocked this network ($status) — opening direct search.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    view?.post { view.loadUrl(fallbackSearchUrl) }
                 }
-                return null
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame == true && !autoSwitchedFromBlock) {
+                    autoSwitchedFromBlock = true
+                    Toast.makeText(
+                        activity,
+                        "Page could not load — switching to direct lyrics search.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    view?.post { view.loadUrl(fallbackSearchUrl) }
+                }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                val isGenius = url?.contains("genius.com", ignoreCase = true) == true
+                if (isGenius && !autoSwitchedFromBlock) {
+                    view?.evaluateJavascript(BLOCK_PAGE_DETECTOR_JS) { blockedRaw ->
+                        val isBlocked = blockedRaw?.contains("true", ignoreCase = true) == true
+                        if (isBlocked && !autoSwitchedFromBlock) {
+                            autoSwitchedFromBlock = true
+                            Toast.makeText(
+                                activity,
+                                "Genius bot check detected — switching to direct search or use AI Lyrics.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            view.loadUrl(fallbackSearchUrl)
+                        }
+                    }
+                }
                 view?.evaluateJavascript(DOM_LYRICS_EXTRACTOR_JS) { rawJson ->
                     val found = parseEvaluatedJsString(rawJson)
                     if (found.length >= 90) {
-                        btnExtractRef?.text = "⚡ Lyrics Ready — Tap to Import to Player"
+                        btnExtractRef?.text = "⚡ Import Lyrics"
                     } else {
-                        btnExtractRef?.text = "⚡ Extract & Show Lyrics in Player"
+                        btnExtractRef?.text = "⚡ Extract"
                     }
                 }
             }
@@ -242,9 +310,9 @@ object InbuiltLyricsBrowserSheet {
         }
 
         val btnExtract = Button(activity).apply {
-            text = "⚡ Extract & Show Lyrics in Player"
+            text = "⚡ Extract"
             isAllCaps = false
-            textSize = 13.5f
+            textSize = 13f
             setTextColor(Color.parseColor("#04131E"))
             background = pillBg(accent, Color.parseColor("#99FFFFFF"), 14)
             minHeight = dp(48)
@@ -283,11 +351,72 @@ object InbuiltLyricsBrowserSheet {
             }
         }
         btnExtractRef = btnExtract
-        bottomBar.addView(btnExtract, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+
+        val btnAiLyrics = Button(activity).apply {
+            text = "✨ AI Lyrics"
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            background = pillBg(Color.parseColor("#2A1B4E"), LiquidThemePalette.withAlpha(accent, 170), 14)
+            minHeight = dp(48)
+            minimumHeight = dp(48)
+            setOnClickListener {
+                isEnabled = false
+                text = "Transcribing…"
+                sheetScope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        GeminiLyricsEngine.transcribeLyrics(
+                            context = activity,
+                            rawTitle = rawTitle,
+                            rawArtist = rawArtist,
+                            trackUri = trackUri
+                        )
+                    }
+                    isEnabled = true
+                    text = "✨ AI Lyrics"
+                    when (result) {
+                        is GeminiLyricsEngine.TranscriptionResult.Success -> {
+                            val p = result.payload
+                            if (p.error.isNullOrBlank() && p.lyrics.isNotBlank()) {
+                                val textWithNotice = if (p.lyrics.contains("©")) p.lyrics else "${p.lyrics}\n\n${p.copyright}"
+                                val saved = LyricsHarshEngine.LyricsResult(
+                                    ok = true,
+                                    plainLyrics = textWithNotice,
+                                    title = p.title,
+                                    artist = p.artist,
+                                    source = "Gemini AI · ${p.confidence.replaceFirstChar { it.uppercase() }}",
+                                    isSynced = false
+                                )
+                                Toast.makeText(activity, "Lyrics transcribed with Gemini AI!", Toast.LENGTH_SHORT).show()
+                                onLyricsCaptured(saved)
+                                dialog.dismiss()
+                            } else {
+                                Toast.makeText(
+                                    activity,
+                                    p.error ?: "No lyrics could be transcribed from this track.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                        is GeminiLyricsEngine.TranscriptionResult.Error -> {
+                            Toast.makeText(activity, result.message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        }
+
+        bottomBar.addView(btnExtract, LinearLayout.LayoutParams(0, dp(48), 1.15f).apply {
+            setMargins(0, 0, dp(6), 0)
+        })
+        bottomBar.addView(btnAiLyrics, LinearLayout.LayoutParams(0, dp(48), 0.95f).apply {
+            setMargins(dp(6), 0, 0, 0)
+        })
         root.addView(bottomBar)
 
         dialog.setContentView(root)
         dialog.setOnDismissListener {
+            sheetScope.cancel()
             try {
                 webView.stopLoading()
                 webView.destroy()
@@ -376,6 +505,21 @@ object InbuiltLyricsBrowserSheet {
           } catch (e) {
             return '';
           }
+        })();
+    """.trimIndent()
+    private val BLOCK_PAGE_DETECTOR_JS = """
+        (function() {
+          try {
+            var t = ((document.title || '') + ' ' + ((document.body && document.body.innerText) || '').slice(0, 800)).toLowerCase();
+            return (
+              t.indexOf('just a moment') !== -1 ||
+              t.indexOf('checking your browser') !== -1 ||
+              t.indexOf('sorry, you have been blocked') !== -1 ||
+              t.indexOf('attention required') !== -1 ||
+              t.indexOf('enable javascript and cookies to continue') !== -1 ||
+              t.indexOf('access denied') !== -1
+            );
+          } catch (e) { return false; }
         })();
     """.trimIndent()
 }

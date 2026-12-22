@@ -344,7 +344,17 @@ object GeminiMusicEngine {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Gemini music generation failed", e)
-            GenerationResult.Error(e.localizedMessage ?: "Gemini music generation failed.", status)
+            GenerationResult.Error(formatAiError(e, "Gemini music generation failed."), status)
+        }
+    }
+
+    private fun formatAiError(e: Exception, fallback: String): String {
+        val raw = e.localizedMessage ?: e.message.orEmpty()
+        val low = raw.lowercase()
+        return if ("app check" in low || "firebaseappcheck" in low || ("403" in low && "token" in low)) {
+            "App Check token invalid. Run a registered build with Firebase App Check configured."
+        } else {
+            raw.ifBlank { fallback }
         }
     }
 
@@ -435,7 +445,7 @@ object GeminiMusicEngine {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Gemini song upgrade failed", e)
-            UpgradeResult.Error(e.localizedMessage ?: "Gemini song upgrade failed.", status)
+            UpgradeResult.Error(formatAiError(e, "Gemini song upgrade failed."), status)
         }
     }
 

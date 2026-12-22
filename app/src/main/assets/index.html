@@ -796,19 +796,42 @@ body {
 }
 
 
-/* ======================== ANDROID 7.1 GPU & VRAM ANTI-BLANKING GUARD ======================== */
+/* ======================== TURBO GPU & LOW-VRAM COMPOSITING ENGINE ======================== */
+html.android7-gpu-guard *,
+html.android7-gpu-guard *::before,
+html.android7-gpu-guard *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
 html.android7-gpu-guard .studio-panel,
 html.android7-gpu-guard .sl-system-prompt,
 html.android7-gpu-guard .sl-system-modal-card,
 html.android7-gpu-guard #v01MiniPlayer,
 html.android7-gpu-guard #v01BottomBarWrap nav,
+html.android7-gpu-guard .tb-lyrics-stage,
+html.android7-gpu-guard .tb-upnext-stage,
+html.android7-gpu-guard .v01-conv-card,
 html.android7-gpu-guard #dropHint {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
+  background-color: rgba(10, 14, 24, 0.90) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36) !important;
+}
+html.light-theme.android7-gpu-guard .tb-lyrics-stage,
+html.light-theme.android7-gpu-guard .tb-upnext-stage,
+html.light-theme.android7-gpu-guard #v01MiniPlayer,
+html.light-theme.android7-gpu-guard #v01BottomBarWrap nav {
+  background-color: rgba(18, 30, 62, 0.92) !important;
 }
 html.android7-gpu-guard #bgfx,
-html.android7-gpu-guard #nova {
+html.android7-gpu-guard #nova,
+html.android7-gpu-guard .tb-aero-backdrop {
   display: none !important;
+}
+html.android7-gpu-guard .tb-sublogo {
+  filter: none !important;
+  will-change: auto !important;
+}
+html.android7-gpu-guard .v01-yt-card {
+  transition: none !important;
 }
 
 
@@ -1684,12 +1707,20 @@ html.low-ram-guard *::after {
             <span id="tbLyricsStageMeta" class="tb-lyrics-meta truncate">Synced Lyrics</span>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" id="btnTbLyricsAi" class="tb-lyrics-tool-btn inline-flex items-center justify-center" title="Transcribe Lyrics with Gemini AI" aria-label="Transcribe Lyrics with Gemini AI">✨</button>
             <button type="button" id="btnTbLyricsBrowser" class="tb-lyrics-tool-btn inline-flex items-center justify-center" title="Search &amp; Extract Lyrics in Inbuilt Browser" aria-label="Inbuilt Lyrics Browser"><svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-globe"/></svg></button>
             <button type="button" id="btnTbLyricsRefresh" class="tb-lyrics-tool-btn" title="Reload Lyrics" aria-label="Reload Lyrics">↻</button>
             <button type="button" id="btnTbLyricsEdit" class="tb-lyrics-tool-btn inline-flex items-center justify-center" title="Paste or Edit LRC" aria-label="Edit Lyrics"><svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-edit"/></svg></button>
             <button type="button" id="btnTbLyricsImport" class="tb-lyrics-tool-btn inline-flex items-center justify-center" title="Import .lrc File" aria-label="Import LRC file"><svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-file"/></svg></button>
             <input type="file" id="tbLyricsFileInput" accept=".lrc,.txt,text/plain" class="hidden" aria-label="Import synced lyrics file" />
           </div>
+        </div>
+        <div id="tbLyricFontStrip" class="tb-lyric-font-strip" role="group" aria-label="Lyrics handwriting style">
+          <button type="button" class="tb-lyric-font-chip is-active" data-lyric-font="running" aria-pressed="true">Running</button>
+          <button type="button" class="tb-lyric-font-chip" data-lyric-font="calligraphy" aria-pressed="false">Calligraphy</button>
+          <button type="button" class="tb-lyric-font-chip" data-lyric-font="script" aria-pressed="false">Script</button>
+          <button type="button" class="tb-lyric-font-chip" data-lyric-font="editorial" aria-pressed="false">Editorial</button>
+          <button type="button" class="tb-lyric-font-chip" data-lyric-font="clean" aria-pressed="false">Clean</button>
         </div>
         <div id="tbLyricsStageBody" class="tb-lyrics-scroll"></div>
         <div id="tbLyricsEditorPane" class="tb-lyrics-editor hidden">
@@ -2207,6 +2238,34 @@ html.low-ram-guard *::after {
           <button type="button" id="btnV01PreviewStream" class="daw-btn daw-btn-gold px-2.5 py-1.5 text-[10px] font-extrabold shrink-0">▶ STREAM</button>
         </div>
       </div>
+
+      <!-- YouTube Subtitles / Captions Downloader (SRT / VTT / LRC / TXT) -->
+      <details id="v01SubtitlesBox" class="tb-sub-panel">
+        <summary class="cursor-pointer select-none text-[10.5px] mono font-bold tracking-wider text-sky-300 flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-1.5"><svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-book"/></svg><span>YOUTUBE SUBTITLES (SRT · VTT · LRC · TXT)</span></span>
+          <span id="v01SubCountBadge" class="text-[9px] text-slate-400">CC Ready</span>
+        </summary>
+        <div class="mt-2.5 flex flex-col gap-2">
+          <div class="grid grid-cols-4 gap-1.5" id="v01SubFmtPills" role="group" aria-label="Subtitle format">
+            <button type="button" class="tb-sub-fmt-pill is-active" data-sub-fmt="srt">SRT</button>
+            <button type="button" class="tb-sub-fmt-pill" data-sub-fmt="vtt">VTT</button>
+            <button type="button" class="tb-sub-fmt-pill" data-sub-fmt="lrc">LRC</button>
+            <button type="button" class="tb-sub-fmt-pill" data-sub-fmt="txt">TXT</button>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <select id="v01SubLangSelect" aria-label="Subtitle language" class="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-[11px] mono text-cyan-200 outline-none focus:border-sky-400">
+              <option value="auto" selected>Auto (Best Human / English / Hindi)</option>
+            </select>
+            <button type="button" id="btnV01SubFetchList" class="daw-btn daw-btn-blue px-2.5 py-2 text-[10px] font-bold shrink-0">SCAN CC</button>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" id="btnV01SubDownload" class="daw-btn daw-btn-emerald flex-1 py-2 px-3 text-[10.5px] font-extrabold inline-flex items-center justify-center gap-1.5"><svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-file"/></svg><span>DOWNLOAD SUBTITLES</span></button>
+            <button type="button" id="btnV01SubLoadLyrics" class="hidden daw-btn daw-btn-gold py-2 px-2.5 text-[10px] font-bold">LYRICS</button>
+            <button type="button" id="btnV01SubShare" class="hidden daw-btn daw-btn-blue py-2 px-2.5 text-[10px] font-bold">SHARE</button>
+          </div>
+          <p id="v01SubStatus" class="text-[9.5px] mono text-slate-300 leading-snug">Paste a YouTube link above or tap CC on any video to fetch &amp; save captions.</p>
+        </div>
+      </details>
 
       <label id="v01NameWrap" class="flex flex-col gap-1 text-[10px] text-slate-400">Output file name <span class="text-slate-500">(optional · extension added automatically)</span>
         <input id="v01OutputName" type="text" aria-label="Optional output file name" maxlength="90" autocomplete="off" placeholder="Auto-detect original track title" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs mono text-white outline-none focus:border-emerald-400">
@@ -3397,8 +3456,8 @@ html.low-ram-guard *::after {
       <div class="tb-settings-subcard">
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <div class="text-xs font-bold text-slate-100">Auto-Mix Library Songs (Default OFF)</div>
-            <div class="text-[10px] text-slate-400">Off plays instantly · On loads &amp; mixes every song in Studio DAW</div>
+            <div class="text-xs font-bold text-slate-100">Auto-Mix Library Songs</div>
+            <div class="text-[10px] text-slate-400">Off: instant playback · On: instant stream + Studio mix</div>
           </div>
           <label class="relative inline-flex items-center cursor-pointer shrink-0">
             <input type="checkbox" id="chkAutoMixLocalAudio" class="sr-only peer" aria-label="Auto-mix local audio">
@@ -3427,7 +3486,8 @@ html.low-ram-guard *::after {
           </div>
           <span id="settingsUbolBadge" class="tb-settings-sec-pill mono">OPTIMAL</span>
         </div>
-        <div class="grid grid-cols-3 gap-1.5">
+        <div class="grid grid-cols-4 gap-1.5">
+          <button type="button" data-settings-ubol="off" class="tb-seg-btn">Off</button>
           <button type="button" data-settings-ubol="basic" class="tb-seg-btn">Basic</button>
           <button type="button" data-settings-ubol="optimal" class="tb-seg-btn is-active">Optimal</button>
           <button type="button" data-settings-ubol="complete" class="tb-seg-btn">Complete</button>
@@ -3498,6 +3558,14 @@ html.low-ram-guard *::after {
             <button id="btnTestCorsGateways" type="button" class="daw-btn daw-btn-blue py-1.5 px-2 text-[10px] font-bold inline-flex items-center justify-center gap-1"><svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-bolt"/></svg><span>TEST GATEWAYS</span></button>
             <button id="btnCopyCloudflareWorker" type="button" class="daw-btn daw-btn-gold py-1.5 px-2 text-[10px] font-bold inline-flex items-center justify-center gap-1"><svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-clip"/></svg><span>COPY WORKER</span></button>
           </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          <button id="btnSettingsPrivateBrowser" type="button" class="daw-btn daw-btn-blue w-full py-2 px-3 text-[10.5px] font-extrabold inline-flex items-center justify-center gap-1.5"><svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-lock"/></svg><span>PRIVATE BROWSER (ZERO FOOTPRINT)</span></button>
+          <button id="btnSettingsLauncherIcons" type="button" class="daw-btn daw-btn-emerald w-full py-2 px-3 text-[10.5px] font-extrabold inline-flex items-center justify-center gap-1.5"><svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-globe"/></svg><span>APP ICONS (BROWSER &amp; YOUTUBE SHORTCUTS)</span></button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          <button id="btnSettingsStudioHub" type="button" class="daw-btn daw-btn-gold w-full py-2 px-3 text-[10.5px] font-extrabold inline-flex items-center justify-center gap-1.5"><svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-bolt"/></svg><span>STUDIO HUB (QUEUE · LIBRARY · HEALTH)</span></button>
+          <button id="btnSettingsFaq" type="button" class="daw-btn daw-btn-emerald w-full py-2 px-3 text-[10.5px] font-extrabold inline-flex items-center justify-center gap-1.5"><svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-book"/></svg><span>SUPPORT &amp; FAQ (GOT A PROBLEM?)</span></button>
         </div>
         <div class="flex flex-wrap gap-1.5">
           <button id="btnSettingsBackPortal" type="button" class="daw-btn daw-btn-emerald flex-1 py-1.5 px-2.5 text-[10px] font-bold inline-flex items-center justify-center gap-1"><svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-cinema"/></svg><span>OPENING SCREEN</span></button>
@@ -3866,17 +3934,7 @@ html.low-ram-guard *::after {
       <div class="splash-brand-kicker mono text-[9px] sm:text-[10px] font-bold tracking-[0.35em]">ARMACO MG</div>
       <div class="splash-mark-stage">
         <div id="sonicRingHost" class="absolute inset-0 flex items-center justify-center pointer-events-none"></div>
-        <svg id="splashLogo" class="w-44 sm:w-56 cinema-logo-glow transition-transform duration-500 hover:scale-105" viewBox="0 0 200 110" aria-label="MG logo">
-          <defs>
-            <linearGradient id="gSilver"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#94A3B8"/></linearGradient>
-            <linearGradient id="gGold" x1="0" y1="0" x2="1" y2="1">
-              <stop id="gGoldStop0" offset="0%" stop-color="#F5F5F7"/><stop id="gGoldStop1" offset="52%" stop-color="#FF536D"/><stop id="gGoldStop2" offset="100%" stop-color="#E51D36"/>
-            </linearGradient>
-          </defs>
-          <path d="M100 6 L182 30 L182 62 Q182 96 100 106 Q18 96 18 62 L18 30 Z" fill="none" stroke="url(#gGold)" stroke-width="2.8"/>
-          <path d="M44 84 V34 L66 66 L88 34 V84" fill="none" stroke="url(#gGold)" stroke-width="6.5" stroke-linecap="square"/>
-          <path d="M146.5 30 A33 33 0 1 0 163 58 H132" fill="none" stroke="url(#gGold)" stroke-width="6.5" stroke-linecap="square"/>
-        </svg>
+        <img id="splashLogo" src="ic_metallic_mg_crest.png" alt="TigerBeats MG metallic emblem" class="w-44 h-44 sm:w-52 sm:h-52 object-contain cinema-logo-glow transition-transform duration-500 hover:scale-105 select-none" loading="eager" decoding="async" />
       </div>
       <!-- Realistic Royal Gold Handlebar Mustache -->
       <div class="tb-royal-gold-only w-56 sm:w-64 h-24 flex items-center justify-center overflow-hidden rounded-xl" aria-hidden="true">
@@ -3921,9 +3979,26 @@ html.low-ram-guard *::after {
 "use strict";
 
 const IS_ANDROID_7_OR_LOW_VRAM = /Android [567]\.|Chrome\/[567][0-9]\./i.test(navigator.userAgent || '');
-if (IS_ANDROID_7_OR_LOW_VRAM) {
-  document.documentElement.classList.add('android7-gpu-guard');
+const TURBO_GPU_KEY = 'tigerbeats_turbo_gpu_mode';
+let _turboGpuMode = 'auto';
+try {
+  const nativeMode = window.AndroidBridge?.getTurboGpuMode?.();
+  const savedLocal = localStorage.getItem(TURBO_GPU_KEY);
+  const rawMode = (savedLocal || nativeMode || 'auto').toLowerCase();
+  _turboGpuMode = ['turbo', 'ultra', 'auto'].includes(rawMode) ? rawMode : 'auto';
+} catch (_) {}
+
+function applyTurboGpuClass(mode) {
+  const m = ['turbo', 'ultra', 'auto'].includes(mode) ? mode : 'auto';
+  _turboGpuMode = m;
+  const isLightNative = Boolean(window.AndroidBridge?.isSoftwareRenderMode?.());
+  const enableGuard = m === 'turbo' || (m === 'auto' && (IS_ANDROID_7_OR_LOW_VRAM || isLightNative));
+  document.documentElement.classList.toggle('android7-gpu-guard', enableGuard);
+  try { localStorage.setItem(TURBO_GPU_KEY, m); } catch (_) {}
+  try { window.AndroidBridge?.setTurboGpuMode?.(m); } catch (_) {}
+  return enableGuard;
 }
+applyTurboGpuClass(_turboGpuMode);
 
 const RAM_GUARD_KEY = 'tigerbeats_low_ram';
 try {
@@ -3938,7 +4013,9 @@ function isLowRamListening() {
 }
 
 function compactVisuals() {
-  return isLowRamListening() || document.body.classList.contains('v01-pip-mode')
+  return isLowRamListening()
+    || document.documentElement.classList.contains('android7-gpu-guard')
+    || document.body.classList.contains('v01-pip-mode')
     || document.body.classList.contains('audio-load-guard');
 }
 
@@ -12295,6 +12372,23 @@ window.openExternalAudioInStudio = async (uri, title) => {
 let crateLoadRequest = 0;
 let activeCrateAbortController = null;
 let pendingStudioUpgradePromise = null;
+const _decodedCrateLru = [];
+function _touchDecodedCrateLru(id, buf) {
+  if (!id || !buf) return;
+  const idx = _decodedCrateLru.findIndex(e => e.id === id);
+  if (idx >= 0) _decodedCrateLru.splice(idx, 1);
+  _decodedCrateLru.push({ id, buf });
+  const maxKeep = isLowRamListening() ? 1 : 2;
+  while (_decodedCrateLru.length > maxKeep) {
+    const evicted = _decodedCrateLru.shift();
+    const oldItem = S.storageCrateSongs.get(evicted.id);
+    if (oldItem && oldItem.audioBuffer === evicted.buf) oldItem.audioBuffer = null;
+  }
+}
+function _getDecodedCrateLru(id) {
+  const hit = _decodedCrateLru.find(e => e.id === id);
+  return hit ? hit.buf : null;
+}
 
 window.__cancelActiveCrateLoad = function(userInitiated = false) {
   crateLoadRequest++;
@@ -12482,9 +12576,25 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
   const item = S.storageCrateSongs.get(val);
   if (!item) return false;
 
-  // Default to instant zero-freeze native playback; only eagerly decode on tap when user explicitly enabled Auto-Mix in Settings
-  if (!forceStudioDecode && localStorage.getItem('tigerbeats_auto_mix_local') === '1') {
-    forceStudioDecode = true;
+  // Respect Auto-Mix setting: OFF = instant native playback every time; ON = instant native playback FIRST, then silent background Studio decode
+  const autoMixSettingOn = localStorage.getItem('tigerbeats_auto_mix_local') === '1';
+  if (!forceStudioDecode && autoMixSettingOn && item.androidUri && window.AndroidBridge && typeof window.AndroidBridge.playDeviceSong === 'function') {
+    const started = startInstantNativeDevicePlayback(item);
+    if (started) {
+      // Check LRU cache first for 0ms Studio switch
+      const cachedBuf = item.audioBuffer || _getDecodedCrateLru(val);
+      if (cachedBuf) {
+        item.audioBuffer = cachedBuf;
+        _touchDecodedCrateLru(val, cachedBuf);
+      } else {
+        setTimeout(() => {
+          if (request === crateLoadRequest && S.currentCrateId === val && S.nativeDevicePlayback) {
+            ensureStudioTrackReadyForMix('', () => {});
+          }
+        }, 120);
+      }
+      return true;
+    }
   }
 
   try {
@@ -12495,10 +12605,13 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
       toast('Could not open this local track.', 'err');
       return false;
     }
-    if (item.audioBuffer) {
+    const lruBuf = item.audioBuffer || _getDecodedCrateLru(val);
+    if (lruBuf) {
+      item.audioBuffer = lruBuf;
+      _touchDecodedCrateLru(val, lruBuf);
       ctx = ctx || await initRealtimeAudioContext(S.projectSampleRate);
       if (ctx && ctx.state === 'suspended') { try { await ctx.resume(); } catch (_) {} }
-      loadInStudio(item.audioBuffer, item.name);
+      loadInStudio(lruBuf, item.name);
       completeStudioQuest('q_load');
       toast(`⚡ Instant Studio Load: "${item.name}"`);
       return true;
@@ -12513,7 +12626,8 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
       if (ctx && ctx.state === 'suspended') { try { await ctx.resume(); } catch (_) {} }
       const decoded = await ctx.decodeAudioData(item.arrayBuffer.slice(0));
       if (!stillCurrent()) return false;
-      if (!isLowRamListening()) item.audioBuffer = decoded;
+      item.audioBuffer = decoded;
+      _touchDecodedCrateLru(val, decoded);
       loadInStudio(decoded, item.name);
       completeStudioQuest('q_load');
       toast(`⚡ Instant Studio Load: "${item.name}"`);
@@ -12525,27 +12639,19 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
       const tooBigForWebAudio = (knownFileSize > 46 * 1024 * 1024) || (isLowRamListening() && estimatedBytes > 180 * 1024 * 1024);
       if (tooBigForWebAudio) {
         if (!S.nativeDevicePlayback) startInstantNativeDevicePlayback(item);
-        toast('Large track playing via instant Android 32-bit DSP (too large for WebView RAM editor).');
+        toast('Large track playing via instant Android 32-bit DSP.');
         return false;
       }
-      // Keep UI 100% interactive & non-blocking when upgrading an already-playing Library song in the background
+      // Never block UI when upgrading an already-playing Library song in the background
       const showBlockingModal = !upgradingCurrentNative;
       if (showBlockingModal) {
         showProgress('LOADING TRACK TO STUDIO', { cancelable: true });
-        setProgress(22, `Streaming "${item.name}"…`);
+        setProgress(28, `Loading "${item.name}"…`);
       } else {
         S.studioUpgrading = true;
         syncV01PlayerUI();
       }
-      // Let any tap animation / tab switch finish painting before initializing AudioContext & streaming
-      await new Promise(r => requestAnimationFrame(r));
-      if (!stillCurrent()) {
-        S.studioUpgrading = false;
-        if (showBlockingModal) hideProgress();
-        syncV01PlayerUI();
-        return false;
-      }
-      // Overlap AudioContext setup with binary fetch so local Mix loading finishes noticeably faster
+      // Overlap AudioContext setup immediately with native binary stream fetch (zero wasted rAF stall)
       const ctxPromise = ctx ? Promise.resolve(ctx) : initRealtimeAudioContext(S.projectSampleRate);
       let arrayBuf = null;
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -12553,7 +12659,6 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
       const fetchTimer = setTimeout(() => {
         try { controller && controller.abort(); } catch (_) {}
       }, 10000);
-      // Fast-path: zero-Base64 buffered native binary stream with Range support & strict timeout
       try {
         const streamUrl = 'https://appassets.androidplatform.net/__device_audio__?uri=' + encodeURIComponent(item.androidUri);
         const resp = await fetch(streamUrl, {
@@ -12582,10 +12687,8 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
         if (activeCrateAbortController === controller) activeCrateAbortController = null;
       }
       ctx = await ctxPromise;
-      // Safe fallback for files <= 12 MB matching native MAX_BASE64_FALLBACK_BYTES
       if (!arrayBuf && knownFileSize <= 12 * 1024 * 1024 && typeof window.AndroidBridge.readDeviceSongBase64 === 'function') {
-        if (showBlockingModal) setProgress(48, `Reading "${item.name}"…`);
-        await new Promise(r => setTimeout(r, 16));
+        if (showBlockingModal) setProgress(52, `Reading "${item.name}"…`);
         if (!stillCurrent()) { S.studioUpgrading = false; if (showBlockingModal) hideProgress(); syncV01PlayerUI(); return false; }
         const b64 = window.AndroidBridge.readDeviceSongBase64(item.androidUri);
         if (b64) {
@@ -12598,8 +12701,7 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
       if (!stillCurrent()) { S.studioUpgrading = false; if (showBlockingModal) hideProgress(); syncV01PlayerUI(); return false; }
       if (!arrayBuf || !arrayBuf.byteLength) throw new Error('Could not read the selected audio.');
       if (!ctx) throw new Error('Audio engine unavailable');
-      if (showBlockingModal) setProgress(74, 'Decoding studio PCM audio…');
-      await new Promise(r => requestAnimationFrame(r));
+      if (showBlockingModal) setProgress(76, 'Decoding PCM audio…');
       if (!stillCurrent()) { S.studioUpgrading = false; if (showBlockingModal) hideProgress(); syncV01PlayerUI(); return false; }
       const decoded = await Promise.race([
         ctx.decodeAudioData(arrayBuf),
@@ -12607,16 +12709,18 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
       ]);
       if (showBlockingModal) setProgress(98, autoSwitchToStudio ? 'Launching Studio DAW…' : 'Studio Mix Ready…');
       if (!stillCurrent()) { S.studioUpgrading = false; if (showBlockingModal) hideProgress(); syncV01PlayerUI(); return false; }
-      // Pre-resume AudioContext before handoff so WebAudio starts immediately with zero dead-silence gap
       if (ctx && ctx.state === 'suspended') { try { await ctx.resume(); } catch (_) {} }
       if (!stillCurrent()) { S.studioUpgrading = false; if (showBlockingModal) hideProgress(); syncV01PlayerUI(); return false; }
-      if (!isLowRamListening() && decoded.duration <= 420) item.audioBuffer = decoded;
+      if (decoded.duration <= 420) {
+        item.audioBuffer = decoded;
+        _touchDecodedCrateLru(val, decoded);
+      }
       S.studioUpgrading = false;
       loadInStudio(decoded, item.name);
       if (showBlockingModal) hideProgress();
       if (autoSwitchToStudio && typeof switchV01Screen === 'function') switchV01Screen('studio');
       completeStudioQuest('q_load');
-      toast(autoSwitchToStudio ? `⚡ Loaded "${item.name}" into Studio` : `🎚 Studio Mix ready for "${item.name}"`);
+      toast(autoSwitchToStudio ? `⚡ Loaded "${item.name}" into Studio` : `🎚 Studio Mix ready: "${item.name}"`);
       return true;
     }
   } catch (e) {
@@ -13447,8 +13551,9 @@ function switchV01Screen(tabName, youtubeMenu = false) {
         try { drawWave(); } catch (_) {}
       });
     });
-    // Automatically bridge active Library track into Studio DAW when user opens Studio tab
-    if (S.nativeDevicePlayback && (S.currentCrateId || S.nativeUri) && typeof ensureStudioTrackReadyForMix === 'function') {
+    // Respect Auto-Mix setting: only auto-decode native Library track into Studio PCM when Auto-Mix is ON
+    const autoMixOn = localStorage.getItem('tigerbeats_auto_mix_local') === '1';
+    if (autoMixOn && S.nativeDevicePlayback && (S.currentCrateId || S.nativeUri) && typeof ensureStudioTrackReadyForMix === 'function') {
       ensureStudioTrackReadyForMix('Studio DAW', () => {
         try { onResize(); } catch (_) {}
         try { drawWave(); } catch (_) {}
@@ -14458,9 +14563,10 @@ function renderV01YoutubeCards(items) {
       </div>
       <div class="flex items-center gap-1.5 pt-1.5 border-t border-slate-800/80">
         <button type="button" class="daw-btn daw-btn-blue flex-1 py-1.5 text-[11px] font-bold" data-yt-play="1">▶ Stream</button>
-        ${item.ytId ? '<button type="button" class="daw-btn py-1.5 px-2.5 text-[11px] font-bold" data-yt-watch="1" title="Watch in inbuilt ARMAC-O Ad Shield browser">📺</button>' : ''}
+        ${item.ytId ? '<button type="button" class="daw-btn py-1.5 px-2.5 text-[11px] font-bold" data-yt-watch="1" title="Watch in inbuilt ARMAC-O Ad Shield browser"><svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-cinema"/></svg></button>' : ''}
+        ${item.ytId ? '<button type="button" class="daw-btn py-1.5 px-2 text-[10px] font-extrabold text-sky-300 border-sky-400/40" data-yt-cc="1" title="Download Subtitles (.srt / .vtt / .lrc / .txt)">CC</button>' : ''}
         <button type="button" class="daw-btn daw-btn-emerald flex-1 py-1.5 text-[11px] font-bold" data-yt-mp3="1">⤓ MP3</button>
-        <button type="button" class="daw-btn daw-btn-gold flex-1 py-1.5 text-[11px] font-bold" data-yt-mp4="1">🎬 MP4</button>
+        <button type="button" class="daw-btn daw-btn-gold flex-1 py-1.5 text-[11px] font-bold" data-yt-mp4="1">MP4</button>
       </div>
     `;
     if (/^https:\/\//i.test(thumbUrl)) card.querySelector('img').src = thumbUrl;
@@ -14491,6 +14597,19 @@ function renderV01YoutubeCards(items) {
           window.AndroidBridge.openYouTubeVideoInApp(item.ytId);
         } else if (window.AndroidBridge && typeof window.AndroidBridge.previewVideo === 'function') {
           window.AndroidBridge.previewVideo(item.ytId);
+        }
+      });
+    }
+    const ccBtn = card.querySelector('[data-yt-cc]');
+    if (ccBtn && item.ytId) {
+      ccBtn.addEventListener('click', () => {
+        if ($('v01YtUrl')) $('v01YtUrl').value = 'https://www.youtube.com/watch?v=' + item.ytId;
+        if ($('v01OutputName')) $('v01OutputName').value = item.title || '';
+        if (typeof window.__tbSetYtHubMode === 'function') window.__tbSetYtHubMode('convert');
+        const subBox = $('v01SubtitlesBox');
+        if (subBox) { subBox.open = true; try { subBox.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {} }
+        if (typeof window.__tbScanYoutubeSubtitles === 'function') {
+          window.__tbScanYoutubeSubtitles('https://www.youtube.com/watch?v=' + item.ytId);
         }
       });
     }
@@ -15477,21 +15596,31 @@ function wireNativeConverter() {
     const ytVer = st.ytDlpVersion ? (' ' + String(st.ytDlpVersion)) : '';
     const ffVer = st.ffmpegVersion ? (' ' + String(st.ffmpegVersion)) : '';
     let label = 'Initializing…';
-    if (st.ytDlpReady && st.ffmpegReady) {
-      label = st.ffmpegVerified
-        ? ('yt-dlp' + ytVer + ' ✓ · FFmpeg' + ffVer + ' ✓')
-        : ('yt-dlp' + ytVer + ' ✓ · FFmpeg ✓');
-    } else if (st.ffmpegReady) {
+    const hasFfmpegErr = !!st.lastFfmpegError && !st.ffmpegVerified;
+    if (st.ytDlpReady && st.ffmpegVerified) {
+      label = 'yt-dlp' + ytVer + ' ✓ · FFmpeg' + ffVer + ' ✓';
+    } else if (st.ytDlpReady && hasFfmpegErr) {
+      label = 'yt-dlp' + ytVer + ' ✓ · FFmpeg ⚠ Tap Update';
+    } else if (st.ytDlpReady && st.ffmpegReady) {
+      label = 'yt-dlp' + ytVer + ' ✓ · FFmpeg ✓';
+    } else if (st.ffmpegVerified) {
       label = 'FFmpeg' + ffVer + ' ✓ · Hybrid Ready';
     } else if (st.ytDlpReady) {
-      label = 'yt-dlp' + ytVer + ' ✓ · Preparing FFmpeg…';
+      label = 'yt-dlp' + ytVer + ' ✓ · Repairing FFmpeg…';
     }
-    if (badge) badge.textContent = label;
+    if (badge) {
+      badge.textContent = label;
+      if (hasFfmpegErr) {
+        badge.className = 'text-[9.5px] mono px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 font-bold';
+      } else if (st.ytDlpReady && st.ffmpegVerified) {
+        badge.className = 'text-[9.5px] mono px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 font-bold';
+      }
+    }
     if (settingsBadge) settingsBadge.textContent = label;
     if (detail) {
       const errInfo = st.lastFfmpegError || st.lastInitError || '';
       if (errInfo) {
-        detail.textContent = 'Engine note: ' + String(errInfo).slice(0, 160);
+        detail.textContent = 'Engine note: ' + String(errInfo).slice(0, 180);
       } else if (st.updateNote) {
         detail.textContent = String(st.updateNote) + (st.ffmpegVerified ? ' · FFmpeg self-test passed' : '');
       }
@@ -15712,6 +15841,7 @@ async function v01LoadNativeMp3IntoStudio(targetScreen, customUri, customName) {
   setProgress(18, 'Streaming saved Android audio…');
   try {
     const cleanTitle = (nameToLoad || 'Converted Audio').replace(/\.[A-Za-z0-9]{2,5}$/, '');
+    const ctxPromise = S.ctx ? Promise.resolve(S.ctx) : initRealtimeAudioContext(S.projectSampleRate);
     let arrayBuf = null;
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const fetchTimer = setTimeout(() => { try { ctrl && ctrl.abort(); } catch (_) {} }, 10000);
@@ -15725,8 +15855,7 @@ async function v01LoadNativeMp3IntoStudio(targetScreen, customUri, customName) {
       clearTimeout(fetchTimer);
     }
     if (!arrayBuf && typeof window.AndroidBridge.readDeviceSongBase64 === 'function') {
-      setProgress(45, 'Reading saved Android file…');
-      await new Promise(r => setTimeout(r, 16));
+      setProgress(45, 'Reading saved audio…');
       const base64 = window.AndroidBridge.readDeviceSongBase64(uriToLoad);
       if (base64) {
         const binary = atob(base64);
@@ -15741,15 +15870,14 @@ async function v01LoadNativeMp3IntoStudio(targetScreen, customUri, customName) {
         const reqId = window.AndroidBridge.playDeviceSong(uriToLoad, cleanTitle, 'TigerBeats Downloads', '[]', 0);
         if (reqId) {
           if (typeof switchV01Screen === 'function') switchV01Screen('player');
-          toast('▶ Playing full track natively via Android engine');
+          toast('▶ Playing natively');
           return true;
         }
       }
-      throw new Error('This track is saved in Downloads and can be opened or shared from there.');
+      throw new Error('Track saved in Downloads.');
     }
-    setProgress(74, target === 'studio' ? 'Decoding audio into Studio DAW timeline…' : 'Decoding audio for the Studio player…');
-    await new Promise(r => requestAnimationFrame(r));
-    const ctx = S.ctx || await initRealtimeAudioContext(S.projectSampleRate);
+    setProgress(74, target === 'studio' ? 'Decoding into Studio DAW…' : 'Decoding audio…');
+    const ctx = await ctxPromise;
     const decoded = await Promise.race([
       ctx.decodeAudioData(arrayBuf),
       new Promise((_, reject) => setTimeout(() => reject(new Error('DECODE_TIMEOUT')), 25000))
@@ -16037,22 +16165,169 @@ function wireV01FullStackConverterFeatures() {
   }
 
 
-  // 4. Android 7.1 Low-VRAM Turbo GPU Toggle
+  // 4. Upgraded 3-Mode Native + CSS Turbo GPU Engine (AUTO -> TURBO GPU -> ULTRA)
   if ($('btnV01TurboMode')) {
     const syncTurboBtn = () => {
-      const isOn = document.documentElement.classList.contains('android7-gpu-guard');
-      $('btnV01TurboMode').classList.toggle('active-toggle', isOn);
-      $('btnV01TurboMode').innerHTML = '<svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-bolt"/></svg><span>' + (isOn ? 'TURBO: ON' : 'TURBO GPU') + '</span>';
+      const btn = $('btnV01TurboMode');
+      const guardOn = document.documentElement.classList.contains('android7-gpu-guard');
+      btn.classList.toggle('active-toggle', _turboGpuMode === 'turbo' || guardOn);
+      btn.classList.toggle('tb-turbo-badge-ultra', _turboGpuMode === 'ultra');
+      const label = _turboGpuMode === 'turbo' ? 'TURBO: ON' : (_turboGpuMode === 'ultra' ? 'GPU: ULTRA' : (guardOn ? 'AUTO: TURBO' : 'GPU: AUTO'));
+      btn.innerHTML = '<svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-bolt"/></svg><span>' + label + '</span>';
     };
     syncTurboBtn();
     $('btnV01TurboMode').addEventListener('click', () => {
-      document.documentElement.classList.toggle('android7-gpu-guard');
+      const order = ['auto', 'turbo', 'ultra'];
+      const next = order[(order.indexOf(_turboGpuMode) + 1) % order.length];
+      const guardOn = applyTurboGpuClass(next);
+      if (guardOn && Array.isArray(S?.storageCrateSongs)) {
+        S.storageCrateSongs.forEach(item => { if (item && item.audioBuffer) delete item.audioBuffer; });
+      }
+      if (typeof onResize === 'function') try { onResize(); } catch (_) {}
       syncTurboBtn();
-      toast(document.documentElement.classList.contains('android7-gpu-guard')
-        ? '⚡ Turbo GPU Mode ON: Zero blur allocations & low-VRAM protection active'
-        : '✨ Full Cinema Visual Mode ON');
+      toast(
+        next === 'turbo'
+          ? 'Turbo GPU ON: All 60 blur passes off, frame budget capped & caches trimmed'
+          : (next === 'ultra'
+            ? 'Ultra Cinema GPU ON: Full glass blur, effects & 60 FPS visuals'
+            : (guardOn ? 'Auto GPU: Lightweight Turbo active for this device' : 'Auto GPU: Balanced hardware compositing'))
+      );
     });
   }
+
+  // 4b. YouTube Subtitles Downloader (SRT / VTT / LRC / TXT)
+  (function wireYoutubeSubtitlesPanel() {
+    const subFmtPills = Array.from(document.querySelectorAll('#v01SubFmtPills [data-sub-fmt]'));
+    const langSel = $('v01SubLangSelect');
+    const statusEl = $('v01SubStatus');
+    const badgeEl = $('v01SubCountBadge');
+    const btnScan = $('btnV01SubFetchList');
+    const btnDl = $('btnV01SubDownload');
+    const btnLoadLyrics = $('btnV01SubLoadLyrics');
+    const btnShare = $('btnV01SubShare');
+    let selectedFmt = 'srt';
+    let lastDownloaded = null;
+    const subCallbacks = new Map();
+
+    const decodeB64Json = (b64) => {
+      const bin = atob(String(b64 || ''));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return JSON.parse(new TextDecoder('utf-8').decode(bytes));
+    };
+
+    window.__onArmacoSubtitleList = (cbId, b64) => {
+      const fn = subCallbacks.get(cbId);
+      if (!fn) return;
+      subCallbacks.delete(cbId);
+      try { fn(decodeB64Json(b64)); } catch (_) { fn({ ok: false, error: 'Invalid subtitle response.' }); }
+    };
+    window.__onArmacoSubtitleDownloaded = (cbId, b64) => {
+      const fn = subCallbacks.get(cbId);
+      if (!fn) return;
+      subCallbacks.delete(cbId);
+      try { fn(decodeB64Json(b64)); } catch (_) { fn({ ok: false, error: 'Invalid download response.' }); }
+    };
+
+    const populateTracks = (tracks) => {
+      if (!langSel) return;
+      const prevVal = langSel.value;
+      langSel.replaceChildren();
+      const autoOpt = document.createElement('option');
+      autoOpt.value = 'auto';
+      autoOpt.textContent = 'Auto (Best Human / EN / HI)';
+      langSel.appendChild(autoOpt);
+      (Array.isArray(tracks) ? tracks : []).forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = t.lang || 'en';
+        opt.textContent = `${t.name || t.lang}${t.auto ? ' (Auto CC)' : ' (Official)'}`;
+        langSel.appendChild(opt);
+      });
+      if (prevVal && Array.from(langSel.options).some(o => o.value === prevVal)) langSel.value = prevVal;
+      if (badgeEl) badgeEl.textContent = tracks?.length ? `${tracks.length} Lang${tracks.length === 1 ? '' : 's'}` : 'None';
+    };
+
+    subFmtPills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        selectedFmt = pill.dataset.subFmt || 'srt';
+        subFmtPills.forEach(p => p.classList.toggle('is-active', p === pill));
+      });
+    });
+
+    const scanSubtitles = async (overrideUrl) => {
+      const url = String(overrideUrl || ($('v01YtUrl')?.value || '')).trim();
+      if (!url) { if (statusEl) statusEl.textContent = 'Paste a YouTube link above first.'; return; }
+      if (!window.AndroidBridge || typeof window.AndroidBridge.listYouTubeSubtitlesAsync !== 'function') {
+        if (statusEl) statusEl.textContent = 'Subtitle scanning runs in the installed Android app.';
+        return;
+      }
+      if (statusEl) statusEl.textContent = 'Scanning YouTube caption tracks…';
+      if (btnScan) btnScan.disabled = true;
+      const res = await new Promise(resolve => {
+        const cbId = 'subl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        const timer = setTimeout(() => { subCallbacks.delete(cbId); resolve({ ok: false, error: 'Timed out scanning captions.' }); }, 12000);
+        subCallbacks.set(cbId, payload => { clearTimeout(timer); resolve(payload || { ok: false }); });
+        window.AndroidBridge.listYouTubeSubtitlesAsync(url, cbId);
+      });
+      if (btnScan) btnScan.disabled = false;
+      populateTracks(res.tracks || []);
+      if (res.ok && res.tracks?.length) {
+        if ($('v01OutputName') && !$('v01OutputName').value.trim() && res.title) $('v01OutputName').value = res.title;
+        if (statusEl) statusEl.textContent = `Found ${res.tracks.length} subtitle track(s) for "${res.title || res.videoId}". Choose language & tap Download.`;
+      } else {
+        if (statusEl) statusEl.textContent = res.error || 'No subtitles found for this video.';
+      }
+    };
+    window.__tbScanYoutubeSubtitles = scanSubtitles;
+
+    btnScan?.addEventListener('click', () => scanSubtitles());
+    btnDl?.addEventListener('click', async () => {
+      const url = String($('v01YtUrl')?.value || '').trim();
+      if (!url) { if (statusEl) statusEl.textContent = 'Paste a YouTube link above first.'; toast('Paste a YouTube link first', 'err'); return; }
+      if (!window.AndroidBridge || typeof window.AndroidBridge.downloadYouTubeSubtitleAsync !== 'function') {
+        if (statusEl) statusEl.textContent = 'Subtitle downloads run in the installed Android app.';
+        return;
+      }
+      const lang = langSel?.value || 'auto';
+      const customTitle = $('v01OutputName')?.value?.trim() || '';
+      if (btnDl) btnDl.disabled = true;
+      if (statusEl) statusEl.textContent = `Downloading ${selectedFmt.toUpperCase()} subtitles…`;
+      const res = await new Promise(resolve => {
+        const cbId = 'subd_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        const timer = setTimeout(() => { subCallbacks.delete(cbId); resolve({ ok: false, error: 'Timed out downloading subtitles.' }); }, 15000);
+        subCallbacks.set(cbId, payload => { clearTimeout(timer); resolve(payload || { ok: false }); });
+        window.AndroidBridge.downloadYouTubeSubtitleAsync(url, lang, selectedFmt, customTitle, cbId);
+      });
+      if (btnDl) btnDl.disabled = false;
+      if (res.ok) {
+        lastDownloaded = res;
+        populateTracks(res.tracks || []);
+        if (statusEl) statusEl.textContent = `Saved ${res.cueCount || 0} cues (${res.languageName || res.language}) → ${res.savedPath || res.fileName}`;
+        btnLoadLyrics?.classList.remove('hidden');
+        btnShare?.classList.toggle('hidden', !res.uri);
+        toast(`Saved ${res.format.toUpperCase()} subtitles (${res.cueCount} lines)`, 'quest');
+      } else {
+        if (statusEl) statusEl.textContent = res.error || 'Could not download subtitles.';
+        toast(res.error || 'No subtitles available', 'err');
+      }
+    });
+
+    btnLoadLyrics?.addEventListener('click', () => {
+      if (!lastDownloaded) return;
+      const lrc = lastDownloaded.lrcPreview || lastDownloaded.content || '';
+      if (!lrc.trim()) return;
+      if (typeof window.__tbRenderExternalLyrics === 'function') {
+        window.__tbRenderExternalLyrics(lrc, `${lastDownloaded.title || 'YouTube'} · ${lastDownloaded.languageName || lastDownloaded.language} CC`, lastDownloaded.title || '');
+        if (typeof switchV01Screen === 'function') switchV01Screen('player');
+      }
+    });
+
+    btnShare?.addEventListener('click', () => {
+      if (lastDownloaded?.uri && window.AndroidBridge?.shareNativeFile) {
+        window.AndroidBridge.shareNativeFile(lastDownloaded.uri, lastDownloaded.mime || 'text/plain');
+      }
+    });
+  })();
 
   // 5. Vocal Mode Cycler: Full Mix -> Acapella Vocal Isolate -> Karaoke Instrumental
   let v01VocalState = 0; // 0=Full, 1=Acapella, 2=Karaoke
@@ -17702,32 +17977,41 @@ else boot();
     max-width: 960px;
     width: 100%;
     margin: 0 auto;
-    border-radius: 24px !important;
-    background: linear-gradient(155deg, rgba(9, 14, 28, 0.94) 0%, rgba(18, 26, 52, 0.92) 100%) !important;
-    backdrop-filter: blur(12px) saturate(150%) !important;
-    -webkit-backdrop-filter: blur(12px) saturate(150%) !important;
-    border: 1.5px solid rgba(0, 242, 254, 0.34) !important;
+    border-radius: 26px !important;
+    background:
+      radial-gradient(ellipse at 50% -18%, rgba(253, 230, 138, 0.16), transparent 58%),
+      radial-gradient(ellipse at 14% 110%, rgba(56, 189, 248, 0.18), transparent 52%),
+      radial-gradient(ellipse at 86% 110%, rgba(192, 132, 252, 0.18), transparent 52%),
+      linear-gradient(160deg, rgba(11, 17, 36, 0.96) 0%, rgba(6, 9, 20, 0.97) 52%, rgba(17, 16, 43, 0.96) 100%) !important;
+    backdrop-filter: blur(20px) saturate(185%) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(185%) !important;
+    border: 1.5px solid rgba(148, 163, 255, 0.34) !important;
+    border-top: 1.5px solid rgba(253, 230, 138, 0.48) !important;
     box-shadow:
-      0 22px 50px rgba(0, 0, 0, 0.88),
-      0 0 28px rgba(0, 229, 255, 0.16),
-      inset 0 1.5px 1.5px rgba(255, 255, 255, 0.26) !important;
+      0 24px 56px rgba(0, 0, 0, 0.92),
+      0 0 34px rgba(56, 189, 248, 0.18),
+      0 0 18px rgba(192, 132, 252, 0.14),
+      inset 0 1.5px 1px rgba(255, 250, 235, 0.32),
+      inset 0 -1px 1px rgba(56, 189, 248, 0.16) !important;
   }
   html.light-theme .v01-bottom-nav-dock,
   html.light-theme #v01MiniPlayer {
     background:
-      radial-gradient(circle at 18% 0%, rgba(196, 224, 255, 0.20), transparent 50%),
-      linear-gradient(145deg, rgba(14, 24, 52, 0.90), rgba(24, 40, 78, 0.88)) !important;
-    border-color: rgba(255, 114, 182, 0.54) !important;
-    box-shadow: 0 18px 42px rgba(6, 12, 30, 0.68), 0 0 30px rgba(244, 114, 182, 0.38), inset 0 1.5px 2px rgba(214, 234, 255, 0.38) !important;
+      radial-gradient(ellipse at 50% -15%, rgba(255, 255, 255, 0.78), transparent 58%),
+      radial-gradient(circle at 18% 10%, rgba(244, 114, 182, 0.20), transparent 50%),
+      linear-gradient(145deg, rgba(255, 250, 253, 0.94), rgba(243, 231, 246, 0.94)) !important;
+    border-color: rgba(216, 168, 200, 0.72) !important;
+    box-shadow: 0 18px 44px rgba(30, 15, 42, 0.28), 0 0 28px rgba(244, 114, 182, 0.28), inset 0 1.5px 2px rgba(255, 255, 255, 0.85) !important;
   }
   .v01-nav-tab {
     padding: 8px 14px !important;
-    border-radius: 16px !important;
+    border-radius: 18px !important;
     gap: 4px !important;
     font-size: 10.5px !important;
     font-weight: 800 !important;
     letter-spacing: 0.04em;
     border: 1px solid transparent;
+    transition: all 0.26s var(--v01-spring);
   }
   .v01-nav-tab .v01-tab-svg {
     width: 23px;
@@ -17739,14 +18023,15 @@ else boot();
     transform: translateY(-2px) scale(1.1);
   }
   .v01-nav-tab.active {
-    background: linear-gradient(135deg, rgba(0, 242, 254, 0.22) 0%, rgba(16, 185, 129, 0.20) 50%, rgba(244, 63, 94, 0.22) 100%) !important;
-    border: 1px solid rgba(0, 242, 254, 0.55) !important;
-    color: #FFFFFF !important;
-    box-shadow: 0 8px 22px rgba(0, 229, 255, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.35) !important;
+    background:
+      linear-gradient(145deg, rgba(253, 230, 138, 0.16) 0%, rgba(56, 189, 248, 0.24) 48%, rgba(192, 132, 252, 0.24) 100%) !important;
+    border: 1px solid rgba(253, 230, 138, 0.56) !important;
+    color: #FFFDF7 !important;
+    box-shadow: 0 10px 26px rgba(56, 189, 248, 0.30), inset 0 1.5px 1px rgba(255, 252, 240, 0.45) !important;
   }
   .v01-nav-tab.active .v01-tab-svg {
-    transform: translateY(-1.5px) scale(1.15);
-    filter: drop-shadow(0 4px 10px rgba(0, 242, 254, 0.65));
+    transform: translateY(-1.5px) scale(1.16);
+    filter: drop-shadow(0 4px 12px rgba(253, 230, 138, 0.58));
   }
 
   /* 6. CLEAN, NON-COMPACT STUDIO DAW STAGE BAR & SPACIOUS WORKSPACE (Screenshot 34) */

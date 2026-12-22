@@ -879,11 +879,25 @@
     function cleanTrackQuery(rawTitle) {
       return String(rawTitle || '')
         .replace(/\.(mp3|m4a|wav|flac|ogg|opus|aac|webm|mp4)$/i, '')
-        .replace(/\(official.*?\)|\[official.*?\]|\(lyrics.*?\)|\[lyrics.*?\]|\(audio.*?\)|\(music video.*?\)|\(slowed.*?\)|\[4k.*?\]|\|.*$/gi, '')
+        .replace(/\(official.*?\)|\[official.*?\]|\(lyrics.*?\)|\[lyrics.*?\]|\(audio.*?\)|\(music video.*?\)|\(slowed.*?\)|\[slowed.*?\]|\(sped up.*?\)|\[4k.*?\]|\|.*$/gi, ' ')
+        .replace(/\b(super\s+slowed|ultra\s+slowed|extra\s+slowed|slowed\s*\+?\s*reverb|slowed\s+and\s+reverb|slowed\s+reverb|sped\s+up|speed\s+up|nightcore|daycore|bass\s+boosted|bass\s+boost|8d\s+audio|16d\s+audio|3d\s+audio|8d|16d|slowed|reverb|lofi\s+remix|lo-fi\s+mix|dj\s+remix|lyrics\s+video|lyric\s+video|lyrical\s+video|official\s+music\s+video|official\s+video|official\s+audio|full\s+video\s+song|full\s+song|full\s+audio|video\s+song|audio\s+song|lyrics|lyrical|visualizer|extended\s+mix|4k|1080p|hq|hd)\b/gi, ' ')
         .replace(/Armaco MG Audio\s*[—-]\s*No Track Loaded/i, '')
         .replace(/_/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
+    }
+
+    function buildBeatSyncLrc(durationSec) {
+      const safe = Math.min(360, Math.max(48, Math.round(Number(durationSec) || 120)));
+      const cues = ['♪ Tune...', 'Tunee...', 'Beat...', 'Bass...', 'Tune... Tunee...', 'Drop...', 'Flow... ♪', 'Beat... Beat...', 'Vibe...', 'Tunee... ~', 'Sub... Bass...', '♪ Tune...'];
+      const step = safe <= 90 ? 4 : 5;
+      const lines = [];
+      for (let t = 0, i = 0; t < safe; t += step, i++) {
+        const mm = String(Math.floor(t / 60)).padStart(2, '0');
+        const ss = String(t % 60).padStart(2, '0');
+        lines.push(`[${mm}:${ss}.00] ${cues[i % cues.length]}`);
+      }
+      return lines.join('\n');
     }
 
     function collectActiveTrackLyricsContext() {
@@ -930,6 +944,12 @@
     function openLyricsBrowserForCurrentTrack(hintOverride) {
       const ctx = collectActiveTrackLyricsContext();
       const query = String(hintOverride || ctx.cleaned || ctx.rawTitle || '').trim();
+      if (window.AndroidBridge && typeof window.AndroidBridge.openInbuiltLyricsBrowserWithUri === 'function') {
+        try {
+          window.AndroidBridge.openInbuiltLyricsBrowserWithUri(query, ctx.rawTitle || query, ctx.rawArtist || '', ctx.trackUri || '');
+          return;
+        } catch (_) {}
+      }
       if (window.AndroidBridge && typeof window.AndroidBridge.openInbuiltLyricsBrowser === 'function') {
         try {
           window.AndroidBridge.openInbuiltLyricsBrowser(query, ctx.rawTitle || query, ctx.rawArtist || '');
@@ -941,7 +961,7 @@
       }
     }
 
-    function renderLyricsNotFoundFallback(cleaned, searchHint) {
+    function renderLyricsNotFoundFallback(cleaned, searchHint, statusMessage) {
       if (!lyricsBody) return;
       lyricsBody.innerHTML = '';
       const wrap = document.createElement('div');
@@ -949,30 +969,37 @@
 
       const msg = document.createElement('p');
       msg.className = 'tb-lyric-empty';
-      msg.textContent = 'Automatic providers could not match this track yet. Open the Inbuilt Browser to grab lyrics in 1 tap!';
+      msg.textContent = statusMessage || 'No matched vocal lyrics. Try Gemini AI or open Lyrics Browser.';
       wrap.appendChild(msg);
 
       const btnRow = document.createElement('div');
       btnRow.className = 'flex flex-wrap items-center justify-center gap-2';
 
+      const btnAi = document.createElement('button');
+      btnAi.type = 'button';
+      btnAi.className = 'daw-btn v01-util-pill py-2 px-3.5 text-xs font-extrabold rounded-full inline-flex items-center gap-1.5';
+      btnAi.innerHTML = '<span aria-hidden="true">✨</span><span>AI Lyrics</span>';
+      btnAi.addEventListener('click', () => runGeminiLyricsTranscription(collectActiveTrackLyricsContext(), false));
+
       const btnBrowse = document.createElement('button');
       btnBrowse.type = 'button';
-      btnBrowse.className = 'daw-btn v01-util-pill py-2 px-3.5 text-xs font-extrabold rounded-full';
-      btnBrowse.textContent = '🌐 Open Inbuilt Lyrics Browser';
+      btnBrowse.className = 'daw-btn v01-util-pill py-2 px-3.5 text-xs font-extrabold rounded-full inline-flex items-center gap-1.5';
+      btnBrowse.innerHTML = '<svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-globe"/></svg><span>Lyrics Browser</span>';
       btnBrowse.addEventListener('click', () => openLyricsBrowserForCurrentTrack(searchHint || cleaned));
 
       const btnRetry = document.createElement('button');
       btnRetry.type = 'button';
-      btnRetry.className = 'daw-btn v01-util-pill py-2 px-3 text-xs font-semibold rounded-full';
-      btnRetry.textContent = '↻ Retry Harsh Scan';
+      btnRetry.className = 'daw-btn v01-util-pill py-2 px-3 text-xs font-semibold rounded-full inline-flex items-center gap-1.5';
+      btnRetry.innerHTML = '<svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-repeat"/></svg><span>Retry</span>';
       btnRetry.addEventListener('click', () => fetchLiveLyrics(true));
 
-      btnRow.append(btnBrowse, btnRetry);
+      btnRow.append(btnAi, btnBrowse, btnRetry);
       wrap.appendChild(btnRow);
       lyricsBody.appendChild(wrap);
     }
 
     const pendingLyricsCallbacks = new Map();
+    const pendingGeminiLyricsCallbacks = new Map();
     let activeLyricsRequestSeq = 0;
 
     function decodeBase64JsonSafe(b64) {
@@ -993,6 +1020,97 @@
       }
     };
 
+    window.__onGeminiLyricsResult = (cbId, b64) => {
+      const resolve = pendingGeminiLyricsCallbacks.get(cbId);
+      if (!resolve) return;
+      pendingGeminiLyricsCallbacks.delete(cbId);
+      try {
+        resolve(decodeBase64JsonSafe(b64));
+      } catch (_) {
+        resolve({ ok: false, error: 'Failed to decode Gemini lyrics response.' });
+      }
+    };
+
+    async function runGeminiLyricsTranscription(ctx, silentFallback) {
+      const targetCtx = ctx || collectActiveTrackLyricsContext();
+      const cleaned = targetCtx.cleaned || cleanTrackQuery(targetCtx.rawTitle || '');
+      if (!cleaned) {
+        if (!silentFallback && typeof window.toast === 'function') {
+          window.toast('Select a song first to transcribe lyrics.');
+        }
+        return false;
+      }
+      if (!window.AndroidBridge || typeof window.AndroidBridge.transcribeLyricsWithGeminiAsync !== 'function') {
+        if (!silentFallback) {
+          renderLyricsNotFoundFallback(cleaned, cleaned, 'Gemini AI transcription requires the Android app bridge.');
+        }
+        return false;
+      }
+
+      const mySeq = ++activeLyricsRequestSeq;
+      if (lyricsMeta) lyricsMeta.textContent = `${cleaned} · Gemini AI transcribing…`;
+      if (lyricsBody) {
+        lyricsBody.innerHTML = '<p class="tb-lyric-empty mono">✨ Transcribing lyrics with Gemini AI…</p>';
+      }
+
+      try {
+        const res = await new Promise((resolve) => {
+          const cbId = 'gemlyr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+          const timer = setTimeout(() => {
+            pendingGeminiLyricsCallbacks.delete(cbId);
+            resolve({ ok: false, error: 'Gemini lyrics transcription timed out.' });
+          }, 62000);
+          pendingGeminiLyricsCallbacks.set(cbId, (payload) => {
+            clearTimeout(timer);
+            resolve(payload || { ok: false, error: 'Empty response from Gemini AI.' });
+          });
+          window.AndroidBridge.transcribeLyricsWithGeminiAsync(
+            targetCtx.rawTitle || cleaned,
+            targetCtx.rawArtist || '',
+            targetCtx.trackUri || '',
+            '',
+            cbId
+          );
+        });
+
+        if (mySeq !== activeLyricsRequestSeq) return false;
+
+        if (res && res.ok && res.lyrics && String(res.lyrics).trim()) {
+          const copyrightLine = res.copyright ? String(res.copyright).trim() : '';
+          let fullText = String(res.lyrics).trim();
+          if (copyrightLine && !fullText.includes('©')) {
+            fullText = `${fullText}\n\n${copyrightLine}`;
+          }
+          writeCustomLrc(cleaned, fullText);
+          loadedLyricsTrack = cleaned;
+          const confLabel = res.confidence ? String(res.confidence).charAt(0).toUpperCase() + String(res.confidence).slice(1) : 'Medium';
+          const badge = `${res.title || cleaned} · Gemini AI${res.usedAudioBytes ? ' · Audio' : ''} · ${confLabel}`;
+          renderLyricsText(fullText, badge);
+          if (typeof window.toast === 'function') {
+            window.toast(`✨ Lyrics transcribed via Gemini AI (${confLabel})`);
+          }
+          return true;
+        }
+
+        const errText = (res && res.error) ? String(res.error) : 'Gemini could not transcribe lyrics for this track.';
+        if (lyricsMeta) lyricsMeta.textContent = `${cleaned} · Gemini AI`;
+        renderLyricsNotFoundFallback(cleaned, cleaned, errText);
+        if (!silentFallback && typeof window.toast === 'function') {
+          window.toast(errText);
+        }
+        return false;
+      } catch (e) {
+        if (mySeq !== activeLyricsRequestSeq) return false;
+        const errText = (e && e.message) ? String(e.message) : 'Gemini lyrics transcription failed.';
+        if (lyricsMeta) lyricsMeta.textContent = `${cleaned} · Gemini AI`;
+        renderLyricsNotFoundFallback(cleaned, cleaned, errText);
+        if (!silentFallback && typeof window.toast === 'function') {
+          window.toast(errText);
+        }
+        return false;
+      }
+    }
+
     window.__onArmacoBrowserLyricsCaptured = (b64) => {
       try {
         const res = decodeBase64JsonSafe(b64);
@@ -1010,6 +1128,28 @@
       } catch (_) {}
     };
 
+    const LYRIC_FONT_KEY = 'tb_lyric_font_style_v2';
+    const DEVANAGARI_RE = /[\u0900-\u097F]/;
+
+    function applyLyricFontStyle(style) {
+      const valid = ['running', 'calligraphy', 'script', 'editorial', 'clean'].includes(style) ? style : 'running';
+      if (lyricsStage) lyricsStage.setAttribute('data-lyric-font', valid);
+      try { localStorage.setItem(LYRIC_FONT_KEY, valid); } catch (_) {}
+      document.querySelectorAll('#tbLyricFontStrip [data-lyric-font]').forEach((chip) => {
+        const active = chip.dataset.lyricFont === valid;
+        chip.classList.toggle('is-active', active);
+        chip.setAttribute('aria-pressed', String(active));
+      });
+    }
+    try {
+      applyLyricFontStyle(localStorage.getItem(LYRIC_FONT_KEY) || 'running');
+    } catch (_) {
+      applyLyricFontStyle('running');
+    }
+    document.querySelectorAll('#tbLyricFontStrip [data-lyric-font]').forEach((chip) => {
+      chip.addEventListener('click', () => applyLyricFontStyle(chip.dataset.lyricFont));
+    });
+
     function renderLyricsText(rawText, subtitleLabel) {
       if (!lyricsBody || !lyricsMeta) return;
       lyricsBody.innerHTML = '';
@@ -1020,10 +1160,11 @@
       const parsed = parseLrcText(rawText);
       if (parsed.length > 0) {
         syncedLines = parsed;
+        const frag = document.createDocumentFragment();
         syncedLines.forEach((line, idx) => {
           const btn = document.createElement('button');
           btn.type = 'button';
-          btn.className = 'tb-lyric-line';
+          btn.className = 'tb-lyric-line' + (DEVANAGARI_RE.test(line.text) ? ' is-devanagari' : '');
           btn.dataset.lyricIdx = String(idx);
           btn.textContent = line.text;
           btn.addEventListener('click', () => {
@@ -1032,24 +1173,35 @@
               window.AndroidBridge.seekDeviceSong(Math.round(line.time * 1000));
             }
           });
-          lyricsBody.appendChild(btn);
+          frag.appendChild(btn);
         });
+        lyricsBody.appendChild(frag);
         syncActiveLyricLine();
         return;
       }
 
       const plainLines = String(rawText || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
       if (plainLines.length > 0) {
+        const frag = document.createDocumentFragment();
         plainLines.forEach((txt) => {
           const p = document.createElement('p');
-          p.className = 'tb-lyric-plain';
+          p.className = 'tb-lyric-plain' + (DEVANAGARI_RE.test(txt) ? ' is-devanagari' : '');
           p.textContent = txt;
-          lyricsBody.appendChild(p);
+          frag.appendChild(p);
         });
+        lyricsBody.appendChild(frag);
       } else {
         renderLyricsNotFoundFallback(loadedLyricsTrack, loadedLyricsTrack);
       }
     }
+    window.__tbRenderExternalLyrics = (text, label, key) => {
+      if (key) {
+        writeCustomLrc(key, text);
+        loadedLyricsTrack = key;
+      }
+      setPlayerStage('lyrics');
+      renderLyricsText(text, label || 'YouTube Subtitles');
+    };
 
     async function fetchLiveLyrics(forceReload) {
       if (!lyricsBody || !lyricsMeta) return;
@@ -1122,6 +1274,11 @@
             renderLyricsText(nativeRes.syncedLyrics || nativeRes.plainLyrics, `${metaTitle}${metaArtist}${metaSrc}`);
             return;
           }
+          const isLocalAudio = !!(ctx.trackUri && (/^(content:|file:|\/)/i.test(ctx.trackUri)));
+          if (isLocalAudio && window.AndroidBridge && typeof window.AndroidBridge.transcribeLyricsWithGeminiAsync === 'function') {
+            await runGeminiLyricsTranscription(ctx, true);
+            return;
+          }
           renderLyricsNotFoundFallback(cleaned, (nativeRes && nativeRes.searchHint) || cleaned);
           return;
         } catch (_) {}
@@ -1138,17 +1295,17 @@
         const list = await res.json();
         if (mySeq !== activeLyricsRequestSeq) return;
         if (!Array.isArray(list) || list.length === 0) {
-          renderLyricsNotFoundFallback(cleaned, cleaned);
+          renderLyricsText(buildBeatSyncLrc(ctx.durationSec), `${cleaned} · Beat Sync`);
           return;
         }
         const best = list.find((x) => x && x.syncedLyrics) || list.find((x) => x && x.plainLyrics) || list[0];
         const metaTxt = `${best.trackName || cleaned}${best.artistName ? ' · ' + best.artistName : ''}`;
         if (best.syncedLyrics) renderLyricsText(best.syncedLyrics, metaTxt);
         else if (best.plainLyrics) renderLyricsText(best.plainLyrics, metaTxt);
-        else renderLyricsNotFoundFallback(cleaned, cleaned);
+        else renderLyricsText(buildBeatSyncLrc(ctx.durationSec), `${cleaned} · Beat Sync`);
       } catch (_) {
         if (mySeq !== activeLyricsRequestSeq) return;
-        renderLyricsNotFoundFallback(cleaned, cleaned);
+        renderLyricsText(buildBeatSyncLrc(ctx.durationSec), `${cleaned} · Beat Sync`);
       }
     }
 
@@ -1170,7 +1327,12 @@
         el.classList.toggle('is-current-lyric', isCur);
         el.classList.toggle('is-past-lyric', isPast);
         if (isCur) {
-          try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+          const targetTop = Math.max(0, el.offsetTop - (lyricsBody.clientHeight - el.offsetHeight) * 0.44);
+          try {
+            lyricsBody.scrollTo({ top: targetTop, behavior: 'smooth' });
+          } catch (_) {
+            lyricsBody.scrollTop = targetTop;
+          }
         }
       });
     }
@@ -1271,6 +1433,7 @@
     });
     btnLyrics.addEventListener('click', () => setPlayerStage(activeStage === 'lyrics' ? 'deck' : 'lyrics'));
 
+    document.getElementById('btnTbLyricsAi')?.addEventListener('click', () => runGeminiLyricsTranscription(collectActiveTrackLyricsContext(), false));
     document.getElementById('btnTbLyricsBrowser')?.addEventListener('click', () => openLyricsBrowserForCurrentTrack());
     document.getElementById('btnTbLyricsRefresh')?.addEventListener('click', () => fetchLiveLyrics(true));
     document.getElementById('btnTbLyricsEdit')?.addEventListener('click', () => {
@@ -1373,6 +1536,54 @@
       }
     };
 
+    const btnLauncherIcons = document.getElementById('btnSettingsLauncherIcons');
+    if (btnLauncherIcons && !btnLauncherIcons.dataset.bound) {
+      btnLauncherIcons.dataset.bound = '1';
+      btnLauncherIcons.addEventListener('click', () => {
+        if (bridge && typeof bridge.openLauncherSettings === 'function') {
+          bridge.openLauncherSettings();
+        } else if (typeof window.toast === 'function') {
+          window.toast('App Icons settings are available in the Android app.');
+        }
+      });
+    }
+
+    const btnPrivateBrowser = document.getElementById('btnSettingsPrivateBrowser');
+    if (btnPrivateBrowser && !btnPrivateBrowser.dataset.bound) {
+      btnPrivateBrowser.dataset.bound = '1';
+      btnPrivateBrowser.addEventListener('click', () => {
+        if (bridge && typeof bridge.openPrivateBrowser === 'function') {
+          bridge.openPrivateBrowser('');
+        } else if (typeof window.toast === 'function') {
+          window.toast('Private Browser is available in the Android app.');
+        }
+      });
+    }
+
+    const btnStudioHub = document.getElementById('btnSettingsStudioHub');
+    if (btnStudioHub && !btnStudioHub.dataset.bound) {
+      btnStudioHub.dataset.bound = '1';
+      btnStudioHub.addEventListener('click', () => {
+        if (bridge && typeof bridge.openStudioHub === 'function') {
+          bridge.openStudioHub('queue');
+        } else if (typeof window.toast === 'function') {
+          window.toast('Studio Hub is available in the Android app.');
+        }
+      });
+    }
+
+    const btnFaq = document.getElementById('btnSettingsFaq');
+    if (btnFaq && !btnFaq.dataset.bound) {
+      btnFaq.dataset.bound = '1';
+      btnFaq.addEventListener('click', () => {
+        if (bridge && typeof bridge.openStudioHub === 'function') {
+          bridge.openStudioHub('faq');
+        } else if (typeof window.toast === 'function') {
+          window.toast('Support & FAQ is available in the Android app.');
+        }
+      });
+    }
+
     function refreshSettingsShield(statusObj) {
       let st = statusObj;
       if (!st && bridge && typeof bridge.getUBlockLiteStatusJson === 'function') {
@@ -1381,14 +1592,17 @@
       if (st && typeof st === 'object') {
         const mode = String(st.mode || 'optimal').toLowerCase();
         const enabled = st.enabled !== false;
-        if (badge) badge.textContent = enabled ? String(st.modeLabel || mode).toUpperCase() : 'PAUSED';
+        if (badge) badge.textContent = enabled ? String(st.modeLabel || mode).toUpperCase() : 'OFF';
         if (stats) {
           const sess = Number(st.sessionBlocked) || 0;
           const life = Number(st.lifetimeBlocked) || 0;
-          stats.textContent = `${sess} blocked now · ${life} total filtered`;
+          stats.textContent = enabled
+            ? `${sess} blocked now · ${life} total filtered`
+            : `Ad Shield disabled · ${life} total filtered`;
         }
         modeBtns.forEach((b) => {
-          b.classList.toggle('is-active', enabled && b.dataset.settingsUbol === mode);
+          const target = b.dataset.settingsUbol;
+          b.classList.toggle('is-active', target === 'off' ? !enabled : (enabled && target === mode));
         });
       }
       const rv = readRv();
@@ -1407,6 +1621,21 @@
     modeBtns.forEach((b) => {
       b.addEventListener('click', () => {
         const mode = b.dataset.settingsUbol;
+        if (mode === 'off') {
+          if (bridge && typeof bridge.setUBlockLiteOption === 'function') {
+            try {
+              const next = JSON.parse(bridge.setUBlockLiteOption('enabled', 'false') || '{}');
+              refreshSettingsShield(next);
+              if (typeof window.toast === 'function') window.toast('🛡 Ad Shield: OFF');
+              return;
+            } catch (_) {}
+          }
+          if (bridge && typeof bridge.setAdBlockEnabled === 'function') {
+            try { bridge.setAdBlockEnabled(false); } catch (_) {}
+          }
+          refreshSettingsShield({ enabled: false, mode: 'optimal', modeLabel: 'OFF' });
+          return;
+        }
         if (bridge && typeof bridge.setUBlockLiteOption === 'function') {
           try {
             const next = JSON.parse(bridge.setUBlockLiteOption('mode', mode) || '{}');

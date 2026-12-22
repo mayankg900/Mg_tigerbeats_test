@@ -42,4 +42,21 @@
     <string name="cinema_player_label">Liquid Cinema</string>
     <string name="qs_tile_mgarmaco_label">MG ARMAC-O</string>
     <string name="qs_tile_preset_label">ARMAC-O Preset</string>
+    <string name="launcher_browser_label">TigerBeats Browser</string>
+    <string name="launcher_youtube_label">TigerBeats YouTube</string>
+    <string name="launcher_settings_title">App Shortcuts &amp; Launcher Icons</string>
+    <string name="launcher_settings_subtitle">Show or hide dedicated home screen icons to launch directly into Browser or YouTube mode.</string>
+    <string name="launcher_primary_badge">Always Active (Default)</string>
+    <string name="launcher_primary_desc">Opens the full TigerBeats Studio player, library, and DSP workstation.</string>
+    <string name="launcher_browser_toggle_title">Show Browser Icon</string>
+    <string name="launcher_browser_toggle_desc">Opens directly into the built-in TigerBeats Browser from the home screen or app drawer.</string>
+    <string name="launcher_youtube_toggle_title">Show YouTube Icon</string>
+    <string name="launcher_youtube_toggle_desc">Opens directly into dedicated ad-free YouTube mode from the home screen or app drawer.</string>
+    <string name="launcher_status_active">Active</string>
+    <string name="launcher_status_hidden">Hidden</string>
+    <string name="launcher_delay_note">Some Android launchers (Pixel, One UI, MIUI/HyperOS) may take 1–2 seconds to add or remove an icon after toggling.</string>
+    <string name="launcher_card_cta_title">App Shortcuts &amp; Launcher Icons</string>
+    <string name="launcher_card_cta_subtitle">Toggle extra home screen icons for direct Browser and YouTube launch.</string>
+    <string name="private_browser_label">Private Browser</string>
+    <string name="studio_hub_label">Studio Hub</string>
 </resources>
