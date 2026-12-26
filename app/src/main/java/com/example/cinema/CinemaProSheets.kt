@@ -433,7 +433,7 @@ private fun AudioAndTimerContent(
         else -> colors.accent
     }
 
-    SheetHeader("Audio Boost, ARMAC-O EQ & Sleep", "Hardware LoudnessEnhancer overdrive + ARMAC-O 3D audio link")
+    SheetHeader("Audio Boost, MGarmac-o EQ & Sleep", "Hardware LoudnessEnhancer overdrive + MGarmac-o 3D audio link")
 
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text("Volume Boost", style = MaterialTheme.typography.titleSmall, color = colors.title)
@@ -472,7 +472,7 @@ private fun AudioAndTimerContent(
     ) {
         Icon(Icons.Rounded.Equalizer, contentDescription = null, modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(8.dp))
-        Text("Open ARMAC-O System 3D & Equalizer", fontWeight = FontWeight.Bold)
+        Text("Open MGarmac-o System 3D & Equalizer", fontWeight = FontWeight.Bold)
     }
 
     HorizontalDivider(color = colors.glassBorder)

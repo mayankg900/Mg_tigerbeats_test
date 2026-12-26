@@ -34,6 +34,9 @@ class SealRuntimeAuditFixTest {
         val pyZReal = File(pyLib, "libz.so.1.3.1").apply { writeBytes(ByteArray(8192) { 0x7F }) }
         val ffZReal = File(ffLib, "libz.so.1.3.1").apply { writeBytes(ByteArray(8192) { 0x7F }) }
         val avCodecReal = File(ffLib, "libavcodec.so.61.19.101").apply { writeBytes(ByteArray(32768) { 0x7F }) }
+        File(ffLib, "libavdevice.so.61").apply { writeBytes(ByteArray(16384) { 0x7F }) }
+        File(ffLib, "libavformat.so.61").apply { writeBytes(ByteArray(16384) { 0x7F }) }
+        File(ffLib, "libavfilter.so.10").apply { writeBytes(ByteArray(16384) { 0x7F }) }
 
         Files.createSymbolicLink(File(pyLib, "libz.so.1").toPath(), pyZReal.name.let { File(it).toPath() })
         Files.createSymbolicLink(File(pyLib, "libz.so").toPath(), pyZReal.name.let { File(it).toPath() })

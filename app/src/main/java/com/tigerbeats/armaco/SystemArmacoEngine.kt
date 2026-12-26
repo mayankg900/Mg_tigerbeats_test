@@ -157,9 +157,9 @@ object SystemArmacoEngine {
                     isAudioEffectVerifiedActive = false,
                     activePipelineLabel = "Standby",
                     lastError = if (isBgBlocked) {
-                        "Open TigerBeats on screen to start MG ARMAC-O background audio."
+                        "Open TigerBeats on screen to start MGarmac-o background audio."
                     } else {
-                        "Unable to start MG ARMAC-O service: ${t.localizedMessage ?: "OEM restriction"}"
+                        "Unable to start MGarmac-o service: ${t.localizedMessage ?: "OEM restriction"}"
                     }
                 )
             }
@@ -242,8 +242,8 @@ object SystemArmacoEngine {
     }
 
     /**
-     * Applies a flagship Signature Sound Profile (Dolby Atmos-Style, boAt Bass-Style,
-     * JBL Punch-Style, Sony Hi-Res, Harman Reference, Bose Warm, Sennheiser Air, Apple Spatial)
+     * Applies a flagship Signature Sound Profile (Cinema 3D Surround, boAt Bass-Style,
+     * JBL Punch-Style, Sony Hi-Res, Harman Reference, Bose Warm, Sennheiser Air, Spatial Neutral)
      * with calibrated curve & enhancer hints.
      */
     fun setSignatureProfile(profile: ArmacoSignatureProfile, context: Context? = null) {

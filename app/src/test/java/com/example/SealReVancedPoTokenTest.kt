@@ -40,7 +40,9 @@ class SealReVancedPoTokenTest {
         val extractorArgs = PoTokenManager.buildYtDlpExtractorArgs(cached)
         assertTrue(extractorArgs.startsWith("youtube:"))
         assertTrue(extractorArgs.contains("mweb.gvs+$samplePot"))
-        assertTrue(extractorArgs.contains("web+$samplePot,mweb+$samplePot"))
+        assertTrue(extractorArgs.contains("web.gvs+$samplePot"))
+        assertTrue(extractorArgs.contains("web_safari.gvs+$samplePot"))
+        assertTrue(extractorArgs.contains("web_embedded.gvs+$samplePot"))
         assertTrue(extractorArgs.contains("visitor_data=CgtCUSTOMVISITOR12345"))
 
         // Expired token falls back to client cascade without stale po_token
@@ -72,7 +74,8 @@ class SealReVancedPoTokenTest {
         assertNotNull(mp3Spec.extractorArgs)
         val mp3Args = requireNotNull(mp3Spec.extractorArgs)
         assertTrue(mp3Args.contains("mweb.gvs+MnQ_VALID_PO_TOKEN_STRING_99999999999999"))
-        assertTrue(mp3Args.contains("web+MnQ_VALID_PO_TOKEN_STRING_99999999999999"))
+        assertTrue(mp3Args.contains("web.gvs+MnQ_VALID_PO_TOKEN_STRING_99999999999999"))
+        assertTrue(mp3Args.contains("web_safari.gvs+MnQ_VALID_PO_TOKEN_STRING_99999999999999"))
         assertTrue(mp3Spec.options.any { it.first == "--audio-format" && it.second == "mp3" })
         assertTrue(mp3Spec.options.any { it.first == "--audio-quality" && it.second == "320K" })
         assertTrue(mp3Spec.options.any { it.first == "--http-chunk-size" && it.second == "4M" })
@@ -216,7 +219,8 @@ class SealReVancedPoTokenTest {
             rawExtractOnly = true
         )
         assertFalse(rawAudioSpec.options.any { it.first == "-x" })
-        assertEquals("bestaudio[ext=m4a]/bestaudio/best", rawAudioSpec.formatSelector)
+        assertTrue(rawAudioSpec.formatSelector.contains("format_note*=original"))
+        assertTrue(rawAudioSpec.formatSelector.endsWith("bestaudio[ext=m4a]/bestaudio/best"))
         assertTrue(rawAudioSpec.options.any { it.first == "--newline" })
 
         // 3-band FFmpeg EQ filter builder
@@ -239,7 +243,7 @@ class SealReVancedPoTokenTest {
             playerPoToken = "MnQ_TEST_PLAYER_TOKEN_0987654321"
         )
         val args = PoTokenManager.buildYtDlpExtractorArgs(bundle)
-        assertTrue(args.contains("player_client=default,mweb,android_vr"))
+        assertTrue(args.contains("player_client=mweb,web_embedded,web_safari,android_vr"))
         assertTrue(args.contains("mweb.gvs+MnQ_TEST_GVS_TOKEN_1234567890"))
         assertTrue(args.contains("mweb.player+MnQ_TEST_PLAYER_TOKEN_0987654321"))
         assertTrue(args.contains("visitor_data=CgtTESTVISITOR"))
@@ -369,8 +373,32 @@ class SealReVancedPoTokenTest {
         ffLibDir.mkdirs()
         pyLibDir.mkdirs()
         try {
+            // Tiny non-ELF stub files must be rejected by strict verifier
             java.io.File(ffLibDir, "libavcodec.so.61").writeBytes(byteArrayOf(1, 2, 3, 4))
             java.io.File(ffLibDir, "libavformat.so.61").writeBytes(byteArrayOf(1, 2, 3, 4))
+            assertFalse(SealYtDlpEngine.hasExtractedFfmpegLibs(ctx))
+
+            // Valid ELF-headered (>4 KB) entries for every required FFmpeg SONAME pass verification
+            val elfBytes = ByteArray(8_192).also {
+                it[0] = 0x7F.toByte()
+                it[1] = 'E'.code.toByte()
+                it[2] = 'L'.code.toByte()
+                it[3] = 'F'.code.toByte()
+            }
+            for (soname in listOf(
+                "libavcodec.so.61",
+                "libavdevice.so.61",
+                "libavfilter.so.10",
+                "libavformat.so.61",
+                "libavutil.so.59",
+                "libswresample.so.5",
+                "libswscale.so.8",
+                "libpostproc.so.58",
+                "libmp3lame.so.0",
+                "libz.so.1"
+            )) {
+                java.io.File(ffLibDir, soname).writeBytes(elfBytes)
+            }
             assertTrue(SealYtDlpEngine.hasExtractedFfmpegLibs(ctx))
             assertFalse(SealYtDlpEngine.hasCppSharedLib(ctx))
 

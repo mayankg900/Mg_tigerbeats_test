@@ -677,7 +677,7 @@ private fun EngineHealthTab(
                             Text("YouTube Sign-In", fontSize = 12.sp)
                         }
                         OutlinedButton(onClick = onOpenArmaco, modifier = Modifier.weight(1f).height(48.dp)) {
-                            Text("MG ARMAC-O", fontSize = 12.sp)
+                            Text("MGarmac-o", fontSize = 12.sp)
                         }
                     }
                     if (updateNote != null) {

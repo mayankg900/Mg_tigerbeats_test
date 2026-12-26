@@ -414,7 +414,7 @@ class ConversionService : Service() {
                     return if (engineId == ConversionPriorityMemory.ENGINE_SEAL_YTDLP) {
                         val sealRes = runSealBackupDownload(
                             safeTargetUrl, wantVideo, quality, proxyUrl, dir,
-                            reason = if (isPrimary) "ARMAC-O Fast Engine" else "Backup Fast Engine",
+                            reason = if (isPrimary) "MGarmac-o Fast Engine" else "Backup Fast Engine",
                             reqGvsPoToken = reqGvsPoToken,
                             reqPlayerPoToken = reqPlayerPoToken,
                             reqVisitorData = reqVisitorData
@@ -1945,7 +1945,7 @@ class ConversionService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(text)
-            .setSubText("MG ARMAC-O · yt-dlp × FFmpeg")
+            .setSubText("MGarmac-o · yt-dlp × FFmpeg")
             .setSmallIcon(R.drawable.ic_stat_tigerbeats)
             .setLargeIcon(LiquidThemePalette.createFallbackArtwork(this, themeSpec))
             .setColor(themeSpec.accentColor)

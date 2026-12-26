@@ -198,9 +198,9 @@ object SmartAdFreeMirrorResolver {
                 bestStream = ResolvedStream(
                     streamUrl = dlUrl,
                     title = name,
-                    author = artistsStr.ifBlank { targetArtist.ifBlank { "ARMAC-O Smart Mirror" } },
+                    author = artistsStr.ifBlank { targetArtist.ifBlank { "MGarmac-o Smart Mirror" } },
                     mimeType = if (dlUrl.endsWith(".mp3", ignoreCase = true)) "audio/mpeg" else "audio/mp4",
-                    gatewayName = "ARMAC-O Smart Mirror (320k)",
+                    gatewayName = "MGarmac-o Smart Mirror (320k)",
                     userAgent = YouTubeGatewayClient.UA_CHROME_MOBILE,
                     contentLength = -1L
                 )
@@ -352,7 +352,7 @@ object SmartAdFreeMirrorResolver {
                     title = title,
                     author = artist.ifBlank { targetArtist.ifBlank { "Audius Mirror" } },
                     mimeType = "audio/mpeg",
-                    gatewayName = "ARMAC-O Smart Mirror",
+                    gatewayName = "MGarmac-o Smart Mirror",
                     userAgent = YouTubeGatewayClient.UA_CHROME_MOBILE,
                     contentLength = -1L
                 )

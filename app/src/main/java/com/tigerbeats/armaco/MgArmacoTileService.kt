@@ -36,14 +36,14 @@ class MgArmacoTileService : TileService() {
             state.config.preset.displayName
         }
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = "MG ARMAC-O"
+        tile.label = "MGarmac-o"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = if (active) profileLabel else "Tap to enable"
         }
         tile.contentDescription = if (active) {
-            "MG ARMAC-O active, $profileLabel"
+            "MGarmac-o active, $profileLabel"
         } else {
-            "MG ARMAC-O off, tap to enable"
+            "MGarmac-o off, tap to enable"
         }
         tile.updateTile()
     }

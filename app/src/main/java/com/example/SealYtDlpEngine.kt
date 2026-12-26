@@ -1955,7 +1955,7 @@ object SealYtDlpEngine {
                     title = title,
                     author = "YouTube",
                     mimeType = mime,
-                    gatewayName = "ARMAC-O Fast Engine" + if (tokenBundle.isFresh()) " + PO Token" else "",
+                    gatewayName = "MGarmac-o Fast Engine" + if (tokenBundle.isFresh()) " + PO Token" else "",
                     userAgent = printedUa
                 )
                 if (unverifiedFallback == null) unverifiedFallback = candidate
@@ -1966,7 +1966,7 @@ object SealYtDlpEngine {
                 ConversionPriorityMemory.recordFailure(context, ConversionPriorityMemory.BUCKET_YTDLP_STREAM_FALLBACK, planId)
             } catch (e: Exception) {
                 ConversionPriorityMemory.recordFailure(context, ConversionPriorityMemory.BUCKET_YTDLP_STREAM_FALLBACK, planId)
-                Log.w(TAG, "ARMAC-O stream fallback attempt ($planId) failed: ${e.message}")
+                Log.w(TAG, "MGarmac-o stream fallback attempt ($planId) failed: ${e.message}")
             }
         }
         return unverifiedFallback
@@ -2118,7 +2118,7 @@ object SealYtDlpEngine {
                     title = title,
                     author = "YouTube",
                     mimeType = mime,
-                    gatewayName = "ARMAC-O Video Engine",
+                    gatewayName = "MGarmac-o Video Engine",
                     userAgent = printedUa
                 )
                 if (YouTubeGatewayClient.probeStreamReachable(probeCheck, probeClient)) {
@@ -2977,7 +2977,7 @@ object SealYtDlpEngine {
             addTrimSafetyIfNeeded()
             if (!title.isNullOrBlank()) { add("-metadata"); add("title=$title") }
             if (safeArtist != null) { add("-metadata"); add("artist=$safeArtist") }
-            add("-metadata"); add("comment=TigerBeats Studio MG ARMAC-O")
+            add("-metadata"); add("comment=TigerBeats Studio MGarmac-o")
         }
 
         return when (fmt) {

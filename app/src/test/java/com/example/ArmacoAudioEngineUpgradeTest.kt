@@ -257,7 +257,7 @@ class ArmacoAudioEngineUpgradeTest {
         val osSpatialSide = sideEnergy(nativeSpatialOut)
         val speakerSide = sideEnergy(speakerOut)
 
-        assertTrue("Wired DAC ARMAC-O profile should widen stereo stage ($wiredSide vs $speakerSide)", wiredSide > speakerSide * 1.10)
+        assertTrue("Wired DAC MGarmac-o profile should widen stereo stage ($wiredSide vs $speakerSide)", wiredSide > speakerSide * 1.10)
         assertTrue("OS Native Spatializer should suppress extra widening ($osSpatialSide vs $wiredSide)", osSpatialSide < wiredSide * 0.92)
     }
 
@@ -289,7 +289,7 @@ class ArmacoAudioEngineUpgradeTest {
         val raw = JSONObject()
             .put("version", 2)
             .put("theme", "obsidian-fury-armaco")
-            .put("profile", JSONObject().put("name", "Armaco Producer"))
+            .put("profile", JSONObject().put("name", "MGarmac-o Producer"))
             .put(
                 "library",
                 JSONObject()
@@ -308,7 +308,7 @@ class ArmacoAudioEngineUpgradeTest {
         )
         val parsed = JSONObject(compacted)
         assertEquals("obsidian-fury-armaco", parsed.getString("theme"))
-        assertEquals("Armaco Producer", parsed.getJSONObject("profile").getString("name"))
+        assertEquals("MGarmac-o Producer", parsed.getJSONObject("profile").getString("name"))
         assertEquals(1, parsed.getJSONObject("library").getJSONArray("favorites").length())
         assertEquals(1, parsed.getJSONObject("library").getJSONArray("playlists").length())
     }

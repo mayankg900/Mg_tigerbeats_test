@@ -55,7 +55,7 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
         try {
             val prefs = appCtx.getSharedPreferences(PREFS_WIDGET, Context.MODE_PRIVATE)
             val title = prefs.getString("title", "TigerBeats Studio") ?: "TigerBeats Studio"
-            val artist = prefs.getString("artist", "ARMaco MG Edition") ?: "ARMaco MG Edition"
+            val artist = prefs.getString("artist", "MGarmac-o Edition") ?: "MGarmac-o Edition"
             val status = prefs.getString("status", "Ready") ?: "Ready"
             val isPlaying = prefs.getBoolean("is_playing", false)
             val spec = LiquidThemePalette.forContext(appCtx)
@@ -114,7 +114,7 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
                     val mgr = AppWidgetManager.getInstance(appCtx)
                     val prefs = appCtx.getSharedPreferences(PREFS_WIDGET, Context.MODE_PRIVATE)
                     val title = prefs.getString("title", "TigerBeats Studio") ?: "TigerBeats Studio"
-                    val artist = prefs.getString("artist", "MG ARMAC-O Edition") ?: "MG ARMAC-O Edition"
+                    val artist = prefs.getString("artist", "MGarmac-o Edition") ?: "MGarmac-o Edition"
                     val status = prefs.getString("status", "Ready") ?: "Ready"
                     val isPlaying = prefs.getBoolean("is_playing", false)
                     val spec = LiquidThemePalette.forContext(appCtx)
@@ -141,7 +141,7 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
             try {
                 val appCtx = context.applicationContext
                 val safeTitle = title?.takeIf { it.isNotBlank() } ?: "TigerBeats Studio"
-                val safeArtist = artist?.takeIf { it.isNotBlank() } ?: "MG ARMAC-O Edition"
+                val safeArtist = artist?.takeIf { it.isNotBlank() } ?: "MGarmac-o Edition"
                 val safeStatus = status?.takeIf { it.isNotBlank() } ?: "Ready"
                 if (artwork != null || (!isPlaying && safeStatus.equals("Stopped", ignoreCase = true))) {
                     cachedArtwork = artwork
@@ -207,7 +207,7 @@ class TigerBeatsStudioWidgetProvider : AppWidgetProvider() {
             views.setInt(R.id.widget_open_player, "setBackgroundResource", spec.widgetSecondaryBtnRes)
             views.setInt(R.id.widget_open_converter, "setBackgroundResource", spec.widgetSecondaryBtnRes)
 
-            views.setTextViewText(R.id.widget_brand_tag, "ARMACO · ${spec.displayLabel.uppercase()}")
+            views.setTextViewText(R.id.widget_brand_tag, "MGarmac-o · ${spec.displayLabel.uppercase()}")
             views.setTextColor(R.id.widget_brand_tag, spec.accentColor)
             views.setTextViewText(R.id.widget_track_title, title)
             views.setTextColor(R.id.widget_track_title, spec.titleColor)

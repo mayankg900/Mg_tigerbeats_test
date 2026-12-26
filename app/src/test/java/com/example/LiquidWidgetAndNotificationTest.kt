@@ -62,7 +62,7 @@ class LiquidWidgetAndNotificationTest {
             val rv = TigerBeatsStudioWidgetProvider.buildRemoteViews(
                 context = ctx,
                 title = "Midnight Synthwave",
-                artist = "TigerBeats ARMaco",
+                artist = "TigerBeats MGarmac-o",
                 status = "Playing",
                 isPlaying = true,
                 artwork = null,
@@ -106,14 +106,14 @@ class LiquidWidgetAndNotificationTest {
         TigerBeatsStudioWidgetProvider.updateAllWidgets(
             context = ctx,
             title = "Neon Horizon",
-            artist = "ARMaco Lab",
+            artist = "MGarmac-o Lab",
             status = "Paused",
             isPlaying = false,
             artwork = customArt
         )
         val prefs = ctx.getSharedPreferences("tigerbeats_widget_state", Context.MODE_PRIVATE)
         assertEquals("Neon Horizon", prefs.getString("title", null))
-        assertEquals("ARMaco Lab", prefs.getString("artist", null))
+        assertEquals("MGarmac-o Lab", prefs.getString("artist", null))
         assertEquals("Paused", prefs.getString("status", null))
         assertFalse(prefs.getBoolean("is_playing", true))
 

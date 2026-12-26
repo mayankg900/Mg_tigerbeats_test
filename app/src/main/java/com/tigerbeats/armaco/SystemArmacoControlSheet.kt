@@ -307,8 +307,8 @@ fun SystemArmacoControlContent(
                 )
 
                 QuickSettingsAccessCard(
-                    onAddPowerTile = { requestAddQuickTile(context, MgArmacoTileService::class.java, "MG ARMAC-O") },
-                    onAddPresetTile = { requestAddQuickTile(context, MgArmacoPresetTileService::class.java, "ARMAC-O Preset") }
+                    onAddPowerTile = { requestAddQuickTile(context, MgArmacoTileService::class.java, "MGarmac-o") },
+                    onAddPresetTile = { requestAddQuickTile(context, MgArmacoPresetTileService::class.java, "MGarmac-o Preset") }
                 )
 
                 UBlockLiteShieldCard(context = context)
@@ -424,13 +424,13 @@ fun SystemArmacoControlContent(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "© ARMAC-O SOP · TigerBeats Studio",
+                            text = "© MGarmac-o SOP · TigerBeats Studio",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "MG ARMAC-O · DynamicsProcessing + Brickwall -0.4 dBFS Limiter Engine",
+                            text = "MGarmac-o · DynamicsProcessing + Brickwall -0.4 dBFS Limiter Engine",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -519,7 +519,7 @@ private fun ArmacoHeaderSection(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.SurroundSound,
-                                contentDescription = "MG ARMAC-O System Engine",
+                                contentDescription = "MGarmac-o System Engine",
                                 tint = if (isActivelyProcessing) colors.primary else colors.onSurfaceVariant,
                                 modifier = Modifier.size(25.dp)
                             )
@@ -532,7 +532,7 @@ private fun ArmacoHeaderSection(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "TigerBeats MG ARMAC-O",
+                                text = "TigerBeats MGarmac-o",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -652,7 +652,7 @@ private fun ArmacoHeaderSection(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.CompareArrows,
-                            contentDescription = "A/B Compare Original vs MG ARMAC-O",
+                            contentDescription = "A/B Compare Original vs MGarmac-o",
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -1439,7 +1439,7 @@ private fun QuickSettingsAccessCard(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Toggle MG ARMAC-O ON/OFF or switch presets anytime from Android Quick Settings. Long-press a tile to open options.",
+                    text = "Toggle MGarmac-o ON/OFF or switch presets anytime from Android Quick Settings. Long-press a tile to open options.",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant
                 )

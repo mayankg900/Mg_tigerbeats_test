@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.view.Surface
 import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -59,6 +60,7 @@ import kotlinx.coroutines.delay
 class CinemaPlayerActivity : ComponentActivity() {
 
     private var activeSurfaceView: SurfaceView? = null
+    private var activeDecoderSurface: Surface? = null
     private val launchedForDirectPlaybackState = mutableStateOf(false)
     private var preLongPressSpeed: Float = 1.0f
 
@@ -116,6 +118,7 @@ class CinemaPlayerActivity : ComponentActivity() {
 
         CinemaPlayerController.ensurePlayer(this)
         CinemaNetworkBooster.ensureLoaded(this)
+        VideoEnhancerEngine.ensureLoaded(this)
         CinemaPlayerController.refreshLibrary(this)
         handleIncomingIntent(intent)
 
@@ -154,12 +157,22 @@ class CinemaPlayerActivity : ComponentActivity() {
                     onSetUnifiedVolume = { CinemaPlayerController.applyUnifiedVolume(this, it) },
                     onSurfaceReady = { sv ->
                         activeSurfaceView = sv
-                        CinemaPlayerController.attachSurfaceView(sv)
                     },
                     onSurfaceDispose = { sv ->
                         if (activeSurfaceView === sv) activeSurfaceView = null
-                        if (!CinemaPlayerController.uiState.value.isBackgroundAudio) {
-                            CinemaPlayerController.detachSurfaceView(sv)
+                    },
+                    onDecoderSurfaceReady = { surf ->
+                        activeDecoderSurface = surf
+                        runOnUiThread {
+                            if (!CinemaPlayerController.uiState.value.isBackgroundAudio) {
+                                CinemaPlayerController.attachVideoSurface(surf)
+                            }
+                        }
+                    },
+                    onDecoderSurfaceReleased = { surf ->
+                        if (activeDecoderSurface === surf) activeDecoderSurface = null
+                        runOnUiThread {
+                            CinemaPlayerController.detachVideoSurface(surf)
                         }
                     },
                     onLongPressSpeed = { active ->
@@ -196,7 +209,7 @@ class CinemaPlayerActivity : ComponentActivity() {
         val state = CinemaPlayerController.uiState.value
         if (state.isBackgroundAudio) {
             CinemaPlayerController.exitBackgroundAudioMode(this)
-            activeSurfaceView?.let { CinemaPlayerController.attachSurfaceView(it) }
+            activeDecoderSurface?.let { CinemaPlayerController.attachVideoSurface(it) }
         }
         CinemaPlayerController.refreshLibrary(this)
     }
@@ -435,6 +448,8 @@ private fun CinemaRootScreen(
     onSetUnifiedVolume: (Int) -> Int,
     onSurfaceReady: (SurfaceView) -> Unit,
     onSurfaceDispose: (SurfaceView) -> Unit,
+    onDecoderSurfaceReady: (Surface) -> Unit,
+    onDecoderSurfaceReleased: (Surface) -> Unit,
     onLongPressSpeed: (Boolean) -> Unit,
     onUpdateSystemBars: (Boolean) -> Unit,
     onUpdateKeepScreenOn: (Boolean) -> Unit,
@@ -442,6 +457,7 @@ private fun CinemaRootScreen(
     launchedDirectly: Boolean
 ) {
     val state by CinemaPlayerController.uiState.collectAsStateWithLifecycle()
+    val enhanceState by VideoEnhancerEngine.state.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
 
     val isWebTheater = state.isWebTheaterMode && !state.webTheaterUrl.isNullOrBlank()
@@ -551,19 +567,30 @@ private fun CinemaRootScreen(
                 val wDp = with(density) { targetW.toDp() }
                 val hDp = with(density) { targetH.toDp() }
 
-                val surfaceViewRef = remember { mutableStateOf<SurfaceView?>(null) }
+                val surfaceViewRef = remember { mutableStateOf<VideoEnhancerGLSurfaceView?>(null) }
                 DisposableEffect(Unit) {
                     onDispose {
-                        surfaceViewRef.value?.let { onSurfaceDispose(it) }
+                        surfaceViewRef.value?.let {
+                            it.releaseResources()
+                            onSurfaceDispose(it)
+                        }
                     }
                 }
 
                 AndroidView(
                     factory = { ctx ->
-                        SurfaceView(ctx).apply {
+                        VideoEnhancerGLSurfaceView(
+                            context = ctx,
+                            onDecoderSurfaceReady = onDecoderSurfaceReady,
+                            onDecoderSurfaceReleased = onDecoderSurfaceReleased
+                        ).apply {
                             surfaceViewRef.value = this
+                            applyState(enhanceState, state.videoWidth, state.videoHeight)
                             onSurfaceReady(this)
                         }
+                    },
+                    update = { view ->
+                        view.applyState(enhanceState, state.videoWidth, state.videoHeight)
                     },
                     modifier = Modifier
                         .size(wDp, hDp)
@@ -637,6 +664,15 @@ private fun CinemaRootScreen(
                 },
                 onOpenWebTheater = {
                     CinemaPlayerController.openYouTubeWebTheater(state.lastFailedStreamUrl)
+                },
+                enhanceState = enhanceState,
+                onToggleEnhance = {
+                    val toast = VideoEnhancerEngine.toggle(context)
+                    CinemaPlayerController.showToast(toast)
+                },
+                onSelectEnhanceMode = { mode ->
+                    val toast = VideoEnhancerEngine.setMode(context, mode)
+                    CinemaPlayerController.showToast(toast)
                 }
             )
         }

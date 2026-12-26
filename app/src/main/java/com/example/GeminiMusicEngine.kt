@@ -92,13 +92,13 @@ object GeminiMusicEngine {
                 items = Schema.integer(description = "1 for closed hat, 2 for open hat, 0 for rest"),
                 description = "Exactly 16 steps"
             ),
-            "productionNotes" to Schema.string(description = "1-sentence ARMAC-O/TIGERBEATS mastering and slowed-reverb tip for this track")
+            "productionNotes" to Schema.string(description = "1-sentence MGarmac-o/TIGERBEATS mastering and slowed-reverb tip for this track")
         )
     )
 
     private val systemPrompt = content {
         text(
-            "You are TigerBeats ARMaco's studio hit-maker music composer. " +
+            "You are TigerBeats MGarmac-o's studio hit-maker music composer. " +
                 "Compose catchy, harmonically coherent, chart-ready electronic, phonk, lo-fi, synthwave, " +
                 "Bollywood midnight, or slowed+reverb instrumentals as structured 16-step MIDI arrangements. " +
                 "Ensure every chord, melody note, and 808 bass note stays strictly in key and hits hard."
@@ -151,7 +151,7 @@ object GeminiMusicEngine {
 
     private val upgradeSystemPrompt = content {
         text(
-            "You are TigerBeats ARMaco's Grammy-level mixing, mastering, and hit-arrangement co-producer inside the Studio DAW. " +
+            "You are TigerBeats MGarmac-o's Grammy-level mixing, mastering, and hit-arrangement co-producer inside the Studio DAW. " +
                 "Analyze the user's loaded track telemetry (title, BPM, musical key, LUFS loudness, peak dB, crest factor, active DSP) " +
                 "and their producer goal. Return precise, studio-grade, actionable DAW upgrade settings and a matching layer prompt " +
                 "that elevates the track to commercial streaming hit quality."
@@ -255,7 +255,7 @@ object GeminiMusicEngine {
         val slowedRate = obj.optDouble("slowedRate", 1.0).coerceIn(0.78, 1.20)
         val bassPunch = obj.optDouble("bassPunch", 0.80).coerceIn(0.30, 1.0)
 
-        obj.put("title", obj.optString("title", "ARMaco Gemini Session").ifBlank { "ARMaco Gemini Session" })
+        obj.put("title", obj.optString("title", "MGarmac-o Gemini Session").ifBlank { "MGarmac-o Gemini Session" })
         obj.put("genre", obj.optString("genre", "Liquid Synth").ifBlank { "Liquid Synth" })
         obj.put("mood", obj.optString("mood", "Atmospheric").ifBlank { "Atmospheric" })
         obj.put("bpm", bpm)
@@ -318,7 +318,7 @@ object GeminiMusicEngine {
         }
         val cleanPrompt = promptText.trim().ifEmpty { "Dreamy slowed reverb midnight synth with heavy 808 sub bass" }
         val cleanStyle = stylePreset.trim().ifEmpty { "Slowed + Reverb" }
-        val fullPrompt = "Compose a hit playable 16-step studio arrangement for TigerBeats ARMaco.\n" +
+        val fullPrompt = "Compose a hit playable 16-step studio arrangement for TigerBeats MGarmac-o.\n" +
             "Style preset: $cleanStyle\n" +
             "User prompt: $cleanPrompt\n" +
             "Return exact structured JSON with catchy melodyMidi, deep bassMidi, punchy kickSteps/snareSteps/hihatSteps, and 4 chordProgression bars."
@@ -364,7 +364,7 @@ object GeminiMusicEngine {
     /** Sanitizes and validates a parsed Gemini DAW Song Upgrade JSON response. */
     internal fun sanitizeUpgradeAdviceJson(rawJson: String): JSONObject {
         val obj = JSONObject(rawJson)
-        obj.put("headline", obj.optString("headline", "ARMaco Commercial Hit Master").ifBlank { "ARMaco Commercial Hit Master" })
+        obj.put("headline", obj.optString("headline", "MGarmac-o Commercial Hit Master").ifBlank { "MGarmac-o Commercial Hit Master" })
         obj.put("hitScore", obj.optInt("hitScore", 82).coerceIn(45, 99))
         obj.put(
             "diagnosis",

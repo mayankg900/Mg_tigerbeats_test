@@ -86,7 +86,13 @@ class YouTubeActivity : AppCompatActivity() {
     private lateinit var bottomNavBar: LinearLayout
     private lateinit var webView: WebView
     private lateinit var addressBar: EditText
-    private lateinit var btnAdBlock: Button
+    private lateinit var addrPillContainer: LinearLayout
+    private lateinit var addrLeadingIcon: android.widget.ImageView
+    private lateinit var homeBrandWrap: FrameLayout
+    private lateinit var homeBrandView: android.widget.ImageView
+    private lateinit var btnAdBlock: LinearLayout
+    private lateinit var adBlockIconView: android.widget.ImageView
+    private lateinit var adBlockLabelView: TextView
     private lateinit var fabDownload: Button
     private lateinit var progressBar: ProgressBar
     private lateinit var authNoticeBar: LinearLayout
@@ -235,54 +241,91 @@ class YouTubeActivity : AppCompatActivity() {
             insets
         }
 
-        // Native YouTube-App-Style Top Header Bar (Theme-Matched to Active Liquid 3D Theme)
+        // Sculpted 3D Liquid-Glass Top Link Entry Header (matched to app's 3D crystal icons)
+        val isLight = themeSpec.isLightSystemBars
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(4), dp(8), dp(4))
-            setBackgroundColor(surfaceBar)
-            elevation = 6f
+            background = makeLiquidGlassBarDrawable(isLight, accent, dp(22))
+            setPadding(dp(6), dp(4), dp(6), dp(5))
+            elevation = 16f
         }
         topBar = top
 
-        lateinit var btnGo: Button
-        val btnSidebar = makeThemedPillBtn("☰", themeSpec.titleColor, btnFill, strokeSoft).apply {
+        lateinit var btnGo: LinearLayout
+
+        // 3D Sculpted Sidebar Menu Button
+        val btnSidebar = FrameLayout(this).apply {
             contentDescription = "Open options sidebar"
-            textSize = 15f
-            minWidth = dp(48)
-            minHeight = dp(48)
-            setPadding(0, 0, 0, 0)
+            isClickable = true
+            isFocusable = true
+            background = make3dIconSocketDrawable(isLight, Color.parseColor("#818CF8"), dp(15))
             setOnClickListener { toggleSidebar() }
+            attachBouncePress(this)
+            addView(
+                android.widget.ImageView(this@YouTubeActivity).apply {
+                    setImageDrawable(Liquid3dIconBadgeDrawable(this@YouTubeActivity, Liquid3dIconKind.NAV_MENU, 28f))
+                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                },
+                FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER)
+            )
         }
 
-        val btnBack = makeThemedPillBtn("←", themeSpec.titleColor, btnFill, strokeSoft).apply {
+        // 3D Sculpted Back Button
+        val btnBack = FrameLayout(this).apply {
             contentDescription = "Back"
-            minHeight = dp(48)
+            isClickable = true
+            isFocusable = true
+            background = make3dIconSocketDrawable(isLight, Color.parseColor("#94A3B8"), dp(14))
             setOnClickListener {
                 if (webView.canGoBack()) webView.goBack() else finish()
             }
+            attachBouncePress(this)
+            addView(
+                android.widget.ImageView(this@YouTubeActivity).apply {
+                    setImageDrawable(Liquid3dIconBadgeDrawable(this@YouTubeActivity, Liquid3dIconKind.NAV_BACK, 24f))
+                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                },
+                FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
+            )
         }
 
-        // Signature YouTube Red Play-Tile Home Button
-        val btnHome = makeThemedPillBtn("▶", Color.WHITE, Color.parseColor("#DC2626"), Color.parseColor("#88FCA5A5")).apply {
+        // Signature 3D Titanium-Ruby YouTube Crystal (switches to 3D Liquid Sapphire Orb in Browser Mode)
+        homeBrandView = android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_launcher_youtube_fg)
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             contentDescription = "YouTube Home"
-            textSize = 12.5f
-            minHeight = dp(48)
-            setOnClickListener { navigateOrScrollTop("home", HOME_URL) }
         }
-        val homeLp = LinearLayout.LayoutParams(dp(38), dp(48)).apply {
-            marginStart = dp(4)
+        val btnHome = FrameLayout(this).apply {
+            contentDescription = "YouTube Home"
+            isClickable = true
+            isFocusable = true
+            background = make3dIconSocketDrawable(isLight, Color.parseColor("#EF4444"), dp(15))
+            setOnClickListener {
+                val target = if (isBrowserLaunchMode) "https://www.google.com/" else HOME_URL
+                navigateOrScrollTop("home", target)
+            }
+            attachBouncePress(this)
+            addView(homeBrandView, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
         }
+        homeBrandWrap = btnHome
 
-        // Clean Address & Search Pill (expands full-width when focused, with explicit Go + Clear buttons)
+        // Recessed 3D Glass-Well Address & Search Entry Pill
         val addrPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = makeThemedBg(pillFill, strokeSoft, dp(20))
-            setPadding(dp(12), dp(2), dp(4), dp(2))
+            background = makeAddressWellDrawable(isLight, accent, focused = false)
+            setPadding(dp(7), dp(2), dp(4), dp(2))
         }
+        addrPillContainer = addrPill
         val pillLp = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
             setMargins(dp(5), 0, dp(5), 0)
+        }
+
+        addrLeadingIcon = android.widget.ImageView(this).apply {
+            setImageDrawable(Liquid3dIconBadgeDrawable(this@YouTubeActivity, Liquid3dIconKind.SEARCH_GLASS, 22f))
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
 
         fun submitAddressBarInput() {
@@ -301,17 +344,19 @@ class YouTubeActivity : AppCompatActivity() {
                 InputType.TYPE_TEXT_VARIATION_URI or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setBackgroundColor(Color.TRANSPARENT)
-            setTextColor(themeSpec.titleColor)
-            setHintTextColor(themeSpec.subtitleColor)
+            setTextColor(if (isLight) Color.parseColor("#1E1B2E") else Color.parseColor("#F8FAFC"))
+            setHintTextColor(if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8"))
             hint = "Search or enter URL…"
             textSize = 13.5f
             imeOptions = EditorInfo.IME_ACTION_GO
+            setPadding(dp(6), 0, dp(4), 0)
             setOnFocusChangeListener { _, hasFocus ->
                 val chromeVis = if (hasFocus) View.GONE else View.VISIBLE
                 btnSidebar.visibility = chromeVis
                 btnHome.visibility = chromeVis
                 btnAdBlock.visibility = chromeVis
                 btnGo.visibility = if (hasFocus) View.VISIBLE else View.GONE
+                addrPillContainer.background = makeAddressWellDrawable(isLight, accent, focused = hasFocus)
                 if (hasFocus) {
                     val current = lastLoadedUrl
                     val query = extractYouTubeSearchQuery(current)
@@ -322,6 +367,9 @@ class YouTubeActivity : AppCompatActivity() {
                         setText(current)
                         selectAll()
                     }
+                    addrLeadingIcon.setImageDrawable(
+                        Liquid3dIconBadgeDrawable(this@YouTubeActivity, Liquid3dIconKind.SEARCH_GLASS, 22f)
+                    )
                 } else {
                     syncAddressBarDisplay(lastLoadedUrl)
                 }
@@ -352,62 +400,106 @@ class YouTubeActivity : AppCompatActivity() {
             }
         }
 
-        val btnClear = Button(this).apply {
-            text = "✕"
+        // Sculpted 3D Clear Button
+        val btnClear = FrameLayout(this).apply {
             contentDescription = "Clear address bar"
-            isAllCaps = false
-            textSize = 11.5f
-            minWidth = 0
-            minimumWidth = 0
-            minHeight = 0
-            minimumHeight = 0
-            setTextColor(themeSpec.subtitleColor)
-            setBackgroundColor(Color.TRANSPARENT)
-            setPadding(dp(6), 0, dp(6), 0)
+            isClickable = true
+            isFocusable = true
+            attachBouncePress(this)
             setOnClickListener {
                 addressBar.setText("")
                 addressBar.requestFocus()
                 val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
                 imm?.showSoftInput(addressBar, InputMethodManager.SHOW_IMPLICIT)
             }
+            addView(
+                android.widget.ImageView(this@YouTubeActivity).apply {
+                    setImageDrawable(Liquid3dIconBadgeDrawable(this@YouTubeActivity, Liquid3dIconKind.CLEAR_X, 20f))
+                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                },
+                FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
+            )
         }
 
-        btnGo = Button(this).apply {
-            text = "Go"
+        // Glossy 3D Ruby Go Pill (shown when address bar is focused)
+        btnGo = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
             contentDescription = "Go to address or search"
-            isAllCaps = false
-            textSize = 11.5f
-            minWidth = 0
-            minimumWidth = 0
-            minHeight = 0
-            minimumHeight = 0
-            setTextColor(themeSpec.playIconTintColor)
-            background = makeThemedBg(accent, LiquidThemePalette.withAlpha(Color.WHITE, 140), dp(14))
-            setPadding(dp(10), 0, dp(10), 0)
+            isClickable = true
+            isFocusable = true
+            background = makeGlossyActionPillDrawable(
+                Color.parseColor("#FF4D6D"),
+                Color.parseColor("#BE123C"),
+                Color.parseColor("#FFFFCCD5"),
+                dp(15)
+            )
+            setPadding(dp(8), dp(2), dp(10), dp(2))
+            elevation = 8f
             visibility = View.GONE
+            attachBouncePress(this)
             setOnClickListener { submitAddressBarInput() }
+            addView(
+                android.widget.ImageView(this@YouTubeActivity).apply {
+                    setImageDrawable(Liquid3dIconBadgeDrawable(this@YouTubeActivity, Liquid3dIconKind.GO_ARROW, 18f))
+                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                },
+                LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(3) }
+            )
+            addView(
+                TextView(this@YouTubeActivity).apply {
+                    text = "Go"
+                    setTextColor(Color.WHITE)
+                    textSize = 11.5f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                }
+            )
         }
 
+        addrPill.addView(addrLeadingIcon, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(2) })
         addrPill.addView(addressBar, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-        addrPill.addView(btnClear, LinearLayout.LayoutParams(dp(30), LinearLayout.LayoutParams.MATCH_PARENT))
-        addrPill.addView(btnGo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)).apply {
+        addrPill.addView(btnClear, LinearLayout.LayoutParams(dp(34), LinearLayout.LayoutParams.MATCH_PARENT))
+        addrPill.addView(btnGo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply {
             marginStart = dp(2)
         })
 
-        btnAdBlock = makeThemedPillBtn("🛡", accent, btnFill, strokeSoft).apply {
-            contentDescription = "ARMAC-O Ad Shield settings"
-            minHeight = dp(48)
+        // Sculpted 3D Ad Shield Chip with real 3D Shield badge + live blocked count
+        adBlockIconView = android.widget.ImageView(this).apply {
+            setImageDrawable(Liquid3dIconBadgeDrawable(this@YouTubeActivity, Liquid3dIconKind.AD_SHIELD, 22f))
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        adBlockLabelView = TextView(this).apply {
+            text = "ON"
+            textSize = 10.5f
+            maxLines = 1
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(4), 0, dp(2), 0)
+        }
+        btnAdBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            contentDescription = "MGarmac-o Ad Shield settings"
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(6), dp(4), dp(8), dp(4))
+            minimumWidth = dp(48)
+            minimumHeight = dp(48)
+            elevation = 6f
+            attachBouncePress(this)
             setOnClickListener { showUBlockLiteSheet() }
+            addView(adBlockIconView, LinearLayout.LayoutParams(dp(22), dp(22)))
+            addView(adBlockLabelView)
         }
         refreshAdBlockPill()
 
-        top.addView(btnSidebar, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(4) })
-        top.addView(btnBack, LinearLayout.LayoutParams(dp(36), dp(48)))
-        top.addView(btnHome, homeLp)
+        top.addView(btnSidebar, LinearLayout.LayoutParams(dp(42), dp(48)).apply { marginEnd = dp(3) })
+        top.addView(btnBack, LinearLayout.LayoutParams(dp(36), dp(48)).apply { marginEnd = dp(3) })
+        top.addView(btnHome, LinearLayout.LayoutParams(dp(42), dp(48)))
         top.addView(addrPill, pillLp)
         top.addView(btnAdBlock, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)))
 
-        // Native YouTube-App Bottom Navigation Bar (Home · Shorts · Subs · Music · Library)
+        // Native YouTube-App Bottom Navigation Bar (Home · Shorts · Subs · Music · Library · DAW)
         bottomNavBar = buildYouTubeBottomNavBar()
 
         // Unobtrusive helper strip shown only on Google Sign-In pages
@@ -568,9 +660,12 @@ class YouTubeActivity : AppCompatActivity() {
                     override fun shouldOverrideUrlLoading(popupView: WebView, request: WebResourceRequest): Boolean {
                         val popupUrl = request.url?.toString().orEmpty().trim()
                         if (popupUrl.isNotEmpty()) {
-                            val risky = UBlockLiteEngine.evaluateRiskySite(popupUrl)
-                            if (risky.blocked) {
-                                showHudMessage("🛡 Blocked risky popup (${risky.listName})")
+                            val redir = UBlockLiteEngine.evaluateRedirect(popupUrl, lastLoadedUrl, isUserGesture)
+                            if (redir.blocked) {
+                                UBlockLiteEngine.recordRedirectBlocked(this@YouTubeActivity)
+                                blockedAdsCount.set(UBlockLiteEngine.getSessionBlockedCount())
+                                scheduleAdPillRefresh()
+                                showHudMessage("🛡 Blocked unwanted popup (${redir.listName})")
                             } else if (isSafeHttpsUrl(popupUrl)) {
                                 if (isGoogleAuthUrl(popupUrl)) {
                                     webView.loadUrl(popupUrl)
@@ -675,12 +770,12 @@ class YouTubeActivity : AppCompatActivity() {
                 if (targetUrl.isEmpty() || targetUrl == "about:blank" || targetUrl == "about:srcdoc") {
                     return false
                 }
-                val risky = UBlockLiteEngine.evaluateRiskySite(targetUrl)
-                if (risky.blocked) {
-                    val count = UBlockLiteEngine.recordBlocked(this@YouTubeActivity, 1)
-                    blockedAdsCount.set(count)
+                val redir = UBlockLiteEngine.evaluateRedirect(targetUrl, lastLoadedUrl, request.hasGesture())
+                if (redir.blocked) {
+                    UBlockLiteEngine.recordRedirectBlocked(this@YouTubeActivity)
+                    blockedAdsCount.set(UBlockLiteEngine.getSessionBlockedCount())
                     refreshAdBlockPill()
-                    showHudMessage("🛡 Blocked risky site (${risky.listName})")
+                    showHudMessage("🛡 Blocked redirect (${redir.listName})")
                     return true
                 }
                 if (isSafeHttpsUrl(targetUrl)) {
@@ -859,6 +954,19 @@ class YouTubeActivity : AppCompatActivity() {
                         if (savedChrome != null) webChromeClient = savedChrome
                     }
                     replacement.webViewClient = this
+                    replacement.setDownloadListener { dlUrl, ua, disposition, mime, _ ->
+                        val guessedName = runCatching {
+                            android.webkit.URLUtil.guessFileName(dlUrl, disposition, mime)
+                        }.getOrNull()
+                        ExternalDownloaderBridge.dispatchDownload(
+                            context = this@YouTubeActivity,
+                            url = dlUrl,
+                            refererUrl = lastLoadedUrl,
+                            userAgent = ua,
+                            suggestedFilename = guessedName,
+                            mimeType = mime
+                        )
+                    }
                     webView = replacement
                     attachVancedSwipeGestures(replacement)
                     contentFrame.addView(replacement, 0)
@@ -870,6 +978,20 @@ class YouTubeActivity : AppCompatActivity() {
                 }
                 return true
             }
+        }
+
+        webView.setDownloadListener { dlUrl, ua, disposition, mime, _ ->
+            val guessedName = runCatching {
+                android.webkit.URLUtil.guessFileName(dlUrl, disposition, mime)
+            }.getOrNull()
+            ExternalDownloaderBridge.dispatchDownload(
+                context = this@YouTubeActivity,
+                url = dlUrl,
+                refererUrl = lastLoadedUrl,
+                userAgent = ua,
+                suggestedFilename = guessedName,
+                mimeType = mime
+            )
         }
 
         // Glowing Theme-Matched Floating Download Pill with Live Media Counter
@@ -922,13 +1044,15 @@ class YouTubeActivity : AppCompatActivity() {
         contentFrame.addView(fabDownload, fabLp)
         contentFrame.addView(gestureHudPill, hudLp)
 
-        browserColumn.addView(top)
+        browserColumn.addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(8), dp(5), dp(8), dp(4))
+        })
         browserColumn.addView(authNoticeBar)
         browserColumn.addView(downloadBanner)
         browserColumn.addView(progressBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(3)))
         browserColumn.addView(contentFrame)
-        browserColumn.addView(bottomNavBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64)).apply {
-            setMargins(dp(8), dp(2), dp(8), dp(6))
+        browserColumn.addView(bottomNavBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(68)).apply {
+            setMargins(dp(8), dp(2), dp(8), dp(8))
         })
 
         rootFrame.addView(browserColumn)
@@ -961,6 +1085,7 @@ class YouTubeActivity : AppCompatActivity() {
         })
 
         isBrowserLaunchMode = intent?.getBooleanExtra(EXTRA_BROWSER_MODE, false) == true
+        syncBrandChromeMode()
         val defaultStartUrl = if (isBrowserLaunchMode) "https://www.google.com/" else HOME_URL
         val startUrl = intent?.getStringExtra(EXTRA_INITIAL_URL)?.takeIf { isSafeHttpsUrl(it) } ?: defaultStartUrl
         lastLoadedUrl = startUrl
@@ -979,6 +1104,7 @@ class YouTubeActivity : AppCompatActivity() {
         setIntent(intent)
         if (intent.hasExtra(EXTRA_BROWSER_MODE)) {
             isBrowserLaunchMode = intent.getBooleanExtra(EXTRA_BROWSER_MODE, false)
+            syncBrandChromeMode()
             if (::addressBar.isInitialized) {
                 addressBar.hint = if (isBrowserLaunchMode) "Search the web or enter URL…" else "Search or enter URL…"
             }
@@ -1006,23 +1132,10 @@ class YouTubeActivity : AppCompatActivity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            // Sculpted obsidian jewel-glass floating taskbar dock with metallic specular rim
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                if (isLight) {
-                    intArrayOf(Color.parseColor("#FFFDFE"), Color.parseColor("#F7EBF5"), Color.parseColor("#EFE3F4"))
-                } else {
-                    intArrayOf(Color.parseColor("#0D1528"), Color.parseColor("#070B16"), Color.parseColor("#111932"))
-                }
-            ).apply {
-                cornerRadius = dp(22).toFloat()
-                setStroke(
-                    dp(1),
-                    if (isLight) Color.parseColor("#D8A8C8") else LiquidThemePalette.withAlpha(accent, 125)
-                )
-            }
-            setPadding(dp(6), dp(5), dp(6), dp(5))
-            elevation = 16f
+            // Sculpted 3D liquid-glass floating taskbar dock matching the top link entry capsule
+            background = makeLiquidGlassBarDrawable(isLight, accent, dp(24))
+            setPadding(dp(6), dp(5), dp(6), dp(6))
+            elevation = 18f
         }
         val rv = ReVancedEngine.getSettings(this)
         val tabs = listOf(
@@ -1044,59 +1157,83 @@ class YouTubeActivity : AppCompatActivity() {
                 visibility = if (key == "shorts" && rv.hideShortsEnabled) View.GONE else View.VISIBLE
                 setPadding(dp(2), dp(4), dp(2), dp(3))
                 setOnClickListener { navigateOrScrollTop(key, url) }
+                attachBouncePress(this)
             }
             val iconView = android.widget.ImageView(this).apply {
-                setImageDrawable(Liquid3dIconBadgeDrawable(this@YouTubeActivity, iconKind, 26f))
+                setImageDrawable(Liquid3dIconBadgeDrawable(this@YouTubeActivity, iconKind, 28f))
                 scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             }
             val labelTv = TextView(this).apply {
                 text = label
-                textSize = 10f
+                textSize = 9.5f
                 gravity = Gravity.CENTER
                 maxLines = 1
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
+                letterSpacing = 0.01f
             }
-            tabView.addView(iconView, LinearLayout.LayoutParams(dp(26), dp(26)).apply { bottomMargin = dp(2) })
+            val activeDot = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(accent)
+                }
+                visibility = View.INVISIBLE
+            }
+            tabView.addView(iconView, LinearLayout.LayoutParams(dp(28), dp(28)).apply { bottomMargin = dp(1) })
             tabView.addView(labelTv)
+            tabView.addView(activeDot, LinearLayout.LayoutParams(dp(12), dp(2.5f.toInt().coerceAtLeast(3))).apply {
+                topMargin = dp(1)
+            })
             navTabViews[key] = tabView
             bar.addView(tabView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         }
-        // Precious metallic 1-tap return pill to Studio DAW
+
+        // Subtle metallic specular hairline separating feed tabs from Studio DAW crystal
+        val divider = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    if (isLight) Color.parseColor("#5594A3B8") else Color.parseColor("#66CBD5E1"),
+                    Color.TRANSPARENT
+                )
+            )
+        }
+        bar.addView(divider, LinearLayout.LayoutParams(dp(1), dp(32)).apply {
+            setMargins(dp(3), 0, dp(4), 0)
+        })
+
+        // Sculpted 3D Amethyst Crystal 1-tap return pill to Studio DAW
         val dawTab = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             contentDescription = "Back to Studio DAW"
             isClickable = true
             isFocusable = true
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    Color.parseColor("#3B2668"),
-                    Color.parseColor("#1B1434")
-                )
-            ).apply {
-                cornerRadius = dp(16).toFloat()
-                setStroke(dp(1), Color.parseColor("#C4B5FD"))
-            }
-            elevation = 6f
+            background = makeGlossyActionPillDrawable(
+                Color.parseColor("#5B349A"),
+                Color.parseColor("#211245"),
+                Color.parseColor("#DDD6FE"),
+                dp(18)
+            )
+            elevation = 8f
             setPadding(dp(2), dp(4), dp(2), dp(3))
+            attachBouncePress(this)
             setOnClickListener { openStudioDawDirectly() }
         }
         dawTab.addView(android.widget.ImageView(this).apply {
-            setImageDrawable(Liquid3dIconBadgeDrawable(this@YouTubeActivity, Liquid3dIconKind.STUDIO_DAW, 26f))
+            setImageDrawable(Liquid3dIconBadgeDrawable(this@YouTubeActivity, Liquid3dIconKind.STUDIO_DAW, 28f))
             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams(dp(26), dp(26)).apply { bottomMargin = dp(2) })
+        }, LinearLayout.LayoutParams(dp(28), dp(28)).apply { bottomMargin = dp(1) })
         dawTab.addView(TextView(this).apply {
             text = "DAW"
-            textSize = 10f
-            setTextColor(Color.parseColor("#EDE9FE"))
+            textSize = 9.5f
+            setTextColor(Color.parseColor("#F5F3FF"))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
             maxLines = 1
+            letterSpacing = 0.04f
         })
-        bar.addView(dawTab, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-            marginStart = dp(4)
-        })
+        bar.addView(dawTab, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         updateBottomNavStyles()
         return bar
     }
@@ -1136,25 +1273,53 @@ class YouTubeActivity : AppCompatActivity() {
         val isLight = themeSpec.isLightSystemBars
         for ((key, tab) in navTabViews) {
             val isActive = key == activeNavKey
+            val tabColor = when (key) {
+                "shorts" -> Color.parseColor("#FF4D6D")
+                "subs" -> Color.parseColor("#34D399")
+                "music" -> Color.parseColor("#F43F5E")
+                "library" -> Color.parseColor("#FBBF24")
+                else -> themeSpec.accentColor
+            }
             tab.background = if (isActive) {
-                GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(
-                        LiquidThemePalette.withAlpha(themeSpec.accentColor, if (isLight) 62 else 74),
-                        LiquidThemePalette.withAlpha(Color.parseColor("#A78BFA"), if (isLight) 28 else 36)
-                    )
-                ).apply {
-                    cornerRadius = dp(16).toFloat()
-                    setStroke(dp(1), LiquidThemePalette.withAlpha(themeSpec.accentColor, 175))
-                }
+                make3dActiveTabDrawable(isLight, tabColor, dp(17))
             } else {
                 null
             }
             val iconIv = tab.getChildAt(0) as? android.widget.ImageView
-            iconIv?.animate()?.scaleX(if (isActive) 1.12f else 0.94f)?.scaleY(if (isActive) 1.12f else 0.94f)?.setDuration(140L)?.start()
+            iconIv?.animate()
+                ?.scaleX(if (isActive) 1.12f else 0.94f)
+                ?.scaleY(if (isActive) 1.12f else 0.94f)
+                ?.translationY(if (isActive) -dp(1).toFloat() else 0f)
+                ?.setDuration(150L)
+                ?.start()
             val labelTv = tab.getChildAt(1) as? TextView
-            labelTv?.setTextColor(if (isActive) (if (isLight) Color.parseColor("#1E1B2E") else Color.WHITE) else themeSpec.subtitleColor)
-            tab.alpha = if (isActive) 1f else 0.72f
+            labelTv?.setTextColor(
+                if (isActive) (if (isLight) Color.parseColor("#1E1B2E") else Color.WHITE)
+                else (if (isLight) Color.parseColor("#64748B") else Color.parseColor("#CBD5E1"))
+            )
+            val dotView = tab.getChildAt(2)
+            dotView?.visibility = if (isActive) View.VISIBLE else View.INVISIBLE
+            dotView?.background = GradientDrawable().apply {
+                cornerRadius = dp(4).toFloat()
+                setColor(tabColor)
+            }
+            tab.alpha = if (isActive) 1f else 0.80f
+        }
+    }
+
+    private fun syncBrandChromeMode() {
+        if (!::homeBrandView.isInitialized || !::homeBrandWrap.isInitialized) return
+        val isLight = themeSpec.isLightSystemBars
+        if (isBrowserLaunchMode) {
+            homeBrandView.setImageResource(R.drawable.ic_launcher_browser_fg)
+            homeBrandView.contentDescription = "Browser Home"
+            homeBrandWrap.contentDescription = "Browser Home"
+            homeBrandWrap.background = make3dIconSocketDrawable(isLight, Color.parseColor("#0EA5E9"), dp(15))
+        } else {
+            homeBrandView.setImageResource(R.drawable.ic_launcher_youtube_fg)
+            homeBrandView.contentDescription = "YouTube Home"
+            homeBrandWrap.contentDescription = "YouTube Home"
+            homeBrandWrap.background = make3dIconSocketDrawable(isLight, Color.parseColor("#EF4444"), dp(15))
         }
     }
 
@@ -1170,11 +1335,12 @@ class YouTubeActivity : AppCompatActivity() {
     private fun syncAddressBarDisplay(url: String) {
         if (addressBar.hasFocus()) return
         val query = extractYouTubeSearchQuery(url)
+        val isYt = url.contains("youtube.com", ignoreCase = true) || url.contains("youtu.be", ignoreCase = true)
+        val vid = if (isYt) MediaLink.extractVideoId(url) else null
         when {
             !query.isNullOrBlank() -> addressBar.setText(query)
-            url.contains("youtube.com", ignoreCase = true) -> {
+            isYt -> {
                 addressBar.setText("")
-                val vid = MediaLink.extractVideoId(url)
                 addressBar.hint = if (vid != null) "Playing · Search or enter URL…" else "Search or enter URL…"
             }
             else -> {
@@ -1182,31 +1348,215 @@ class YouTubeActivity : AppCompatActivity() {
                 addressBar.setText(display)
             }
         }
+        if (::addrLeadingIcon.isInitialized) {
+            val leadKind = when {
+                vid != null -> Liquid3dIconKind.YOUTUBE
+                !query.isNullOrBlank() || isYt -> Liquid3dIconKind.SEARCH_GLASS
+                url.startsWith("https://", ignoreCase = true) -> Liquid3dIconKind.LOCK_PRIVATE
+                else -> Liquid3dIconKind.BROWSER_TAB
+            }
+            addrLeadingIcon.setImageDrawable(Liquid3dIconBadgeDrawable(this, leadKind, 22f))
+        }
     }
 
     private fun refreshAdBlockPill() {
+        if (!::btnAdBlock.isInitialized || !::adBlockIconView.isInitialized || !::adBlockLabelView.isInitialized) return
         val cfg = UBlockLiteEngine.getConfig(this)
         val sitePaused = UBlockLiteEngine.isSitePaused(this, lastLoadedUrl)
         val active = cfg.enabled && !sitePaused
         adBlockEnabled = active
         val blocked = UBlockLiteEngine.getSessionBlockedCount()
         blockedAdsCount.set(blocked)
-        btnAdBlock.text = when {
-            !cfg.enabled -> "🛡 OFF"
-            sitePaused -> "🛡 PAUSED"
-            blocked > 0 -> "🛡 $blocked"
-            else -> "🛡 uBOL"
-        }
-        val activeColor = themeSpec.accentColor
-        val offText = themeSpec.subtitleColor
-        val onBg = if (themeSpec.isLightSystemBars) Color.parseColor("#FCE7F3") else LiquidThemePalette.withAlpha(activeColor, 34)
-        val offBg = if (themeSpec.isLightSystemBars) Color.parseColor("#F1F5F9") else Color.parseColor("#1E293B")
-        btnAdBlock.setTextColor(if (active) activeColor else offText)
-        btnAdBlock.background = makeThemedBg(
-            if (active) onBg else offBg,
-            LiquidThemePalette.withAlpha(if (active) activeColor else offText, 110),
-            dp(14)
+        adBlockIconView.setImageDrawable(
+            Liquid3dIconBadgeDrawable(
+                this,
+                if (active) Liquid3dIconKind.AD_SHIELD else Liquid3dIconKind.SHIELD_OFF,
+                22f
+            )
         )
+        adBlockLabelView.text = when {
+            !cfg.enabled -> "OFF"
+            sitePaused -> "PAUSE"
+            blocked > 0 -> blocked.toString()
+            else -> "ON"
+        }
+        val isLight = themeSpec.isLightSystemBars
+        val activeTint = if (isLight) Color.parseColor("#047857") else Color.parseColor("#A7F3D0")
+        val offTint = if (isLight) Color.parseColor("#475569") else Color.parseColor("#94A3B8")
+        adBlockLabelView.setTextColor(if (active) activeTint else offTint)
+        btnAdBlock.background = if (active) {
+            makeGlossyActionPillDrawable(
+                if (isLight) Color.parseColor("#ECFDF5") else Color.parseColor("#113E36"),
+                if (isLight) Color.parseColor("#D1FAE5") else Color.parseColor("#06211D"),
+                if (isLight) Color.parseColor("#6EE7B7") else Color.parseColor("#6634D399"),
+                dp(16)
+            )
+        } else {
+            make3dIconSocketDrawable(isLight, Color.parseColor("#64748B"), dp(16))
+        }
+    }
+
+    private fun makeLiquidGlassBarDrawable(isLight: Boolean, accent: Int, radiusPx: Int): android.graphics.drawable.LayerDrawable {
+        val r = radiusPx.toFloat()
+        val lipLayer = GradientDrawable().apply {
+            cornerRadius = r
+            setColor(if (isLight) Color.parseColor("#3394A3B8") else Color.parseColor("#99020617"))
+        }
+        val bodyLayer = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            if (isLight) {
+                intArrayOf(
+                    Color.parseColor("#F5FFFFFF"),
+                    Color.parseColor("#ECF7EBF5"),
+                    Color.parseColor("#E8EDE3F8")
+                )
+            } else {
+                intArrayOf(
+                    Color.parseColor("#EE162038"),
+                    Color.parseColor("#F20B1020"),
+                    Color.parseColor("#EE181430")
+                )
+            }
+        ).apply {
+            cornerRadius = r
+            setStroke(
+                dp(1),
+                if (isLight) Color.parseColor("#CCFFFFFF") else LiquidThemePalette.withAlpha(accent, 130)
+            )
+        }
+        val sheenLayer = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                if (isLight) Color.argb(150, 255, 255, 255) else Color.argb(52, 255, 255, 255),
+                Color.TRANSPARENT
+            )
+        ).apply {
+            cornerRadii = floatArrayOf(r, r, r, r, r * 0.4f, r * 0.4f, r * 0.4f, r * 0.4f)
+        }
+        return android.graphics.drawable.LayerDrawable(arrayOf(lipLayer, bodyLayer, sheenLayer)).apply {
+            setLayerInset(1, 0, 0, 0, dp(2))
+            setLayerInset(2, dp(2), dp(1), dp(2), dp(18))
+        }
+    }
+
+    private fun make3dIconSocketDrawable(isLight: Boolean, glowColor: Int, radiusPx: Int): android.graphics.drawable.LayerDrawable {
+        val r = radiusPx.toFloat()
+        val body = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            if (isLight) {
+                intArrayOf(Color.parseColor("#FFFFFF"), Color.parseColor("#EEF2F7"))
+            } else {
+                intArrayOf(
+                    LiquidThemePalette.withAlpha(glowColor, 56),
+                    Color.parseColor("#CC0F172A")
+                )
+            }
+        ).apply {
+            cornerRadius = r
+            setStroke(dp(1), LiquidThemePalette.withAlpha(glowColor, if (isLight) 115 else 135))
+        }
+        val glint = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(if (isLight) 120 else 58, 255, 255, 255), Color.TRANSPARENT)
+        ).apply {
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        }
+        return android.graphics.drawable.LayerDrawable(arrayOf(body, glint)).apply {
+            setLayerInset(1, dp(2), dp(1), dp(2), dp(22))
+        }
+    }
+
+    private fun makeAddressWellDrawable(isLight: Boolean, accent: Int, focused: Boolean): android.graphics.drawable.LayerDrawable {
+        val r = dp(18).toFloat()
+        val well = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            if (isLight) {
+                intArrayOf(Color.parseColor("#F1E9F4"), Color.parseColor("#FFFFFF"))
+            } else {
+                intArrayOf(Color.parseColor("#E6060A14"), Color.parseColor("#D911192D"))
+            }
+        ).apply {
+            cornerRadius = r
+            setStroke(
+                if (focused) dp(2) else dp(1),
+                if (focused) accent else LiquidThemePalette.withAlpha(accent, if (isLight) 95 else 110)
+            )
+        }
+        val topRim = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(if (isLight) 70 else 28, 255, 255, 255), Color.TRANSPARENT)
+        ).apply {
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        }
+        return android.graphics.drawable.LayerDrawable(arrayOf(well, topRim)).apply {
+            setLayerInset(1, dp(3), dp(1), dp(3), dp(24))
+        }
+    }
+
+    private fun makeGlossyActionPillDrawable(topColor: Int, bottomColor: Int, rimColor: Int, radiusPx: Int): android.graphics.drawable.LayerDrawable {
+        val r = radiusPx.toFloat()
+        val lip = GradientDrawable().apply {
+            cornerRadius = r
+            setColor(Color.argb(120, 0, 0, 0))
+        }
+        val body = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(topColor, bottomColor)
+        ).apply {
+            cornerRadius = r
+            setStroke(dp(1), rimColor)
+        }
+        val sheen = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(92, 255, 255, 255), Color.TRANSPARENT)
+        ).apply {
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        }
+        return android.graphics.drawable.LayerDrawable(arrayOf(lip, body, sheen)).apply {
+            setLayerInset(1, 0, 0, 0, dp(2))
+            setLayerInset(2, dp(2), dp(1), dp(2), dp(16))
+        }
+    }
+
+    private fun make3dActiveTabDrawable(isLight: Boolean, tabColor: Int, radiusPx: Int): android.graphics.drawable.LayerDrawable {
+        val r = radiusPx.toFloat()
+        val lip = GradientDrawable().apply {
+            cornerRadius = r
+            setColor(LiquidThemePalette.withAlpha(tabColor, if (isLight) 42 else 68))
+        }
+        val body = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                LiquidThemePalette.withAlpha(tabColor, if (isLight) 66 else 96),
+                LiquidThemePalette.withAlpha(tabColor, if (isLight) 26 else 38)
+            )
+        ).apply {
+            cornerRadius = r
+            setStroke(dp(1), LiquidThemePalette.withAlpha(tabColor, 195))
+        }
+        val sheen = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(if (isLight) 110 else 64, 255, 255, 255), Color.TRANSPARENT)
+        ).apply {
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        }
+        return android.graphics.drawable.LayerDrawable(arrayOf(lip, body, sheen)).apply {
+            setLayerInset(1, 0, 0, 0, dp(2))
+            setLayerInset(2, dp(2), dp(1), dp(2), dp(24))
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachBouncePress(target: View) {
+        target.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN ->
+                    v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(80L).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(130L).start()
+            }
+            false
+        }
     }
 
     private fun showUBlockLiteSheet() {
@@ -1226,7 +1576,7 @@ class YouTubeActivity : AppCompatActivity() {
         }
 
         sheet.addView(TextView(this).apply {
-            text = "🛡 ARMAC-O Ad Shield (Inbuilt)"
+            text = "🛡 MGarmac-o Ad Shield (Inbuilt)"
             setTextColor(titleColor)
             textSize = 16f
             setPadding(0, 0, 0, dp(3))
@@ -1292,7 +1642,7 @@ class YouTubeActivity : AppCompatActivity() {
                     UBlockLiteEngine.updateConfig(this@YouTubeActivity) { it.copy(mode = mode, enabled = true) }
                     refreshModeButtons()
                     refreshAdBlockPill()
-                    showHudMessage("🛡 ARMAC-O Ad Shield: ${mode.label}")
+                    showHudMessage("🛡 MGarmac-o Ad Shield: ${mode.label}")
                 }
             }
             modeButtons[mode] = btn
@@ -1323,7 +1673,7 @@ class YouTubeActivity : AppCompatActivity() {
             list.addView(cb)
         }
 
-        addToggle("ARMAC-O Ad Shield Enabled", cfg.enabled) { on ->
+        addToggle("MGarmac-o Ad Shield Enabled", cfg.enabled) { on ->
             UBlockLiteEngine.updateConfig(this) { it.copy(enabled = on) }
         }
         addToggle("Pause filtering on $currentHost", UBlockLiteEngine.isSitePaused(this, currentHost)) { paused ->
@@ -1333,7 +1683,7 @@ class YouTubeActivity : AppCompatActivity() {
                 cur.copy(pausedHosts = next)
             }
         }
-        addToggle("ARMAC-O Stream Filters — Ads & Anti-Adblock Defuser", cfg.ublockYouTube) { on ->
+        addToggle("MGarmac-o Stream Filters — Ads & Anti-Adblock Defuser", cfg.ublockYouTube) { on ->
             UBlockLiteEngine.updateConfig(this) { it.copy(ublockYouTube = on) }
         }
         addToggle("Web Ad Networks & Popup Filter", cfg.easyList) { on ->
@@ -1342,7 +1692,7 @@ class YouTubeActivity : AppCompatActivity() {
         addToggle("Tracker & Telemetry Privacy Filter", cfg.easyPrivacy) { on ->
             UBlockLiteEngine.updateConfig(this) { it.copy(easyPrivacy = on) }
         }
-        addToggle("ARMAC-O Annoyances — Cookie Banners & Upsells", cfg.annoyances) { on ->
+        addToggle("MGarmac-o Annoyances — Cookie Banners & Upsells", cfg.annoyances) { on ->
             UBlockLiteEngine.updateConfig(this) { it.copy(annoyances = on) }
         }
         addToggle("Privacy: Block Third-Party Cookies (Auto-Allows Google Sign-In)", cfg.blockThirdPartyCookies) { on ->
@@ -1413,7 +1763,7 @@ class YouTubeActivity : AppCompatActivity() {
                 dialog.dismiss()
                 refreshAdBlockPill()
                 webView.reload()
-                showHudMessage("🛡 ARMAC-O Ad & Privacy Shield Applied")
+                showHudMessage("🛡 MGarmac-o Ad & Privacy Shield Applied")
             }
         }
         sheet.addView(btnApply, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply {
@@ -1608,7 +1958,7 @@ class YouTubeActivity : AppCompatActivity() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
         titleColLayout.addView(TextView(this).apply {
-            text = "ARMAC-O · Luxury Liquid 3D"
+            text = "MGarmac-o · Luxury Liquid 3D"
             setTextColor(if (isLight) accent else Color.parseColor("#FDE68A"))
             textSize = 10.5f
             letterSpacing = 0.04f
@@ -1925,7 +2275,7 @@ class YouTubeActivity : AppCompatActivity() {
 
         list.addView(make3dSidebarRow(
             Liquid3dIconKind.SYSTEM_AUDIO,
-            "MG ARMAC-O System Audio",
+            "MGarmac-o System Audio",
             "Whole-device 3D EQ & clean boost",
             accentTint = Color.parseColor("#34D399")
         ) { startActivity(Intent(this, com.tigerbeats.armaco.SystemArmacoActivity::class.java)) }.first)
@@ -1952,7 +2302,7 @@ class YouTubeActivity : AppCompatActivity() {
 
         val adShieldRow = make3dSidebarRow(
             Liquid3dIconKind.AD_SHIELD,
-            "ARMAC-O Ad Shield",
+            "MGarmac-o Ad Shield",
             "uBlock Lite inbuilt protection",
             accentTint = Color.parseColor("#34D399")
         ) { showUBlockLiteSheet() }
@@ -2489,7 +2839,7 @@ class YouTubeActivity : AppCompatActivity() {
         }
 
         sheet.addView(TextView(this).apply {
-            text = "⚡ ARMAC-O Stream Suite · Fast Engine & PO Token"
+            text = "⚡ MGarmac-o Stream Suite · Fast Engine & PO Token"
             setTextColor(Color.parseColor("#EFFCF5"))
             textSize = 15.5f
             setPadding(0, 0, 0, dp(4))
@@ -2501,7 +2851,7 @@ class YouTubeActivity : AppCompatActivity() {
                 pot.hasVisitorData -> "VisitorData Ready (Auto-Mint on fallback)"
                 else -> "Standby (Auto-Mints on demand)"
             }
-            text = "ARMAC-O Fast Engine: ${if (sealReady) "READY" else "Lazy-Init"} · FFmpeg: ${if (ffmpegReady) "READY" else "Bundled"}\nPO Token: $potState"
+            text = "MGarmac-o Fast Engine: ${if (sealReady) "READY" else "Lazy-Init"} · FFmpeg: ${if (ffmpegReady) "READY" else "Bundled"}\nPO Token: $potState"
             setTextColor(Color.parseColor("#66E5DF"))
             textSize = 11.5f
             background = makeRoundedBg("#101A28", "#3366E5DF", dp(12))
@@ -2536,7 +2886,7 @@ class YouTubeActivity : AppCompatActivity() {
             ReVancedEngine.updateSettings(this) { it.copy(hideShortsEnabled = v) }
             navTabViews["shorts"]?.visibility = if (v) View.GONE else View.VISIBLE
         }
-        addToggle("ARMAC-O Brightness & Volume Swipe Gestures", rv.gesturesEnabled) { v ->
+        addToggle("MGarmac-o Brightness & Volume Swipe Gestures", rv.gesturesEnabled) { v ->
             ReVancedEngine.updateSettings(this) { it.copy(gesturesEnabled = v) }
         }
         addToggle("Background Audio Playback (Screen Off)", rv.backgroundPlayEnabled) { v ->

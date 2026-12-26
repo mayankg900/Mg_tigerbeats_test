@@ -52,7 +52,12 @@ enum class Liquid3dIconKind(
     TAB_HOME(0xFF60A5FA.toInt(), 0xFF1E3A8A.toInt(), 0xFFDBEAFE.toInt(), 0xFF3B82F6.toInt()),
     TAB_SHORTS(0xFFFF4D6D.toInt(), 0xFF9F1239.toInt(), 0xFFFFCDD2.toInt(), 0xFFF43F5E.toInt()),
     TAB_SUBS(0xFF34D399.toInt(), 0xFF065F46.toInt(), 0xFFD1FAE5.toInt(), 0xFF10B981.toInt()),
-    TAB_LIBRARY(0xFFFBBF24.toInt(), 0xFF92400E.toInt(), 0xFFFEF3C7.toInt(), 0xFFF59E0B.toInt())
+    TAB_LIBRARY(0xFFFBBF24.toInt(), 0xFF92400E.toInt(), 0xFFFEF3C7.toInt(), 0xFFF59E0B.toInt()),
+    NAV_MENU(0xFF818CF8.toInt(), 0xFF312E81.toInt(), 0xFFE0E7FF.toInt(), 0xFF6366F1.toInt()),
+    SEARCH_GLASS(0xFF38BDF8.toInt(), 0xFF0284C7.toInt(), 0xFFE0F2FE.toInt(), 0xFF0EA5E9.toInt()),
+    CLEAR_X(0xFF94A3B8.toInt(), 0xFF334155.toInt(), 0xFFE2E8F0.toInt(), 0xFF64748B.toInt()),
+    GO_ARROW(0xFFFB7185.toInt(), 0xFFBE123C.toInt(), 0xFFFFE4E6.toInt(), 0xFFF43F5E.toInt()),
+    SHIELD_OFF(0xFF64748B.toInt(), 0xFF1E293B.toInt(), 0xFFCBD5E1.toInt(), 0xFF475569.toInt())
 }
 
 class Liquid3dIconBadgeDrawable(
@@ -510,6 +515,39 @@ class Liquid3dIconBadgeDrawable(
                     accentStrokePaint.strokeWidth = stroke.strokeWidth * 0.9f
                     c.drawLine(cx + r * 0.12f, cy - r * 0.38f, cx + r * 0.12f, cy + r * 0.10f, accentStrokePaint)
                     c.drawCircle(cx - r * 0.02f, cy + r * 0.10f, r * 0.13f, accentFillPaint)
+                }
+            }
+            Liquid3dIconKind.NAV_MENU -> {
+                c.drawLine(cx - r * 0.58f, cy - r * 0.42f, cx + r * 0.58f, cy - r * 0.42f, stroke)
+                c.drawLine(cx - r * 0.58f, cy, cx + r * 0.38f, cy, stroke)
+                c.drawLine(cx - r * 0.58f, cy + r * 0.42f, cx + r * 0.58f, cy + r * 0.42f, stroke)
+            }
+            Liquid3dIconKind.SEARCH_GLASS -> {
+                c.drawCircle(cx - r * 0.14f, cy - r * 0.14f, r * 0.48f, stroke)
+                c.drawLine(cx + r * 0.22f, cy + r * 0.22f, cx + r * 0.66f, cy + r * 0.66f, stroke)
+            }
+            Liquid3dIconKind.CLEAR_X -> {
+                c.drawLine(cx - r * 0.42f, cy - r * 0.42f, cx + r * 0.42f, cy + r * 0.42f, stroke)
+                c.drawLine(cx + r * 0.42f, cy - r * 0.42f, cx - r * 0.42f, cy + r * 0.42f, stroke)
+            }
+            Liquid3dIconKind.GO_ARROW -> {
+                c.drawLine(cx - r * 0.54f, cy, cx + r * 0.54f, cy, stroke)
+                c.drawLine(cx + r * 0.12f, cy - r * 0.42f, cx + r * 0.56f, cy, stroke)
+                c.drawLine(cx + r * 0.12f, cy + r * 0.42f, cx + r * 0.56f, cy, stroke)
+            }
+            Liquid3dIconKind.SHIELD_OFF -> {
+                path.reset()
+                path.moveTo(cx, cy - r * 0.80f)
+                path.lineTo(cx + r * 0.70f, cy - r * 0.46f)
+                path.lineTo(cx + r * 0.56f, cy + r * 0.26f)
+                path.quadTo(cx + r * 0.36f, cy + r * 0.62f, cx, cy + r * 0.84f)
+                path.quadTo(cx - r * 0.36f, cy + r * 0.62f, cx - r * 0.56f, cy + r * 0.26f)
+                path.lineTo(cx - r * 0.70f, cy - r * 0.46f)
+                path.close()
+                c.drawPath(path, fill)
+                if (!isShadow) {
+                    accentStrokePaint.strokeWidth = stroke.strokeWidth * 1.15f
+                    c.drawLine(cx - r * 0.40f, cy - r * 0.34f, cx + r * 0.40f, cy + r * 0.42f, accentStrokePaint)
                 }
             }
         }

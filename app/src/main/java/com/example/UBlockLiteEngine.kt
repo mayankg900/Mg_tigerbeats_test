@@ -28,6 +28,8 @@ object UBlockLiteEngine {
     private const val KEY_BLOCK_3P_COOKIES = "privacy_block_3p_cookies"
     private const val KEY_STRIP_TRACKERS = "privacy_strip_url_trackers"
     private const val KEY_ANTI_FINGERPRINT = "privacy_anti_fingerprint"
+    private const val KEY_BLOCK_REDIRECTS = "ubol_block_redirects"
+    private const val KEY_REDIRECTS_BLOCKED = "ubol_redirects_blocked"
 
     enum class FilterMode(val id: String, val label: String, val summary: String) {
         BASIC("basic", "Basic", "Fast network ad & tracker blocking only"),
@@ -78,6 +80,9 @@ object UBlockLiteEngine {
     private var cachedPageHostPair: Pair<String, String>? = null
     private val sessionBlocked = AtomicInteger(0)
     private val lifetimeBlocked = AtomicLong(0L)
+    private val redirectsBlocked = AtomicLong(0L)
+    @Volatile
+    private var blockRedirectsEnabled: Boolean = true
 
     // Pure thumbnail / avatar / font CDNs — zero ad/tracker payloads, safe O(1) fast-allow in hot path
     private val STATIC_ALLOW_CDN_HOSTS = setOf(
@@ -343,6 +348,117 @@ object UBlockLiteEngine {
         return BlockDecision(false)
     }
 
+    private val REDIRECT_AD_PATH_TOKENS = listOf(
+        "/click?", "/click.php", "/popunder", "/popup?", "/redirect.php", "/redir?",
+        "/afu.php", "/adclick", "/aclk?", "/pagead/aclk", "/track/click", "/out.php?url=",
+        "/go.php?", "/visit.php?", "/jumper?", "zoneid=", "pop_under", "adurl="
+    )
+
+    private val AUTH_SAFE_HOSTS = setOf(
+        "accounts.google.com", "myaccount.google.com", "consent.google.com",
+        "accounts.youtube.com", "oauth2.googleapis.com"
+    )
+
+    /**
+     * Blocks unwanted automatic redirects (cross-host redirects without a user gesture,
+     * known popunder/adware click trackers, or risky redirect targets).
+     * Allows same-site redirects, user-initiated navigation, and Google/YouTube sign-in flows.
+     */
+    fun evaluateRedirect(
+        targetUrl: String?,
+        sourcePageUrl: String?,
+        hasUserGesture: Boolean
+    ): BlockDecision {
+        if (!blockRedirectsEnabled || !cachedConfig.enabled) return BlockDecision(false)
+        if (targetUrl.isNullOrBlank()) return BlockDecision(false)
+        val lower = targetUrl.trim().lowercase(Locale.ROOT)
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return BlockDecision(false)
+
+        val risky = evaluateRiskySite(lower)
+        if (risky.blocked) return risky
+
+        val targetHost = normalizeHost(lower)
+        if (targetHost.isEmpty()) return BlockDecision(false)
+
+        val rawTargetHost = extractRawHost(lower)
+        if (rawTargetHost in AUTH_SAFE_HOSTS ||
+            rawTargetHost.startsWith("accounts.google.") ||
+            lower.contains("/o/oauth2") ||
+            lower.contains("/signin") ||
+            lower.contains("/servicelogin")
+        ) {
+            return BlockDecision(false)
+        }
+
+        val sourceHost = normalizeHost(sourcePageUrl)
+        if (sourceHost.isNotEmpty() && isSitePaused(null, sourceHost)) {
+            return BlockDecision(false)
+        }
+
+        // Known ad/popunder redirect network host
+        if (matchesHostSet(rawTargetHost, EASYLIST_HOSTS) || matchesHostSet(rawTargetHost, YOUTUBE_AD_HOSTS)) {
+            return BlockDecision(true, "Redirect Ad Shield", rawTargetHost)
+        }
+
+        // Cross-host redirect fired without a user tap (classic popunder/hijack pattern)
+        val isCrossHost = sourceHost.isNotEmpty() &&
+            targetHost != sourceHost &&
+            !targetHost.endsWith(".$sourceHost") &&
+            !sourceHost.endsWith(".$targetHost")
+
+        if (isCrossHost && !hasUserGesture) {
+            for (token in REDIRECT_AD_PATH_TOKENS) {
+                if (lower.contains(token)) {
+                    return BlockDecision(true, "Redirect Hijack Shield", token)
+                }
+            }
+            // Allow YouTube/Google ecosystem transitions without gesture (e.g. google.com -> youtube.com)
+            val bothGoogleEcosystem = (sourceHost.endsWith("google.com") || sourceHost.endsWith("youtube.com")) &&
+                (targetHost.endsWith("google.com") || targetHost.endsWith("youtube.com") || targetHost.endsWith("youtu.be"))
+            if (!bothGoogleEcosystem &&
+                !sourceHost.contains("accounts.") &&
+                !lower.contains("/callback") &&
+                !lower.contains("/auth")
+            ) {
+                return BlockDecision(true, "Auto-Redirect Blocked", targetHost)
+            }
+        }
+        return BlockDecision(false)
+    }
+
+    fun isBlockRedirectsEnabled(context: Context? = null): Boolean {
+        if (context != null) ensureLoaded(context)
+        return blockRedirectsEnabled
+    }
+
+    fun setBlockRedirectsEnabled(context: Context, enabled: Boolean) {
+        ensureLoaded(context)
+        blockRedirectsEnabled = enabled
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_BLOCK_REDIRECTS, enabled)
+            .apply()
+    }
+
+    fun recordRedirectBlocked(context: Context?): Long {
+        val total = redirectsBlocked.incrementAndGet()
+        recordBlocked(context, 1)
+        if (context != null) {
+            try {
+                context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .putLong(KEY_REDIRECTS_BLOCKED, total)
+                    .apply()
+            } catch (_: Exception) {}
+        }
+        return total
+    }
+
+    fun getRedirectsBlockedCount(context: Context? = null): Long {
+        if (context != null) ensureLoaded(context)
+        return redirectsBlocked.get()
+    }
+
     fun ensureLoaded(context: Context): Config {
         if (!initialized) {
             synchronized(this) {
@@ -361,6 +477,8 @@ object UBlockLiteEngine {
                         pausedHosts = p.getStringSet(KEY_PAUSED_HOSTS, emptySet())?.toSet() ?: emptySet()
                     )
                     lifetimeBlocked.set(p.getLong(KEY_LIFETIME_BLOCKED, 0L))
+                    redirectsBlocked.set(p.getLong(KEY_REDIRECTS_BLOCKED, 0L))
+                    blockRedirectsEnabled = p.getBoolean(KEY_BLOCK_REDIRECTS, true)
                     initialized = true
                 }
             }
@@ -540,12 +658,12 @@ object UBlockLiteEngine {
         // 1) ARMAC-O Ad Shield Video & Stream Ad Rules
         if (config.ublockYouTube) {
             if (host.isNotEmpty() && matchesHostSet(host, YOUTUBE_AD_HOSTS)) {
-                return BlockDecision(true, "ARMAC-O Ad Shield", host)
+                return BlockDecision(true, "MGarmac-o Ad Shield", host)
             }
             if (isYtOrGoogleOrGooglevideo) {
                 for (pathRule in YOUTUBE_AD_PATHS) {
                     if (lower.contains(pathRule)) {
-                        return BlockDecision(true, "ARMAC-O Ad Shield", pathRule)
+                        return BlockDecision(true, "MGarmac-o Ad Shield", pathRule)
                     }
                 }
                 if (host.endsWith("googlevideo.com") &&
@@ -553,7 +671,7 @@ object UBlockLiteEngine {
                     (lower.contains("&oad=") || lower.contains("?oad=") || lower.contains("adformat=") ||
                         lower.contains("&ad_type=") || lower.contains("is_ad=1") || lower.contains("&adurl="))
                 ) {
-                    return BlockDecision(true, "ARMAC-O Ad Shield", "googlevideo:adformat")
+                    return BlockDecision(true, "MGarmac-o Ad Shield", "googlevideo:adformat")
                 }
             }
         }
@@ -585,7 +703,7 @@ object UBlockLiteEngine {
         if ((config.annoyances || config.mode == FilterMode.COMPLETE) &&
             host.isNotEmpty() && matchesHostSet(host, ANNOYANCE_HOSTS)
         ) {
-            return BlockDecision(true, "ARMAC-O Annoyances", host)
+            return BlockDecision(true, "MGarmac-o Annoyances", host)
         }
 
         return BlockDecision(false)

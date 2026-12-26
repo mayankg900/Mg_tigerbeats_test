@@ -77,14 +77,14 @@ class KhammaGhaniLaunchOverlay(
 
     private val bootStages = if (isRoyalGold) {
         arrayOf(
-            "ARMAC-O CORE ENGAGED",
+            "MGarmac-o CORE ENGAGED",
             "32-BIT FLOAT DSP BOOST",
             "3D SPATIAL STAGE LOCKED",
             "READY · खम्मा घणी"
         )
     } else {
         arrayOf(
-            "ARMAC-O CORE ENGAGED",
+            "MGarmac-o CORE ENGAGED",
             "32-BIT FLOAT DSP BOOST",
             "3D SPATIAL STAGE LOCKED",
             "READY · ${themeSpec.displayLabel.uppercase()}"
@@ -125,7 +125,7 @@ class KhammaGhaniLaunchOverlay(
         }
 
         val boostPill = TextView(context).apply {
-            text = if (isRoyalGold) "ARMAC-O TURBO" else themeSpec.displayLabel.uppercase()
+            text = if (isRoyalGold) "MGarmac-o TURBO" else themeSpec.displayLabel.uppercase()
             typeface = monoTypeface
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             letterSpacing = 0.16f
@@ -347,7 +347,7 @@ class KhammaGhaniLaunchOverlay(
             innerContent.addView(editionTitle)
 
             val tagline = TextView(context).apply {
-                text = "ARMACO MG · 32-BIT SPATIAL AUDIO"
+                text = "MGarmac-o · 32-BIT SPATIAL AUDIO"
                 typeface = monoTypeface
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 letterSpacing = 0.20f

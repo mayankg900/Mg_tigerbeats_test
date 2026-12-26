@@ -115,7 +115,7 @@ class AudioPreviewDialogActivity : Activity() {
             setPadding(0, dp(2), 0, 0)
         }
         val badgeView = TextView(this).apply {
-            text = "TigerBeats ARMaco Audio Engine"
+            text = "TigerBeats MGarmac-o Audio Engine"
             setTextColor(Color.parseColor("#66E5DF"))
             textSize = 10.5f
             setPadding(0, dp(3), 0, 0)

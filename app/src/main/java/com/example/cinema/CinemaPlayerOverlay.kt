@@ -33,7 +33,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forward10
@@ -112,6 +114,9 @@ fun CinemaPlayerOverlay(
     onOpenArmacoEq: () -> Unit,
     onRetryError: () -> Unit,
     onOpenWebTheater: (() -> Unit)? = null,
+    enhanceState: VideoEnhanceState = VideoEnhanceState(),
+    onToggleEnhance: () -> Unit = {},
+    onSelectEnhanceMode: (VideoEnhanceMode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCinemaColors.current
@@ -141,6 +146,53 @@ fun CinemaPlayerOverlay(
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+
+        // 1B. Live Original vs Enhanced Comparison Indicator (shows while holding Compare)
+        if (!state.isInPip && enhanceState.isComparing && enhanceState.compareSplitX != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures { change, _ ->
+                            change.consume()
+                            val frac = (change.position.x / size.width.toFloat()).coerceIn(0.05f, 0.95f)
+                            VideoEnhancerEngine.updateCompareSplit(frac)
+                        }
+                    }
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = Color.Black.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(start = 20.dp, top = 76.dp)
+                ) {
+                    Text(
+                        text = "ORIGINAL",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = colors.accent.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(end = 20.dp, top = 76.dp)
+                ) {
+                    Text(
+                        text = "ENHANCED · ${enhanceState.mode.label.uppercase(Locale.US)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                        color = colors.onAccent,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
             }
@@ -279,6 +331,13 @@ fun CinemaPlayerOverlay(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         HudCircleIconButton(
+                            icon = Icons.Rounded.AutoAwesome,
+                            contentDescription = if (enhanceState.enabled) "Disable Video Enhance" else "Enable Video Enhance",
+                            highlighted = enhanceState.enabled,
+                            testTag = "cinema_top_enhance_button",
+                            onClick = { onInteraction(); onToggleEnhance() }
+                        )
+                        HudCircleIconButton(
                             icon = Icons.Rounded.Headphones,
                             contentDescription = "Background Audio Mode",
                             highlighted = state.isBackgroundAudio,
@@ -375,6 +434,85 @@ fun CinemaPlayerOverlay(
                         .displayCutoutPadding()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
+                    if (enhanceState.enabled) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            VideoEnhanceMode.entries.forEach { mode ->
+                                val selected = enhanceState.mode == mode
+                                Surface(
+                                    shape = RoundedCornerShape(99.dp),
+                                    color = if (selected) colors.accent else colors.glassElevated,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) colors.accent else colors.glassBorder
+                                    ),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .clickable {
+                                            onInteraction()
+                                            onSelectEnhanceMode(mode)
+                                        }
+                                        .testTag("cinema_enhance_mode_${mode.id}")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 14.dp)
+                                    ) {
+                                        Text(
+                                            text = mode.label,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (selected) colors.onAccent else colors.title
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(99.dp),
+                                color = if (enhanceState.isComparing) colors.secondaryAccent else colors.glassElevated,
+                                border = BorderStroke(1.dp, colors.secondaryAccent.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .pointerInput(Unit) {
+                                        detectTapGestures(
+                                            onPress = {
+                                                onInteraction()
+                                                VideoEnhancerEngine.setComparing(true, 0.5f)
+                                                tryAwaitRelease()
+                                                VideoEnhancerEngine.setComparing(false)
+                                            }
+                                        )
+                                    }
+                                    .testTag("cinema_enhance_compare_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Compare,
+                                        contentDescription = "Hold to compare Original vs Enhanced",
+                                        tint = if (enhanceState.isComparing) colors.onAccent else colors.secondaryAccent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Hold to Compare",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = if (enhanceState.isComparing) colors.onAccent else colors.secondaryAccent
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     CinemaScrubberBar(
                         positionMs = state.positionMs,
                         durationMs = state.durationMs,
@@ -422,6 +560,13 @@ fun CinemaPlayerOverlay(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ProToolPill(
+                            icon = Icons.Rounded.AutoAwesome,
+                            label = if (enhanceState.enabled) "Enhance · ${enhanceState.mode.label}" else "Enhance",
+                            highlighted = enhanceState.enabled,
+                            testTag = "cinema_tool_enhance",
+                            onClick = { onInteraction(); onToggleEnhance() }
+                        )
+                        ProToolPill(
                             icon = Icons.Rounded.Lock,
                             label = "Lock",
                             testTag = "cinema_tool_lock",
@@ -467,7 +612,7 @@ fun CinemaPlayerOverlay(
                         )
                         ProToolPill(
                             icon = Icons.Rounded.Equalizer,
-                            label = "ARMAC-O EQ",
+                            label = "MGarmac-o EQ",
                             testTag = "cinema_tool_armaco_eq",
                             onClick = { onInteraction(); onOpenArmacoEq() }
                         )

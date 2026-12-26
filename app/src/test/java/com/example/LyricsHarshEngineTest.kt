@@ -40,7 +40,7 @@ class LyricsHarshEngineTest {
 
         val q3 = LyricsHarshEngine.parseTrackQuery(
             "Kesariya (From Brahmastra) [Lyrical Video]",
-            "YouTube Mini · ARMAC-O Shield"
+            "YouTube Mini · MGarmac-o Shield"
         )
         assertEquals("Kesariya", q3.cleanTitle)
         assertEquals("", q3.cleanArtist)
@@ -199,6 +199,6 @@ class LyricsHarshEngineTest {
             cfg
         )
         assertTrue(decision.blocked)
-        assertEquals("ARMAC-O Ad Shield", decision.listName)
+        assertEquals("MGarmac-o Ad Shield", decision.listName)
     }
 }

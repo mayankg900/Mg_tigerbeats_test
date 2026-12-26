@@ -147,8 +147,8 @@ object LyricsHarshEngine {
             artist.equals("YouTube", ignoreCase = true) ||
             artist.equals("YouTube Ad-Free", ignoreCase = true) ||
             artist.equals("TigerBeats Downloads", ignoreCase = true) ||
-            artist.equals("ARMaco MG Edition", ignoreCase = true) ||
-            artist.startsWith("ARMAC-O", ignoreCase = true) ||
+            artist.equals("MGarmac-o Edition", ignoreCase = true) ||
+            artist.startsWith("MGarmac-o", ignoreCase = true) ||
             artist.contains("Connecting Smart Stream", ignoreCase = true) ||
             artist.contains("YouTube Mini", ignoreCase = true)
         ) {
@@ -162,7 +162,7 @@ object LyricsHarshEngine {
 
         // Strip site tags, watermarks, quality tags, and noise brackets
         var cleaned = raw
-            .replace(Regex("Armaco MG Audio\\s*[—-]\\s*No Track Loaded", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("(?:Armaco MG|MGarmac-o) Audio\\s*[—-]\\s*No Track Loaded", RegexOption.IGNORE_CASE), "")
             .replace(Regex("\\[[^\\]]*?(official|video|audio|lyric|4k|1080p|hd|full|hq|320|128|kbps|slowed|reverb|lofi|lo-fi|8d|3d|bass|boost|remix|mashup|unplugged|acoustic|cover|pagal|jatt|songspk|mr-jatt|djpunjab|mp3|download|vevo|status|ringtone|from\\s+[^\\]]+)[^\\]]*?]", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("\\([^)]*?(official|video|audio|lyric|4k|1080p|hd|full song|hq|320|128|kbps|slowed|reverb|lofi|lo-fi|8d|3d|bass|boost|remix|mashup|unplugged|acoustic|cover|pagal|jatt|songspk|mp3|download|vevo|status|ringtone|from\\s+[^)]+|prod\\.?\\s*by[^)]+)[^)]*?\\)", RegexOption.IGNORE_CASE), " ")
             .replace(STANDALONE_VERSION_MODIFIER_RE, " ")
@@ -541,7 +541,7 @@ object LyricsHarshEngine {
                 append("&duration=").append(durationSec)
             }
         }
-        val body = httpGetText(url, mapOf("User-Agent" to "TigerBeatsStudio/2.0 (ARMAC-O SOP)")) ?: return null
+        val body = httpGetText(url, mapOf("User-Agent" to "TigerBeatsStudio/2.0 (MGarmac-o SOP)")) ?: return null
         return try {
             val obj = JSONObject(body)
             val synced = sanitizeLyricsBlock(obj.optString("syncedLyrics", ""))
@@ -576,7 +576,7 @@ object LyricsHarshEngine {
         for (q in parsed.searchQueries.take(4)) {
             if (q.isBlank()) continue
             val url = "https://lrclib.net/api/search?q=${urlEncode(q)}"
-            val body = httpGetText(url, mapOf("User-Agent" to "TigerBeatsStudio/2.0 (ARMAC-O SOP)"))
+            val body = httpGetText(url, mapOf("User-Agent" to "TigerBeatsStudio/2.0 (MGarmac-o SOP)"))
             if (body.isNullOrBlank()) continue
             try {
                 val arr = JSONArray(body)

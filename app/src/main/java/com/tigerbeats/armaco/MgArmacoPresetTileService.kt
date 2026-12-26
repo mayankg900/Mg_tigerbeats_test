@@ -45,9 +45,9 @@ class MgArmacoPresetTileService : TileService() {
             preset.displayName
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = "ARMAC-O Preset"
+            tile.subtitle = "MGarmac-o Preset"
         }
-        tile.contentDescription = "Cycle MG ARMAC-O preset, currently ${tile.label}"
+        tile.contentDescription = "Cycle MGarmac-o preset, currently ${tile.label}"
         tile.updateTile()
     }
 

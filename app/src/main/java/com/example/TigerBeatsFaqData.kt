@@ -60,8 +60,8 @@ object TigerBeatsFaqData {
             id = "disable_adblock",
             category = FaqCategory.PRIVACY,
             question = "How do I turn off uBlock Lite Ad Blocker if a site breaks?",
-            answer = "You can turn uBlock Lite Ad Shield ON/OFF or switch between Basic, Optimal, and Complete modes right inside MG ARMAC-O, App Shortcuts & Launcher Icons, the main Settings modal, or YouTube's shield pill. All screens sync immediately.",
-            actionLabel = "Open MG ARMAC-O",
+            answer = "You can turn uBlock Lite Ad Shield ON/OFF or switch between Basic, Optimal, and Complete modes right inside MGarmac-o, App Shortcuts & Launcher Icons, the main Settings modal, or YouTube's shield pill. All screens sync immediately.",
+            actionLabel = "Open MGarmac-o",
             actionType = FaqActionType.OPEN_ARMACO
         ),
         FaqItem(
@@ -90,8 +90,8 @@ object TigerBeatsFaqData {
             id = "output_eq",
             category = FaqCategory.AUDIO,
             question = "Why does sound change between Speaker, Wired, and Bluetooth?",
-            answer = "MG ARMAC-O detects your active audio output route (Speaker, Headphones, Bluetooth, USB DAC). Use Studio Hub → Audio Routing to bind a preferred EQ preset for each output device automatically.",
-            actionLabel = "Open MG ARMAC-O",
+            answer = "MGarmac-o detects your active audio output route (Speaker, Headphones, Bluetooth, USB DAC). Use Studio Hub → Audio Routing to bind a preferred EQ preset for each output device automatically.",
+            actionLabel = "Open MGarmac-o",
             actionType = FaqActionType.OPEN_ARMACO
         ),
         FaqItem(

@@ -110,8 +110,8 @@ enum class SessionRoutingMode(val displayName: String, val subtitle: String) {
 
 /**
  * Curated Signature Sound Profiles inspired by flagship acoustic engineering curves
- * (Dolby Atmos, boAt Signature Bass, JBL Party Punch, Sony Hi-Res, Harman Target,
- * Bose Warm Comfort, Sennheiser Open Air, Apple Spatial Neutral).
+ * (Cinema 3D Surround, Punch Bass, Party Punch, Hi-Res Studio, Harman Target,
+ * Warm Comfort, Open Air, Spatial Neutral).
  *
  * Layered cleanly through the 10-band DynamicsProcessing Pre/Post-EQ + auto-preamp
  * compensation + -0.4 dBFS brickwall limiter so every signature sounds unmistakably
@@ -131,7 +131,7 @@ enum class ArmacoSignatureProfile(
     NONE(
         displayName = "Preset Default",
         shortBadge = "STD",
-        subtitle = "Pure MG ARMAC-O preset tuning without signature target overlay",
+        subtitle = "Pure MGarmac-o preset tuning without signature target overlay",
         eqCurveDb = FloatArray(10) { 0f },
         virtualizerHint = -1,
         bassHint = -1,
@@ -140,8 +140,8 @@ enum class ArmacoSignatureProfile(
         cleanBoostHintDb = -1f
     ),
     DOLBY_ATMOS_STYLE(
-        displayName = "Dolby Atmos-Style",
-        shortBadge = "ATMOS",
+        displayName = "Cinema 3D Surround",
+        shortBadge = "3D-MAX",
         subtitle = "Wide cinematic surround headroom, anchored vocal core, controlled sub & airy height sheen",
         eqCurveDb = floatArrayOf(4.2f, 3.8f, 1.9f, -1.0f, -0.4f, 1.9f, 3.2f, 3.8f, 4.0f, 4.6f),
         virtualizerHint = 920,
@@ -269,7 +269,7 @@ enum class ArmacoPreset(
     ),
     CINEMA_3D(
         displayName = "Cinema 3D",
-        subtitle = "ARMAC-O dynamic rise, wide 3D surround, deep controlled sub-bass & crisp dialogue",
+        subtitle = "MGarmac-o dynamic rise, wide 3D surround, deep controlled sub-bass & crisp dialogue",
         eqGainsDb = floatArrayOf(4.8f, 4.4f, 2.8f, 0.4f, -0.9f, 2.0f, 3.6f, 4.2f, 4.0f, 3.8f),
         postAirSheenDb = floatArrayOf(0.5f, 0.6f, 0.3f, 0.0f, -0.2f, 0.4f, 0.9f, 1.3f, 1.6f, 1.8f),
         mbcBands = listOf(

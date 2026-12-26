@@ -34,20 +34,26 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import com.example.cinema.CinemaNetworkBooster
 import com.example.cinema.CinemaPlayerController
 import com.example.cinema.NetworkBoostMode
 import com.example.cinema.NetworkBoostSnapshot
+import com.example.cinema.VideoEnhanceMode
+import com.example.cinema.VideoEnhanceState
+import com.example.cinema.VideoEnhancerEngine
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -104,6 +110,10 @@ data class LauncherIconsUiState(
     val isBrowserIconEnabled: Boolean = false,
     val isYouTubeIconEnabled: Boolean = false,
     val isAdBlockEnabled: Boolean = true,
+    val isRedirectBlockEnabled: Boolean = true,
+    val redirectsBlockedCount: Long = 0L,
+    val isAutoScanDownloadsEnabled: Boolean = true,
+    val detectedDownloaderLabel: String = "System DownloadManager",
     val adBlockModeLabel: String = "Optimal",
     val selectedLanguage: AppLanguage = AppLanguage.ENGLISH,
     val lastFeedbackMessage: String? = null
@@ -120,23 +130,34 @@ class LauncherSettingsViewModel(application: Application) : AndroidViewModel(app
         val snap = iconManager.getSnapshot()
         val ubol = UBlockLiteEngine.ensureLoaded(app)
         val lang = AppLanguageManager.ensureLoaded(app)
+        val extDl = ExternalDownloaderBridge.detectInstalled(app)
         return LauncherIconsUiState(
             isBrowserIconEnabled = snap.isBrowserEnabled,
             isYouTubeIconEnabled = snap.isYouTubeEnabled,
             isAdBlockEnabled = ubol.enabled,
+            isRedirectBlockEnabled = UBlockLiteEngine.isBlockRedirectsEnabled(app),
+            redirectsBlockedCount = UBlockLiteEngine.getRedirectsBlockedCount(app),
+            isAutoScanDownloadsEnabled = DownloadSafetyScanner.isAutoScanEnabled(app),
+            detectedDownloaderLabel = extDl?.let { "${it.displayName} detected" } ?: "System DownloadManager",
             adBlockModeLabel = ubol.mode.label,
             selectedLanguage = lang
         )
     }
 
     fun refreshFromSystem() {
+        val app = getApplication<Application>()
         val snapshot = iconManager.getSnapshot()
-        val ubol = UBlockLiteEngine.ensureLoaded(getApplication())
-        val lang = AppLanguageManager.ensureLoaded(getApplication())
+        val ubol = UBlockLiteEngine.ensureLoaded(app)
+        val lang = AppLanguageManager.ensureLoaded(app)
+        val extDl = ExternalDownloaderBridge.detectInstalled(app)
         _uiState.value = _uiState.value.copy(
             isBrowserIconEnabled = snapshot.isBrowserEnabled,
             isYouTubeIconEnabled = snapshot.isYouTubeEnabled,
             isAdBlockEnabled = ubol.enabled,
+            isRedirectBlockEnabled = UBlockLiteEngine.isBlockRedirectsEnabled(app),
+            redirectsBlockedCount = UBlockLiteEngine.getRedirectsBlockedCount(app),
+            isAutoScanDownloadsEnabled = DownloadSafetyScanner.isAutoScanEnabled(app),
+            detectedDownloaderLabel = extDl?.let { "${it.displayName} detected" } ?: "System DownloadManager",
             adBlockModeLabel = ubol.mode.label,
             selectedLanguage = lang
         )
@@ -175,6 +196,22 @@ class LauncherSettingsViewModel(application: Application) : AndroidViewModel(app
             } else {
                 "Ad Shield disabled."
             }
+        )
+    }
+
+    fun setRedirectBlockEnabled(enabled: Boolean) {
+        UBlockLiteEngine.setBlockRedirectsEnabled(getApplication(), enabled)
+        _uiState.value = _uiState.value.copy(
+            isRedirectBlockEnabled = enabled,
+            lastFeedbackMessage = if (enabled) "Auto-redirect & popup blocking enabled." else "Redirect blocking paused."
+        )
+    }
+
+    fun setAutoScanDownloadsEnabled(enabled: Boolean) {
+        DownloadSafetyScanner.setAutoScanEnabled(getApplication(), enabled)
+        _uiState.value = _uiState.value.copy(
+            isAutoScanDownloadsEnabled = enabled,
+            lastFeedbackMessage = if (enabled) "Pre-download safety screening enabled." else "Pre-download safety screening off."
         )
     }
 
@@ -309,6 +346,7 @@ fun LauncherSettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val netSnap by CinemaNetworkBooster.snapshot.collectAsStateWithLifecycle()
+    val enhanceState by VideoEnhancerEngine.state.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -319,6 +357,7 @@ fun LauncherSettingsScreen(
     LaunchedEffect(Unit) {
         viewModel.refreshFromSystem()
         CinemaNetworkBooster.ensureLoaded(ctx)
+        VideoEnhancerEngine.ensureLoaded(ctx)
     }
 
     LaunchedEffect(state.lastFeedbackMessage) {
@@ -483,12 +522,43 @@ fun LauncherSettingsScreen(
                     onOpenTest = onOpenYouTube
                 )
 
-                // SECTION 3: Privacy & Ad Shield
+                // SECTION 3: Privacy, Ad & Redirect Shield
                 SettingsSectionHeader(labels.privacySection)
                 AdBlockerToggleCard(
                     enabled = state.isAdBlockEnabled,
                     modeLabel = state.adBlockModeLabel,
-                    onCheckedChange = viewModel::setAdBlockEnabled
+                    redirectBlockEnabled = state.isRedirectBlockEnabled,
+                    redirectsBlockedCount = state.redirectsBlockedCount,
+                    onCheckedChange = viewModel::setAdBlockEnabled,
+                    onRedirectCheckedChange = viewModel::setRedirectBlockEnabled
+                )
+
+                // SECTION 3A: MGarmac-o GPU Video Enhance
+                SettingsSectionHeader("MGarmac-o VIDEO ENHANCE (GPU)")
+                VideoEnhanceSettingsCard(
+                    enhanceState = enhanceState,
+                    onToggleEnabled = { enabled ->
+                        val msg = VideoEnhancerEngine.setEnabled(ctx, enabled)
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+                        }
+                    },
+                    onSelectMode = { mode ->
+                        val msg = VideoEnhancerEngine.setMode(ctx, mode)
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+                        }
+                    }
+                )
+
+                // SECTION 3AB: Downloads (1DM/IDM/ADM) & Safety Scan
+                SettingsSectionHeader("DOWNLOADS & SAFETY")
+                DownloadsSafetyCard(
+                    downloaderLabel = state.detectedDownloaderLabel,
+                    autoScanEnabled = state.isAutoScanDownloadsEnabled,
+                    onAutoScanChanged = viewModel::setAutoScanDownloadsEnabled
                 )
 
                 // SECTION 3B: Streaming Network & Anti-Buffer Turbo
@@ -923,7 +993,10 @@ private fun ToggleableLauncherIconCard(
 private fun AdBlockerToggleCard(
     enabled: Boolean,
     modeLabel: String,
-    onCheckedChange: (Boolean) -> Unit
+    redirectBlockEnabled: Boolean,
+    redirectsBlockedCount: Long,
+    onCheckedChange: (Boolean) -> Unit,
+    onRedirectCheckedChange: (Boolean) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     val accent = Color(0xFF10B981)
@@ -936,55 +1009,286 @@ private fun AdBlockerToggleCard(
             .fillMaxWidth()
             .testTag("card_ad_blocker_toggle")
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(statusColor.copy(alpha = 0.16f))
+                        .border(1.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = "uBlock Lite Ad Shield",
+                        tint = statusColor,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = "Ad Blocker (uBlock Lite)",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        text = if (enabled) {
+                            "Active ($modeLabel) on YouTube & Browser."
+                        } else {
+                            "Disabled. Ads may load normally."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onCheckedChange,
+                    modifier = Modifier.testTag("toggle_ad_blocker_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = accent,
+                        uncheckedThumbColor = scheme.onSurfaceVariant,
+                        uncheckedTrackColor = scheme.surfaceVariant
+                    )
+                )
+            }
+            Row(
                 modifier = Modifier
-                    .size(48.dp)
+                    .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(statusColor.copy(alpha = 0.16f))
-                    .border(1.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center
+                    .background(scheme.surfaceVariant.copy(alpha = 0.5f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Block Unwanted Redirects & Popups",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        text = if (redirectsBlockedCount > 0) {
+                            "$redirectsBlockedCount hijack/popup redirects blocked"
+                        } else {
+                            "Stops cross-site redirects fired without a tap"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = redirectBlockEnabled && enabled,
+                    enabled = enabled,
+                    onCheckedChange = onRedirectCheckedChange,
+                    modifier = Modifier.testTag("toggle_redirect_blocker_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = accent,
+                        uncheckedThumbColor = scheme.onSurfaceVariant,
+                        uncheckedTrackColor = scheme.surfaceVariant
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoEnhanceSettingsCard(
+    enhanceState: VideoEnhanceState,
+    onToggleEnabled: (Boolean) -> Unit,
+    onSelectMode: (VideoEnhanceMode) -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val accent = scheme.primary
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = scheme.surface),
+        border = BorderStroke(1.dp, if (enhanceState.enabled) accent.copy(alpha = 0.55f) else scheme.outline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_video_enhance_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent.copy(alpha = 0.16f))
+                        .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = "MGarmac-o Video Enhance",
+                        tint = accent,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "MGarmac-o Video Enhance",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        text = if (enhanceState.enabled) {
+                            "${enhanceState.mode.label} · ${enhanceState.mode.summary}"
+                        } else {
+                            "Real-time OpenGL ES shader (denoise, CAS sharpen, ACES HDR)"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = enhanceState.enabled,
+                    onCheckedChange = onToggleEnabled,
+                    modifier = Modifier.testTag("settings_video_enhance_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = accent
+                    )
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VideoEnhanceMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = enhanceState.mode == mode,
+                        onClick = { onSelectMode(mode) },
+                        label = {
+                            Text(
+                                text = mode.label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = accent.copy(alpha = 0.2f),
+                            selectedLabelColor = accent
+                        ),
+                        modifier = Modifier.testTag("settings_enhance_mode_${mode.id}")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadsSafetyCard(
+    downloaderLabel: String,
+    autoScanEnabled: Boolean,
+    onAutoScanChanged: (Boolean) -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val accent = Color(0xFF0EA5E9)
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = scheme.surface),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_downloads_safety_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent.copy(alpha = 0.16f))
+                        .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = "Download Engine",
+                        tint = accent,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Browser Downloader (1DM / IDM / ADM)",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        text = "$downloaderLabel · Passes Referer, UA & cookies automatically",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(scheme.surfaceVariant.copy(alpha = 0.5f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Shield,
-                    contentDescription = "uBlock Lite Ad Shield",
-                    tint = statusColor,
-                    modifier = Modifier.size(24.dp)
+                    imageVector = Icons.Rounded.VerifiedUser,
+                    contentDescription = "Safety Scan",
+                    tint = Color(0xFF10B981),
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Auto Safety & Disguise Scan",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        text = "Checks risky domains, double extensions, magic bytes & offers VirusTotal SHA-256 lookup",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = autoScanEnabled,
+                    onCheckedChange = onAutoScanChanged,
+                    modifier = Modifier.testTag("toggle_auto_safety_scan_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = Color(0xFF10B981)
+                    )
                 )
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = "Ad Blocker (uBlock Lite)",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.onSurface
-                )
-                Text(
-                    text = if (enabled) {
-                        "Active ($modeLabel) on YouTube & Browser."
-                    } else {
-                        "Disabled. Ads may load normally."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = enabled,
-                onCheckedChange = onCheckedChange,
-                modifier = Modifier.testTag("toggle_ad_blocker_switch"),
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = accent,
-                    uncheckedThumbColor = scheme.onSurfaceVariant,
-                    uncheckedTrackColor = scheme.surfaceVariant
-                )
-            )
         }
     }
 }

@@ -1058,10 +1058,10 @@ class SystemArmacoService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "MG ARMAC-O Audio Engine",
+            "MGarmac-o Audio Engine",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Whole-device MG ARMAC-O EQ, signature sound profiles, and brickwall loudness protection."
+            description = "Whole-device MGarmac-o EQ, signature sound profiles, and brickwall loudness protection."
             setShowBadge(false)
             setSound(null, null)
             enableVibration(false)
@@ -1097,9 +1097,9 @@ class SystemArmacoService : Service() {
             currentConfig.preset.displayName
         }
         val statusTitle = when {
-            isPausedForCall -> "MG ARMAC-O · Paused for Call"
-            !isProcessingEnabled -> "MG ARMAC-O · Off"
-            else -> "MG ARMAC-O · $profileTitle"
+            isPausedForCall -> "MGarmac-o · Paused for Call"
+            !isProcessingEnabled -> "MGarmac-o · Off"
+            else -> "MGarmac-o · $profileTitle"
         }
         val boostSuffix = if (currentConfig.cleanQualityBoostDb >= 0.1f) {
             String.format(Locale.US, " · Clean +%.1f dB", currentConfig.cleanQualityBoostDb)
@@ -1138,7 +1138,7 @@ class SystemArmacoService : Service() {
             .setSmallIcon(com.example.R.drawable.ic_stat_tigerbeats)
             .setContentTitle(statusTitle)
             .setContentText(sessionDetail)
-            .setSubText("MG ARMAC-O DSP")
+            .setSubText("MGarmac-o DSP")
             .setColor(themeSpec.accentColor)
             .apply { if (badgeArt != null) setLargeIcon(badgeArt) }
             .setOngoing(true)

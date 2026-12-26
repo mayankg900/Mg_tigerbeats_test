@@ -423,14 +423,14 @@ class TigerBeatsFullFeatureTest {
         TigerBeatsStudioWidgetProvider.updateAllWidgets(
             context = ctx,
             title = "Midnight Synth",
-            artist = "Armaco",
-            status = "Playing · ARMAC-O Cinema",
+            artist = "MGarmac-o",
+            status = "Playing · MGarmac-o Cinema",
             isPlaying = true
         )
         val prefs = ctx.getSharedPreferences("tigerbeats_widget_state", Context.MODE_PRIVATE)
         assertEquals("Midnight Synth", prefs.getString("title", null))
-        assertEquals("Armaco", prefs.getString("artist", null))
-        assertEquals("Playing · ARMAC-O Cinema", prefs.getString("status", null))
+        assertEquals("MGarmac-o", prefs.getString("artist", null))
+        assertEquals("Playing · MGarmac-o Cinema", prefs.getString("status", null))
         assertTrue(prefs.getBoolean("is_playing", false))
     }
 

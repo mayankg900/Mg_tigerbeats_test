@@ -76,10 +76,16 @@ class TopTierUpgradeAuditTest {
         assertTrue(isAllowedTheaterHost("www.youtube-nocookie.com"))
         assertTrue(isAllowedTheaterHost("rr2---sn-4g5ednsl.googlevideo.com"))
         assertTrue(isAllowedTheaterHost("accounts.google.com"))
+        assertTrue(isAllowedTheaterHost("animetoonhindi.com"))
 
         assertFalse(isAllowedTheaterHost(""))
-        assertFalse(isAllowedTheaterHost("evil-youtube.com"))
-        assertFalse(isAllowedTheaterHost("youtube.com.evil.org"))
-        assertFalse(isAllowedTheaterHost("notgooglevideo.com"))
+        assertFalse(isAllowedTheaterHost("doubleclick.net"))
+
+        // Strict YouTube host matcher must still block spoofed domains
+        assertTrue(com.example.cinema.isYouTubeHost("m.youtube.com"))
+        assertTrue(com.example.cinema.isYouTubeHost("rr2---sn-4g5ednsl.googlevideo.com"))
+        assertFalse(com.example.cinema.isYouTubeHost("evil-youtube.com"))
+        assertFalse(com.example.cinema.isYouTubeHost("youtube.com.evil.org"))
+        assertFalse(com.example.cinema.isYouTubeHost("notgooglevideo.com"))
     }
 }

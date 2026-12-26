@@ -274,7 +274,7 @@ fun CinemaHubScreen(
                             color = Color.White
                         )
                         Text(
-                            text = "4K Hardware Decoder · MX Gestures · ARMAC-O 3D",
+                            text = "4K Hardware Decoder · MX Gestures · MGarmac-o 3D",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFC8DAEE),
                             maxLines = 1,
@@ -596,7 +596,7 @@ private fun CinemaStudioControlGrid(
         ) {
             GeminiControlTile(
                 icon = Icons.Rounded.Equalizer,
-                title = "ARMAC-O 3D",
+                title = "MGarmac-o 3D",
                 subtitle = "Spatial EQ",
                 badge = "LIVE",
                 glowColor = Color(0xFF38BDF8),
@@ -855,12 +855,12 @@ private fun FloatingLiquidTopBar(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Equalizer,
-                        contentDescription = "Open ARMAC-O System Equalizer",
+                        contentDescription = "Open MGarmac-o System Equalizer",
                         tint = colors.secondaryAccent,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "ARMAC-O EQ",
+                        text = "MGarmac-o EQ",
                         style = MaterialTheme.typography.labelLarge,
                         color = Color(0xFFF2F7FF)
                     )

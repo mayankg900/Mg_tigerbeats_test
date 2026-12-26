@@ -15,6 +15,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.util.Log
 import android.view.PixelCopy
+import android.view.Surface
 import android.view.SurfaceView
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -213,6 +214,19 @@ object CinemaPlayerController {
         val player = exoPlayer ?: return
         if (surfaceView != null) {
             player.clearVideoSurfaceView(surfaceView)
+        } else {
+            player.clearVideoSurface()
+        }
+    }
+
+    fun attachVideoSurface(surface: Surface?) {
+        exoPlayer?.setVideoSurface(surface)
+    }
+
+    fun detachVideoSurface(surface: Surface?) {
+        val player = exoPlayer ?: return
+        if (surface != null) {
+            player.clearVideoSurface(surface)
         } else {
             player.clearVideoSurface()
         }
@@ -958,7 +972,7 @@ object CinemaPlayerController {
     fun enterBackgroundAudioMode(context: Context) {
         val app = context.applicationContext
         _uiState.update { it.copy(isBackgroundAudio = true, activeSheet = CinemaSheet.NONE) }
-        detachSurfaceView(null)
+        detachVideoSurface(null)
         CinemaBackgroundService.start(app)
         showToast("Background audio mode active")
     }

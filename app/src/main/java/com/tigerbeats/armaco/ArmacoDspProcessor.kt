@@ -30,7 +30,7 @@ import kotlin.math.abs
  *  - Auxiliary [android.media.audiofx.EnvironmentalReverb] is NOT attached as an insert effect.
  *  - Low-latency `VARIANT_FAVOR_TIME_RESOLUTION` (5 ms frames) is used automatically for [ArmacoPreset.GAMING_3D].
  *  - [AudioEffect.OnControlStatusChangeListener] & [AudioEffect.OnEnableStatusChangeListener] detect
- *    when OEM apps (Dolby, SoundAlive, Spotify) steal priority or disable effects silently.
+ *    when OEM apps (OEM surround, SoundAlive, Spotify) steal priority or disable effects silently.
  */
 class ArmacoDspProcessor(
     val audioSessionId: Int,

@@ -92,7 +92,7 @@ class ArmacoPlaybackService : Service() {
     private var currentIndex = -1
     private var currentRequestId = 0
     private var currentTitle = "TigerBeats Studio"
-    private var currentArtist = "Armaco MG Edition"
+    private var currentArtist = "MGarmac-o Edition"
     private var currentVideoId: String? = null
     private var currentArtwork: Bitmap? = null
     private var activeSponsorSegments: List<ReVancedEngine.SponsorSegment> = emptyList()
@@ -784,7 +784,7 @@ class ArmacoPlaybackService : Service() {
                             val idleNotif = NotificationCompat.Builder(this, CHANNEL_ID)
                                 .setSmallIcon(R.drawable.ic_stat_tigerbeats)
                                 .setContentTitle("TigerBeats Studio")
-                                .setContentText("Opening ARMaco Studio…")
+                                .setContentText("Opening MGarmac-o Studio…")
                                 .setColor(spec.accentColor)
                                 .setSilent(true)
                                 .build()
@@ -1494,14 +1494,14 @@ class ArmacoPlaybackService : Service() {
         val effectiveArt = currentArtwork ?: LiquidThemePalette.createFallbackArtwork(this, themeSpec)
         val eqTag = when (profile) {
             ListeningEffects.Profile.ORIGINAL -> themeSpec.displayLabel
-            ListeningEffects.Profile.ARMACO_REFERENCE -> "ARMAC-O SOP Reference"
-            ListeningEffects.Profile.CINEMA -> "ARMAC-O SOP 3D"
+            ListeningEffects.Profile.ARMACO_REFERENCE -> "MGarmac-o SOP Reference"
+            ListeningEffects.Profile.CINEMA -> "MGarmac-o SOP 3D"
             ListeningEffects.Profile.SLOWED -> "Slowed + Reverb"
             ListeningEffects.Profile.LOFI -> "Midnight Lo-Fi"
             ListeningEffects.Profile.BASS -> "TIGERBEATS Bass Boost"
             ListeningEffects.Profile.VOCAL_STUDIO -> "Vocal Studio"
             ListeningEffects.Profile.NIGHTCORE -> "Nightcore"
-            ListeningEffects.Profile.SPATIAL_8D -> "ARMAC-O SOP 8D Spatial"
+            ListeningEffects.Profile.SPATIAL_8D -> "MGarmac-o SOP 8D Spatial"
         }
 
         mediaSession?.let { session ->
@@ -1530,7 +1530,7 @@ class ArmacoPlaybackService : Service() {
             val metaBuilder = MediaMetadataCompat.Builder()
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
                 .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
-                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "MG ARMAC-O · $eqTag")
+                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "MGarmac-o · $eqTag")
                 .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
                 .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, effectiveArt)
                 .putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, effectiveArt)
@@ -1540,7 +1540,7 @@ class ArmacoPlaybackService : Service() {
         val engineModeLabel = if (floatDspProcessor.isFloatPipelineActive) {
             "32-Bit Float · ${currentAudioRoute.label}"
         } else {
-            "ARMaco Engine · ${currentAudioRoute.label}"
+            "MGarmac-o Engine · ${currentAudioRoute.label}"
         }
         val notification = buildStyledMediaNotification(
             title = currentTitle,
@@ -1609,7 +1609,7 @@ class ArmacoPlaybackService : Service() {
             .setSmallIcon(R.drawable.ic_stat_tigerbeats)
             .setContentTitle(title)
             .setContentText(artist)
-            .setSubText("MG ARMAC-O · $badgeTag")
+            .setSubText("MGarmac-o · $badgeTag")
             .setColor(themeSpec.accentColor)
             .setColorized(true)
             .setLargeIcon(effectiveArt)
@@ -1732,7 +1732,7 @@ class ArmacoPlaybackService : Service() {
                 MediaMetadataCompat.Builder()
                     .putString(MediaMetadataCompat.METADATA_KEY_TITLE, webAudioTitle)
                     .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, webAudioArtist)
-                    .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "MG ARMAC-O · Studio Mix")
+                    .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "MGarmac-o · Studio Mix")
                     .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, effectiveArt)
                     .putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, effectiveArt)
                     .build()
@@ -1742,7 +1742,7 @@ class ArmacoPlaybackService : Service() {
             title = webAudioTitle,
             artist = webAudioArtist,
             badgeTag = "Studio Mix",
-            engineDetail = "MG ARMAC-O DAW Live Mix",
+            engineDetail = "MGarmac-o DAW Live Mix",
             playing = true,
             effectiveArt = effectiveArt,
             themeSpec = themeSpec,

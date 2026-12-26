@@ -2442,7 +2442,7 @@ class MainActivity : AppCompatActivity() {
                             .put("videoId", cleanId)
                             .put(
                                 "error",
-                                "YouTube blocked direct stream on this IP — launching Inbuilt ARMAC-O Ad Shield player."
+                                "YouTube blocked direct stream on this IP — launching Inbuilt MGarmac-o Ad Shield player."
                             )
                     } else {
                         roundDiscYouTube?.close()

@@ -92,7 +92,7 @@
         ? window.AndroidBridge.getSavedStudioTheme() : 'dark';
       const hyper = document.documentElement.classList.contains('hyper-liquid-fx');
       hud.textContent =
-        `ENGINE : ARMaco v0.1\n` +
+        `ENGINE : MGarmac-o v0.1\n` +
         `OUTPUT : ${String(hp).toUpperCase()}\n` +
         `RENDER : ${fps}\n` +
         `THEME  : ${String(theme).toUpperCase()}\n` +
@@ -881,7 +881,7 @@
         .replace(/\.(mp3|m4a|wav|flac|ogg|opus|aac|webm|mp4)$/i, '')
         .replace(/\(official.*?\)|\[official.*?\]|\(lyrics.*?\)|\[lyrics.*?\]|\(audio.*?\)|\(music video.*?\)|\(slowed.*?\)|\[slowed.*?\]|\(sped up.*?\)|\[4k.*?\]|\|.*$/gi, ' ')
         .replace(/\b(super\s+slowed|ultra\s+slowed|extra\s+slowed|slowed\s*\+?\s*reverb|slowed\s+and\s+reverb|slowed\s+reverb|sped\s+up|speed\s+up|nightcore|daycore|bass\s+boosted|bass\s+boost|8d\s+audio|16d\s+audio|3d\s+audio|8d|16d|slowed|reverb|lofi\s+remix|lo-fi\s+mix|dj\s+remix|lyrics\s+video|lyric\s+video|lyrical\s+video|official\s+music\s+video|official\s+video|official\s+audio|full\s+video\s+song|full\s+song|full\s+audio|video\s+song|audio\s+song|lyrics|lyrical|visualizer|extended\s+mix|4k|1080p|hq|hd)\b/gi, ' ')
-        .replace(/Armaco MG Audio\s*[—-]\s*No Track Loaded/i, '')
+        .replace(/(?:Armaco MG|MGarmac-o) Audio\s*[—-]\s*No Track Loaded/i, '')
         .replace(/_/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
@@ -2414,8 +2414,8 @@
             ? ` · Clean +${parsed.cleanBoostDb.toFixed(1)} dB`
             : '';
           btn.title = active
-            ? `Armac-o System Audio: ${presetLabel}${boostLabel}`
-            : 'Open Armac-o System Audio (Surround Visualizer, Volume Leveler, Dialogue Enhancer & Song Lover Mode)';
+            ? `MGarmac-o System Audio: ${presetLabel}${boostLabel}`
+            : 'Open MGarmac-o System Audio (Surround Visualizer, Volume Leveler, Dialogue Enhancer & Song Lover Mode)';
         }
       } catch (_) {}
     }
@@ -2561,7 +2561,7 @@
       if (!cleanId) return;
       state.videoId = cleanId;
       state.title = title || 'YouTube Mini Disc';
-      state.author = author || 'YouTube · ARMAC-O Shield';
+      state.author = author || 'YouTube · MGarmac-o Shield';
       state.active = true;
       state.showingBack = true;
       refreshControlsUi();

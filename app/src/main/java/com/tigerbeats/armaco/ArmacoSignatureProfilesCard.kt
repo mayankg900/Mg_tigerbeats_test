@@ -29,9 +29,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
- * Curated Flagship Signature Sound Profiles (Dolby Atmos-Style, boAt Bass-Style,
+ * Curated Flagship Signature Sound Profiles (Cinema 3D Surround, boAt Bass-Style,
  * JBL Punch-Style, Sony Hi-Res, Harman Reference, Bose Warm, Sennheiser Open Air,
- * Apple Spatial Neutral) applied through MG ARMAC-O's auto-preamped 10-band DP chain.
+ * Spatial Neutral) applied through MGarmac-o's auto-preamped 10-band DP chain.
  */
 @Composable
 internal fun ArmacoSignatureProfilesCard(

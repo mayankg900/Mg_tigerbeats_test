@@ -204,7 +204,7 @@ class RoundDiscYouTubeController(
                 active.set(true)
                 currentVideoId = cleanId
                 currentTitle = title.ifBlank { "YouTube Mini Disc" }
-                currentAuthor = author.ifBlank { "YouTube · ARMAC-O Shield" }
+                currentAuthor = author.ifBlank { "YouTube · MGarmac-o Shield" }
                 if (!sameVideo) {
                     playing.set(false)
                     currentTimeSec = 0.0
