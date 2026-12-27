@@ -79,7 +79,7 @@ enum class ConversionFailure(val message: String) {
                 .replace(Regex("\\s+"), " ")
                 .trim()
             if (raw.isEmpty() || base.contains(raw, ignoreCase = true)) return base
-            val snippet = raw.take(150)
+            val snippet = raw.take(280)
             return "$base · $snippet"
         }
     }

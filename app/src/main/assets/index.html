@@ -15573,6 +15573,7 @@ function wireNativeConverter() {
     const ffVer = st.ffmpegVersion ? (' ' + String(st.ffmpegVersion)) : '';
     let label = 'Initializing…';
     const hasFfmpegErr = !!st.lastFfmpegError && !st.ffmpegVerified;
+    const hasInitErr = !!st.lastInitError && !st.ytDlpReady;
     if (st.ytDlpReady && st.ffmpegVerified) {
       label = 'yt-dlp' + ytVer + ' ✓ · FFmpeg' + ffVer + ' ✓';
     } else if (st.ytDlpReady && hasFfmpegErr) {
@@ -15583,22 +15584,28 @@ function wireNativeConverter() {
       label = 'FFmpeg' + ffVer + ' ✓ · Hybrid Ready';
     } else if (st.ytDlpReady) {
       label = 'yt-dlp' + ytVer + ' ✓ · Repairing FFmpeg…';
+    } else if (hasFfmpegErr || hasInitErr) {
+      label = 'Needs Repair · Tap Update';
     }
     if (badge) {
       badge.textContent = label;
-      if (hasFfmpegErr) {
+      if (hasFfmpegErr || hasInitErr) {
         badge.className = 'text-[9.5px] mono px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 font-bold';
       } else if (st.ytDlpReady && st.ffmpegVerified) {
         badge.className = 'text-[9.5px] mono px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 font-bold';
+      } else if (st.ffmpegVerified || st.ffmpegReady) {
+        badge.className = 'text-[9.5px] mono px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 font-bold';
       }
     }
     if (settingsBadge) settingsBadge.textContent = label;
     if (detail) {
-      const errInfo = st.lastFfmpegError || st.lastInitError || '';
+      const errInfo = (hasFfmpegErr ? st.lastFfmpegError : '') || (hasInitErr ? st.lastInitError : '') || '';
       if (errInfo) {
-        detail.textContent = 'Engine note: ' + String(errInfo).slice(0, 180);
+        detail.textContent = 'Engine note: ' + String(errInfo).slice(0, 300);
       } else if (st.updateNote) {
         detail.textContent = String(st.updateNote) + (st.ffmpegVerified ? ' · FFmpeg self-test passed' : '');
+      } else {
+        detail.textContent = '';
       }
     }
   };

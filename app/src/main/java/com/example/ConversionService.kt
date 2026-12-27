@@ -454,14 +454,14 @@ class ConversionService : Service() {
                         // Never silently substitute a third-party mirror track (Saavn/Audius) for an explicit YouTube URL:
                         // users must receive the exact audio of the requested videoId, or a clear error if YouTube blocked it.
                         run {
-                            val firstReason = firstErr.message?.trim().orEmpty().take(180)
-                            val secondReason = secondErr.message?.trim().orEmpty().take(140)
+                            val firstReason = firstErr.message?.trim().orEmpty().take(125)
+                            val secondReason = secondErr.message?.trim().orEmpty().take(125)
                             val combined = if (firstEngine == ConversionPriorityMemory.ENGINE_SEAL_YTDLP) {
-                                if (firstReason.isNotEmpty()) "Fast Engine: $firstReason | Gateway: $secondReason"
-                                else secondReason.ifEmpty { "Conversion failed" }
+                                if (firstReason.isNotEmpty() && secondReason.isNotEmpty()) "Fast Engine: $firstReason | Gateway: $secondReason"
+                                else firstReason.ifEmpty { secondReason.ifEmpty { "Conversion failed" } }
                             } else {
-                                if (secondReason.isNotEmpty()) "Fast Engine: $secondReason | Gateway: $firstReason"
-                                else firstReason.ifEmpty { "Conversion failed" }
+                                if (firstReason.isNotEmpty() && secondReason.isNotEmpty()) "Gateway: $firstReason | Fast Engine: $secondReason"
+                                else firstReason.ifEmpty { secondReason.ifEmpty { "Conversion failed" } }
                             }
                             val firstIsFfmpeg = ConversionFailure.classify(firstErr) == ConversionFailure.FFMPEG
                             val secondIsFfmpeg = ConversionFailure.classify(secondErr) == ConversionFailure.FFMPEG
@@ -624,14 +624,33 @@ class ConversionService : Service() {
                 isCancelled = { cancelled.get() }
             )
         }
-        return if (ok) {
+        if (ok) {
             raw.file.delete()
-            DownloadedMedia(dest, raw.title, mimeForExtension(fmt), fmt)
-        } else {
-            val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder failed with no stderr output" }
-            Log.w("TigerBeats", "FFmpeg audio transcode failed ($fmt): $ffErr")
-            throw IllegalStateException("FFmpeg transcode to ${fmt.uppercase(Locale.ROOT)} failed: $ffErr")
+            return DownloadedMedia(dest, raw.title, mimeForExtension(fmt), fmt)
         }
+        val hasCustomDsp = SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null ||
+            normalizeLoudness || sampleRateHz > 0 || trimStartSec > 0.05 || trimEndSec > 0.25
+        if (!hasCustomDsp && raw.extension.equals(fmt, ignoreCase = true) &&
+            VideoIntegrityVerifier.verifyAudioFile(raw.file, expectedExtension = fmt, minBytes = MIN_VALID_MEDIA_BYTES).valid
+        ) {
+            dest.delete()
+            Log.w("TigerBeats", "FFmpeg unavailable for optional cover art/tag pass on $fmt; returning verified original $fmt stream")
+            return raw
+        }
+        // Honest native Android fallback for M4A only (genuine AAC-in-MP4 remux via MediaExtractor/MediaMuxer; never fake MP3/WAV/FLAC).
+        if (fmt == "m4a" && !hasCustomDsp && !cancelled.get()) {
+            dest.delete()
+            if (extractAudioTrackNative(raw.file, dest) &&
+                VideoIntegrityVerifier.verifyAudioFile(dest, expectedExtension = "m4a", minBytes = MIN_VALID_MEDIA_BYTES).valid
+            ) {
+                raw.file.delete()
+                return DownloadedMedia(dest, raw.title, mimeForExtension("m4a"), "m4a")
+            }
+            dest.delete()
+        }
+        val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder failed with no stderr output" }
+        Log.w("TigerBeats", "FFmpeg audio transcode failed ($fmt): $ffErr")
+        throw IllegalStateException("FFmpeg transcode to ${fmt.uppercase(Locale.ROOT)} failed: $ffErr")
     }
 
     /**

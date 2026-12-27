@@ -25,24 +25,47 @@ import java.util.concurrent.TimeoutException
 @RunWith(RobolectricTestRunner::class)
 class SealRuntimeAuditFixTest {
 
+    private fun writeFakeElf(file: File, size: Int = 16384): File {
+        val bytes = ByteArray(size)
+        bytes[0] = 0x7F.toByte()
+        bytes[1] = 'E'.code.toByte()
+        bytes[2] = 'L'.code.toByte()
+        bytes[3] = 'F'.code.toByte()
+        file.writeBytes(bytes)
+        return file
+    }
+
     private fun createHealthyFixture(root: File): Pair<File, File> {
         val packagesRoot = File(root, "packages")
         val pyLib = File(packagesRoot, "python/usr/lib").apply { mkdirs() }
         val ffLib = File(packagesRoot, "ffmpeg/usr/lib").apply { mkdirs() }
         val ytDir = File(root, "yt-dlp").apply { mkdirs() }
 
-        val pyZReal = File(pyLib, "libz.so.1.3.1").apply { writeBytes(ByteArray(8192) { 0x7F }) }
-        val ffZReal = File(ffLib, "libz.so.1.3.1").apply { writeBytes(ByteArray(8192) { 0x7F }) }
-        val avCodecReal = File(ffLib, "libavcodec.so.61.19.101").apply { writeBytes(ByteArray(32768) { 0x7F }) }
-        File(ffLib, "libavdevice.so.61").apply { writeBytes(ByteArray(16384) { 0x7F }) }
-        File(ffLib, "libavformat.so.61").apply { writeBytes(ByteArray(16384) { 0x7F }) }
-        File(ffLib, "libavfilter.so.10").apply { writeBytes(ByteArray(16384) { 0x7F }) }
+        val pyZReal = writeFakeElf(File(pyLib, "libz.so.1.3.1"), 8192)
+        val ffZReal = writeFakeElf(File(ffLib, "libz.so.1.3.1"), 8192)
+        val avCodecReal = writeFakeElf(File(ffLib, "libavcodec.so.61.19.101"), 32768)
+        writeFakeElf(File(ffLib, "libavdevice.so.61.3.100"), 16384)
+        writeFakeElf(File(ffLib, "libavfilter.so.10.4.100"), 16384)
+        writeFakeElf(File(ffLib, "libavformat.so.61.7.100"), 16384)
+        writeFakeElf(File(ffLib, "libavutil.so.59.39.100"), 16384)
+        writeFakeElf(File(ffLib, "libswresample.so.5.3.100"), 16384)
+        writeFakeElf(File(ffLib, "libswscale.so.8.3.100"), 16384)
+        writeFakeElf(File(ffLib, "libpostproc.so.58.3.100"), 16384)
+        writeFakeElf(File(ffLib, "libmp3lame.so.0.0.0"), 16384)
 
-        Files.createSymbolicLink(File(pyLib, "libz.so.1").toPath(), pyZReal.name.let { File(it).toPath() })
-        Files.createSymbolicLink(File(pyLib, "libz.so").toPath(), pyZReal.name.let { File(it).toPath() })
-        Files.createSymbolicLink(File(ffLib, "libz.so.1").toPath(), ffZReal.name.let { File(it).toPath() })
-        Files.createSymbolicLink(File(ffLib, "libz.so").toPath(), ffZReal.name.let { File(it).toPath() })
-        Files.createSymbolicLink(File(ffLib, "libavcodec.so.61").toPath(), avCodecReal.name.let { File(it).toPath() })
+        Files.createSymbolicLink(File(pyLib, "libz.so.1").toPath(), File(pyZReal.name).toPath())
+        Files.createSymbolicLink(File(pyLib, "libz.so").toPath(), File(pyZReal.name).toPath())
+        Files.createSymbolicLink(File(ffLib, "libz.so.1").toPath(), File(ffZReal.name).toPath())
+        Files.createSymbolicLink(File(ffLib, "libz.so").toPath(), File(ffZReal.name).toPath())
+        Files.createSymbolicLink(File(ffLib, "libavcodec.so.61").toPath(), File(avCodecReal.name).toPath())
+        Files.createSymbolicLink(File(ffLib, "libavdevice.so.61").toPath(), File("libavdevice.so.61.3.100").toPath())
+        Files.createSymbolicLink(File(ffLib, "libavfilter.so.10").toPath(), File("libavfilter.so.10.4.100").toPath())
+        Files.createSymbolicLink(File(ffLib, "libavformat.so.61").toPath(), File("libavformat.so.61.7.100").toPath())
+        Files.createSymbolicLink(File(ffLib, "libavutil.so.59").toPath(), File("libavutil.so.59.39.100").toPath())
+        Files.createSymbolicLink(File(ffLib, "libswresample.so.5").toPath(), File("libswresample.so.5.3.100").toPath())
+        Files.createSymbolicLink(File(ffLib, "libswscale.so.8").toPath(), File("libswscale.so.8.3.100").toPath())
+        Files.createSymbolicLink(File(ffLib, "libpostproc.so.58").toPath(), File("libpostproc.so.58.3.100").toPath())
+        Files.createSymbolicLink(File(ffLib, "libmp3lame.so.0").toPath(), File("libmp3lame.so.0.0.0").toPath())
 
         val ytScript = File(ytDir, "yt-dlp").apply { writeBytes(ByteArray(1024) { '#'.code.toByte() }) }
         return packagesRoot to ytScript
@@ -176,5 +199,75 @@ class SealRuntimeAuditFixTest {
         } finally {
             hungProc.destroyForcibly()
         }
+    }
+
+    @Test
+    fun `V13 repairAllSonameLinksInDir heals all 8 plain-text FFmpeg SONAME stubs without ZIP metadata`() {
+        val tmp = Files.createTempDirectory("tbs_soname_stubs").toFile()
+        try {
+            val (packagesRoot, ytScript) = createHealthyFixture(tmp)
+            val ffLib = File(packagesRoot, "ffmpeg/usr/lib")
+            val brokenEight = listOf(
+                "libavdevice.so.61" to "libavdevice.so.61.3.100",
+                "libavfilter.so.10" to "libavfilter.so.10.4.100",
+                "libavformat.so.61" to "libavformat.so.61.7.100",
+                "libavutil.so.59" to "libavutil.so.59.39.100",
+                "libswresample.so.5" to "libswresample.so.5.3.100",
+                "libswscale.so.8" to "libswscale.so.8.3.100",
+                "libpostproc.so.58" to "libpostproc.so.58.3.100",
+                "libmp3lame.so.0" to "libmp3lame.so.0.0.0"
+            )
+            // Reproduce exact screenshot failure: 8 SONAMEs replaced with plain-text stubs
+            for ((soname, target) in brokenEight) {
+                val f = File(ffLib, soname)
+                f.delete()
+                f.writeText(target)
+            }
+            assertFalse(SealYtDlpEngine.evaluateRuntimeReadiness(packagesRoot, ytScript))
+
+            val repairedAll = SealYtDlpEngine.verifyAndRepairRequiredSymlinks(packagesRoot)
+            assertTrue("Expected all 10 FFmpeg SONAMEs to repair cleanly", repairedAll)
+            for ((soname, _) in brokenEight) {
+                assertTrue("Expected valid ELF after repair: $soname", SealYtDlpEngine.isValidElfLibrary(File(ffLib, soname)))
+            }
+            assertTrue(SealYtDlpEngine.evaluateRuntimeReadiness(packagesRoot, ytScript))
+
+            // Also verify recovery when the 8 SONAME links are completely deleted
+            for ((soname, _) in brokenEight) {
+                File(ffLib, soname).delete()
+            }
+            assertTrue(SealYtDlpEngine.repairAllSonameLinksInDir(ffLib) >= 8)
+            for ((soname, _) in brokenEight) {
+                assertTrue("Expected valid ELF after dynamic pairing: $soname", SealYtDlpEngine.isValidElfLibrary(File(ffLib, soname)))
+            }
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `V14 diagnoseMissingPrerequisites reports exact missing FFmpeg SONAME instead of static message`() {
+        val tmp = Files.createTempDirectory("tbs_missing_diag").toFile()
+        try {
+            val (packagesRoot, ytScript) = createHealthyFixture(tmp)
+            File(packagesRoot, "ffmpeg/usr/lib/libavdevice.so.61").delete()
+            File(packagesRoot, "ffmpeg/usr/lib/libavformat.so.61").delete()
+            val missing = SealYtDlpEngine.diagnoseMissingPrerequisites(packagesRoot, ytScript)
+            assertTrue(missing.contains("ffmpeg/libavdevice.so.61"))
+            assertTrue(missing.contains("ffmpeg/libavformat.so.61"))
+            assertFalse(missing.contains("ffmpeg/libavcodec.so.61"))
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `V15 formatDetailedError preserves both Fast Engine and Gateway reasons without truncating at pipe`() {
+        val err = IllegalStateException(
+            "Fast Engine: yt-dlp engine unavailable (Missing: ffmpeg/libavdevice.so.61) | Gateway: HTTP error 403 on all clients"
+        )
+        val formatted = ConversionFailure.formatDetailedError(err)
+        assertTrue(formatted.contains("Fast Engine:"))
+        assertTrue(formatted.contains("Gateway: HTTP error 403"))
     }
 }

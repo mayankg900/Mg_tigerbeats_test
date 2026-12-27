@@ -204,7 +204,21 @@ object SealYtDlpEngine {
             isValidLibEntry(ffAvFilter10)
     }
 
-    /** Returns true when all four strict yt-dlp + FFmpeg runtime prerequisites are present. */
+    /** Lists the exact missing runtime prerequisites so diagnostics never report a misleading static message. */
+    internal fun diagnoseMissingPrerequisites(packagesRoot: File, ytDlpScript: File): List<String> {
+        val missing = ArrayList<String>()
+        val pyLibDir = File(packagesRoot, "python/usr/lib")
+        val ffLibDir = File(packagesRoot, "ffmpeg/usr/lib")
+        if (!isValidLibEntry(File(pyLibDir, "libz.so.1"))) missing.add("python/libz.so.1")
+        if (!isValidLibEntry(File(pyLibDir, "libz.so"))) missing.add("python/libz.so")
+        if (!ytDlpScript.isFile || ytDlpScript.length() <= 0L) missing.add("yt-dlp")
+        for (soname in listOf("libavcodec.so.61", "libavdevice.so.61", "libavformat.so.61", "libavfilter.so.10")) {
+            if (!isValidLibEntry(File(ffLibDir, soname))) missing.add("ffmpeg/$soname")
+        }
+        return missing
+    }
+
+    /** Returns true when all strict yt-dlp + FFmpeg runtime prerequisites are present. */
     internal fun isRuntimeReady(context: Context): Boolean =
         evaluateRuntimeReadiness(packagesRootDir(context), ytDlpScriptFile(context))
 
@@ -263,55 +277,194 @@ object SealYtDlpEngine {
         }
     }
 
+    private val VERSIONED_SO_REGEX = Regex("^(lib[^/]+\\.so)\\.(\\d+)\\.([\\d.]+)$")
+
+    /** Compares dotted numeric versions (e.g. `61.19.101` vs `61.7.100`). */
+    private fun compareNumericVersionSuffix(a: String, b: String): Int {
+        val pa = a.split('.').mapNotNull { it.toIntOrNull() }
+        val pb = b.split('.').mapNotNull { it.toIntOrNull() }
+        val n = maxOf(pa.size, pb.size)
+        for (i in 0 until n) {
+            val va = pa.getOrElse(i) { 0 }
+            val vb = pb.getOrElse(i) { 0 }
+            if (va != vb) return va.compareTo(vb)
+        }
+        return 0
+    }
+
+    /**
+     * ZIP-metadata-independent self-healing for `.so` symlinks inside a `usr/lib` directory.
+     * - Pass A: Detects small (1..512 B) plain-text symlink stubs left by non-POSIX unzip tools
+     *   (e.g. `libavdevice.so.61` containing `"libavdevice.so.61.3.100"`) and replaces them with
+     *   real POSIX symlinks (falling back to copying the resolved ELF file if `Os.symlink` fails).
+     * - Pass B: Scans every real versioned ELF file (`libfoo.so.<MAJOR>.<MINOR>...`) and ensures
+     *   both `libfoo.so.<MAJOR>` and `libfoo.so` exist and resolve to a valid ELF binary.
+     * Returns the count of links/copies repaired.
+     */
+    internal fun repairAllSonameLinksInDir(libDir: File): Int {
+        if (!libDir.isDirectory) return 0
+        var repaired = 0
+        val requiredSet = REQUIRED_FFMPEG_SONAMES.toHashSet()
+
+        // Pass A: heal plain-text symlink stubs (2 rounds for multi-hop chains like .so -> .so.1 -> .so.1.3.1)
+        for (round in 0 until 2) {
+            val files = libDir.listFiles() ?: break
+            val stubTargets = LinkedHashMap<String, String>()
+            for (f in files) {
+                if (isSymbolicLinkCompat(f) || !f.isFile) continue
+                val len = f.length()
+                if (len !in 1L..512L) continue
+                if (!f.name.contains(".so")) continue
+                val txt = try {
+                    f.readText(Charsets.UTF_8).trim()
+                } catch (_: Throwable) {
+                    continue
+                }
+                if (txt.isEmpty() || txt.contains('\n') || txt.contains('\r') || txt.contains('\u0000')) continue
+                if (txt.contains('/') || txt.contains('\\') || txt == "." || txt == "..") continue
+                val targetFile = File(libDir, txt)
+                if (targetFile.exists() || isSymbolicLinkCompat(targetFile)) {
+                    stubTargets[f.name] = txt
+                }
+            }
+            if (stubTargets.isEmpty()) break
+            var roundRepaired = 0
+            for ((stubName, targetName) in stubTargets) {
+                val linkFile = File(libDir, stubName)
+                if (ensureSingleSymlinkOrCopy(linkFile, targetName, stubTargets, libDir)) {
+                    repaired++
+                    roundRepaired++
+                }
+            }
+            if (roundRepaired == 0) break
+        }
+
+        // Pass B: dynamically pair every real versioned ELF file with its major DT_SONAME (.so.<MAJOR>) and base (.so)
+        val entries = libDir.listFiles() ?: return repaired
+        val bestByMajor = LinkedHashMap<Pair<String, String>, Pair<String, File>>()
+        for (f in entries) {
+            if (!f.isFile || isSymbolicLinkCompat(f)) continue
+            val match = VERSIONED_SO_REGEX.matchEntire(f.name) ?: continue
+            if (!isValidElfLibrary(f)) continue
+            try { f.setReadable(true, false) } catch (_: Throwable) {}
+            val base = match.groupValues[1]
+            val major = match.groupValues[2]
+            val fullSuffix = "$major.${match.groupValues[3]}"
+            val key = base to major
+            val existing = bestByMajor[key]
+            if (existing == null ||
+                compareNumericVersionSuffix(fullSuffix, existing.first) > 0 ||
+                (compareNumericVersionSuffix(fullSuffix, existing.first) == 0 && f.length() > existing.second.length())
+            ) {
+                bestByMajor[key] = fullSuffix to f
+            }
+        }
+
+        for ((key, value) in bestByMajor) {
+            val (base, major) = key
+            val realFile = value.second
+            val majorName = "$base.$major"
+            val majorLink = File(libDir, majorName)
+            if (!isValidElfLibrary(majorLink)) {
+                if (ensureSingleSymlinkOrCopy(majorLink, realFile.name, emptyMap(), libDir)) {
+                    repaired++
+                }
+            }
+            // Ensure unversioned base name (e.g. libz.so). Prefer symlink always; only force copy fallback
+            // for libz.so or required SONAME families to avoid duplicating large optional libs on no-symlink FS.
+            val baseLink = File(libDir, base)
+            if (!isValidElfLibrary(baseLink)) {
+                val forceCopyAllowed = base == "libz.so" || requiredSet.contains(majorName)
+                if (forceCopyAllowed) {
+                    if (ensureSingleSymlinkOrCopy(baseLink, majorName, emptyMap(), libDir)) {
+                        repaired++
+                    }
+                } else {
+                    try {
+                        if (baseLink.exists() || isSymbolicLinkCompat(baseLink)) baseLink.delete()
+                        Os.symlink(majorName, baseLink.absolutePath)
+                        if (isValidElfLibrary(baseLink)) repaired++
+                    } catch (_: Throwable) {
+                        // Leave optional unversioned link absent if filesystem rejects symlinks.
+                    }
+                }
+            }
+        }
+
+        if (repaired > 0) {
+            Log.i(TAG, "SONAME self-heal repaired $repaired ELF link(s) in ${libDir.absolutePath}")
+            resetBundledLibCache()
+        }
+        return repaired
+    }
+
+    /** Finds the best matching real versioned ELF file for a required major SONAME (e.g. `libavdevice.so.61`). */
+    private fun findBestTargetForSoname(libDir: File, soname: String): String? {
+        val exact = File(libDir, soname)
+        if (exact.isFile && !isSymbolicLinkCompat(exact) && isValidElfLibrary(exact)) {
+            return exact.name
+        }
+        val prefix = "$soname."
+        val candidates = libDir.listFiles()
+            ?.filter { it.isFile && !isSymbolicLinkCompat(it) && it.name.startsWith(prefix) && isValidElfLibrary(it) }
+            .orEmpty()
+        if (candidates.isEmpty()) return null
+        return candidates.maxWithOrNull(
+            compareBy<File>(
+                { compareNumericVersionSuffix(it.name.removePrefix(prefix), "0") },
+                { it.length() }
+            )
+        )?.name
+    }
+
     /**
      * Verifies critical POSIX symlinks extracted from `libpython.zip.so` and `libffmpeg.zip.so`
-     * (TBS-INFRA-YTDLP-001 §1.5). Recreates missing or stub-corrupted links via `Os.symlink`,
-     * falling back to copying the resolved target file with a one-time WARN if `Os.symlink` throws.
-     * Never reports success if a required library path cannot be resolved.
+     * (TBS-INFRA-YTDLP-001 §1.5). Runs ZIP-metadata-independent SONAME self-healing first,
+     * then verifies EVERY required SONAME (all 10 FFmpeg ELF libs + `libz.so` for both runtimes).
+     * Never reports success if a required library path cannot resolve to a valid ELF binary.
      */
     internal fun verifyAndRepairRequiredSymlinks(
         packagesRoot: File,
         checkPython: Boolean = true,
         checkFfmpeg: Boolean = true
     ): Boolean {
-        val specs = ArrayList<Triple<File, String, String>>()
         val pyLib = File(packagesRoot, "python/usr/lib")
         val ffLib = File(packagesRoot, "ffmpeg/usr/lib")
+
+        var mutated = false
         if (checkPython && pyLib.isDirectory) {
-            val pyZTarget = pyLib.listFiles()
-                ?.firstOrNull { it.isFile && it.name.startsWith("libz.so.1.") && it.length() > 4_096L }
-                ?.name ?: "libz.so.1.3.1"
+            if (repairAllSonameLinksInDir(pyLib) > 0) mutated = true
+        }
+        if (checkFfmpeg && ffLib.isDirectory) {
+            if (repairAllSonameLinksInDir(ffLib) > 0) mutated = true
+        }
+
+        val specs = ArrayList<Triple<File, String, String>>()
+        if (checkPython && pyLib.isDirectory) {
+            val pyZTarget = findBestTargetForSoname(pyLib, "libz.so.1") ?: "libz.so.1.3.1"
             specs.add(Triple(pyLib, "libz.so.1", pyZTarget))
             specs.add(Triple(pyLib, "libz.so", pyZTarget))
         }
         if (checkFfmpeg && ffLib.isDirectory) {
-            val ffZTarget = ffLib.listFiles()
-                ?.firstOrNull { it.isFile && it.name.startsWith("libz.so.1.") && it.length() > 4_096L }
-                ?.name ?: "libz.so.1.3.1"
-            val avCodecTarget = ffLib.listFiles()
-                ?.firstOrNull { it.isFile && it.name.startsWith("libavcodec.so.61.") && it.length() > 16_384L }
-                ?.name ?: "libavcodec.so.61.19.101"
-            specs.add(Triple(ffLib, "libz.so.1", ffZTarget))
+            for (soname in REQUIRED_FFMPEG_SONAMES) {
+                val target = findBestTargetForSoname(ffLib, soname) ?: soname
+                specs.add(Triple(ffLib, soname, target))
+            }
+            val ffZTarget = findBestTargetForSoname(ffLib, "libz.so.1") ?: "libz.so.1.3.1"
             specs.add(Triple(ffLib, "libz.so", ffZTarget))
-            specs.add(Triple(ffLib, "libavcodec.so.61", avCodecTarget))
         }
         if (specs.isEmpty()) return false
 
         var allOk = true
-        var mutated = false
         for ((dir, linkName, targetName) in specs) {
             val linkFile = File(dir, linkName)
-            val targetFile = File(dir, targetName)
             val isSym = isSymbolicLinkCompat(linkFile)
-            val resolvesHealthy = isValidLibEntry(linkFile)
-            if (resolvesHealthy && isSym) {
+            val resolvesHealthy = isValidElfLibrary(linkFile)
+            if (resolvesHealthy && (isSym || linkFile.isFile)) {
                 continue
             }
-            // If regular copy fallback already put a valid full-sized file here, leave it intact
-            if (resolvesHealthy && !isSym && linkFile.isFile) {
-                continue
-            }
-            if (!targetFile.isFile || targetFile.length() <= 4_096L) {
+            val targetFile = File(dir, targetName)
+            if (!isValidElfLibrary(targetFile)) {
                 Log.e(
                     TAG,
                     "Symlink target missing: path=${linkFile.absolutePath}, expected target=$targetName, actual=missing_or_corrupt"
@@ -319,44 +472,11 @@ object SealYtDlpEngine {
                 allOk = false
                 continue
             }
-            try {
-                if (linkFile.exists() || isSym) {
-                    linkFile.delete()
-                }
-                Os.symlink(targetName, linkFile.absolutePath)
+            if (ensureSingleSymlinkOrCopy(linkFile, targetName, emptyMap(), dir)) {
                 mutated = true
-                if (!isValidLibEntry(linkFile) || !isSymbolicLinkCompat(linkFile)) {
-                    throw IllegalStateException("Created symlink failed post-check: ${linkFile.absolutePath}")
-                }
-                Log.i(TAG, "Recreated symlink ${linkFile.absolutePath} -> $targetName")
-            } catch (e: Throwable) {
-                val warnKey = "${dir.name}/$linkName"
-                if (symlinkFallbackWarned.add(warnKey)) {
-                    Log.w(
-                        TAG,
-                        "Os.symlink failed for ${linkFile.absolutePath} -> $targetName (${e.message}); falling back to regular file copy"
-                    )
-                }
-                try {
-                    if (linkFile.exists() || isSymbolicLinkCompat(linkFile)) {
-                        linkFile.delete()
-                    }
-                    targetFile.copyTo(linkFile, overwrite = true)
-                    mutated = true
-                    if (!isValidLibEntry(linkFile)) {
-                        Log.e(
-                            TAG,
-                            "Symlink copy fallback failed: path=${linkFile.absolutePath}, expected=${targetFile.length()}B, actual=${linkFile.length()}B"
-                        )
-                        allOk = false
-                    }
-                } catch (copyErr: Throwable) {
-                    Log.e(
-                        TAG,
-                        "Symlink repair failed: path=${linkFile.absolutePath}, expected=$targetName, actual=${copyErr.message}"
-                    )
-                    allOk = false
-                }
+                Log.i(TAG, "Recreated required ELF link ${linkFile.absolutePath} -> $targetName")
+            } else {
+                allOk = false
             }
         }
         if (mutated) {
@@ -456,9 +576,8 @@ object SealYtDlpEngine {
 
     /**
      * Pure-Kotlin ZIP Central Directory parser returning POSIX `st_mode` bits (`externalFileAttributes >> 16`)
-     * for Unix-created archive entries (`versionMadeBy >> 8 == 3`).
-     * Avoids transitive compile-time dependency on `org.apache.commons.compress` and avoids upstream
-     * `ZipUtils.unzip` bugs where `Os.symlink` runs before `parentFile.mkdirs()`.
+     * supporting standard ZIP32 and ZIP64 End of Central Directory records, as well as POSIX symlink bits
+     * preserved even when `versionMadeBy` host OS differs from 3.
      */
     private fun readZipUnixModes(zipFile: File): Map<String, Int> {
         val modes = HashMap<String, Int>(256)
@@ -484,10 +603,33 @@ object SealYtDlpEngine {
             if (eocdIdx < 0) return modes
             val eocdBuf = ByteBuffer.wrap(tail, eocdIdx, searchLen - eocdIdx).order(ByteOrder.LITTLE_ENDIAN)
             val totalEntries = eocdBuf.getShort(10).toInt() and 0xFFFF
-            val cdSize = eocdBuf.getInt(12).toLong() and 0xFFFF_FFFFL
-            val cdOffset = eocdBuf.getInt(16).toLong() and 0xFFFF_FFFFL
-            if (totalEntries == 0xFFFF || cdOffset == 0xFFFF_FFFFL) return modes
-            if (cdSize <= 0L || cdSize > 64L * 1024L * 1024L || cdOffset + cdSize > fileLen) return modes
+            var cdSize = eocdBuf.getInt(12).toLong() and 0xFFFF_FFFFL
+            var cdOffset = eocdBuf.getInt(16).toLong() and 0xFFFF_FFFFL
+
+            // Handle ZIP64 archives gracefully
+            if (totalEntries == 0xFFFF || cdOffset == 0xFFFF_FFFFL || cdSize == 0xFFFF_FFFFL) {
+                val locOffset = tailOffset + eocdIdx - 20L
+                if (locOffset >= 0L) {
+                    val locBytes = ByteArray(20)
+                    raf.seek(locOffset)
+                    raf.readFully(locBytes)
+                    val locBuf = ByteBuffer.wrap(locBytes).order(ByteOrder.LITTLE_ENDIAN)
+                    if (locBuf.getInt(0) == 0x07064b50) {
+                        val zip64EocdOffset = locBuf.getLong(8)
+                        if (zip64EocdOffset in 0L..(fileLen - 56L)) {
+                            val z64 = ByteArray(56)
+                            raf.seek(zip64EocdOffset)
+                            raf.readFully(z64)
+                            val z64Buf = ByteBuffer.wrap(z64).order(ByteOrder.LITTLE_ENDIAN)
+                            if (z64Buf.getInt(0) == 0x06064b50) {
+                                cdSize = z64Buf.getLong(40)
+                                cdOffset = z64Buf.getLong(48)
+                            }
+                        }
+                    }
+                }
+            }
+            if (cdSize <= 0L || cdSize > 64L * 1024L * 1024L || cdOffset < 0L || cdOffset + cdSize > fileLen) return modes
 
             val cdBytes = ByteArray(cdSize.toInt())
             raf.seek(cdOffset)
@@ -505,9 +647,10 @@ object SealYtDlpEngine {
                 val nameStart = pos + 46
                 val nextPos = nameStart + fileNameLen + extraLen + commentLen
                 if (nextPos > cdBuf.limit()) break
-                if (hostOs == 3 && fileNameLen > 0) {
+                if (fileNameLen > 0) {
                     val unixMode = (externalAttr ushr 16) and 0xFFFF
-                    if (unixMode != 0) {
+                    val isUnixOrSymlink = hostOs == 3 || (unixMode and 0xF000) == 0xA000
+                    if (isUnixOrSymlink && unixMode != 0) {
                         val name = String(cdBytes, nameStart, fileNameLen, Charsets.UTF_8)
                         modes[name] = unixMode
                     }
@@ -520,47 +663,55 @@ object SealYtDlpEngine {
 
     /**
      * Manifest-driven in-place symlink repair reading EVERY POSIX symlink entry straight from
-     * `libffmpeg.zip.so` (all 55) or `libpython.zip.so` (all 49). Fixes missing links, dangling links,
-     * and tiny text stubs created by plain unzip tools in ~20ms without re-extracting the full archive.
+     * `libffmpeg.zip.so` (all 55) or `libpython.zip.so` (all 49), PLUS running ZIP-metadata-independent
+     * `repairAllSonameLinksInDir` on `targetDir/usr/lib` so plain-text stubs are healed even if
+     * archive POSIX attributes were stripped.
      */
     internal fun verifyAndRepairZipSymlinksFromArchive(zipFile: File, targetDir: File): Boolean {
         if (!zipFile.isFile || !targetDir.isDirectory) return false
         return try {
             val unixModes = readZipUnixModes(zipFile)
             val symlinkNames = unixModes.filterValues { (it and 0xF000) == 0xA000 }.keys
-            if (symlinkNames.isEmpty()) return true
-            val canonicalRoot = targetDir.canonicalPath.trimEnd('/') + "/"
-            val symlinkEntries = LinkedHashMap<String, String>(symlinkNames.size)
-            ZipFile(zipFile).use { zf ->
-                for (name in symlinkNames) {
-                    val entry = zf.getEntry(name) ?: continue
-                    val target = zf.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8).trim() }
-                    if (target.isNotEmpty()) {
-                        symlinkEntries[name] = target
+            var allOk = true
+            var repaired = 0
+            if (symlinkNames.isNotEmpty()) {
+                val canonicalRoot = targetDir.canonicalPath.trimEnd('/') + "/"
+                val symlinkEntries = LinkedHashMap<String, String>(symlinkNames.size)
+                ZipFile(zipFile).use { zf ->
+                    for (name in symlinkNames) {
+                        val entry = zf.getEntry(name) ?: continue
+                        val target = zf.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8).trim() }
+                        if (target.isNotEmpty()) {
+                            symlinkEntries[name] = target
+                        }
+                    }
+                }
+                if (symlinkEntries.isNotEmpty()) {
+                    // 2 rounds so chained symlinks (e.g. libformw.so -> .6 -> .6.5) always resolve cleanly
+                    for (pass in 0 until 2) {
+                        var passOk = true
+                        for ((relName, target) in symlinkEntries) {
+                            val linkFile = File(targetDir, relName)
+                            val parentCanonical = linkFile.parentFile?.canonicalPath?.trimEnd('/')?.plus("/") ?: continue
+                            if (!parentCanonical.startsWith(canonicalRoot) && parentCanonical != canonicalRoot) continue
+                            val wasOk = (if (linkFile.name.contains(".so")) isValidElfLibrary(linkFile) else (linkFile.exists() && linkFile.length() > 0L)) &&
+                                (isSymbolicLinkCompat(linkFile) || linkFile.length() > 4_096L)
+                            if (wasOk) continue
+                            val ok = ensureSingleSymlinkOrCopy(linkFile, target, symlinkEntries, targetDir)
+                            if (ok) repaired++ else passOk = false
+                        }
+                        allOk = passOk
+                        if (allOk) break
                     }
                 }
             }
-            if (symlinkEntries.isEmpty()) return true
-            var allOk = true
-            var repaired = 0
-            // 2 rounds so chained symlinks (e.g. libformw.so -> .6 -> .6.5) always resolve cleanly
-            for (pass in 0 until 2) {
-                var passOk = true
-                for ((relName, target) in symlinkEntries) {
-                    val linkFile = File(targetDir, relName)
-                    val parentCanonical = linkFile.parentFile?.canonicalPath?.trimEnd('/')?.plus("/") ?: continue
-                    if (!parentCanonical.startsWith(canonicalRoot) && parentCanonical != canonicalRoot) continue
-                    val wasOk = (if (linkFile.name.contains(".so")) isValidElfLibrary(linkFile) else (linkFile.exists() && linkFile.length() > 0L)) &&
-                        (isSymbolicLinkCompat(linkFile) || linkFile.length() > 4_096L)
-                    if (wasOk) continue
-                    val ok = ensureSingleSymlinkOrCopy(linkFile, target, symlinkEntries, targetDir)
-                    if (ok) repaired++ else passOk = false
-                }
-                allOk = passOk
-                if (allOk) break
+            // Always run metadata-independent SONAME self-healing on usr/lib as well
+            val usrLibDir = File(targetDir, "usr/lib")
+            if (usrLibDir.isDirectory) {
+                repaired += repairAllSonameLinksInDir(usrLibDir)
             }
             if (repaired > 0) {
-                Log.i(TAG, "Repaired $repaired POSIX symlink(s) from ${zipFile.name} into ${targetDir.name}")
+                Log.i(TAG, "Repaired $repaired POSIX symlink(s)/SONAME link(s) from ${zipFile.name} into ${targetDir.name}")
                 resetBundledLibCache()
             }
             allOk
@@ -576,6 +727,7 @@ object SealYtDlpEngine {
      * arrive before their directories or targets).
      * - Pass 1: Extract all directories & regular files first via `java.util.zip.ZipFile`.
      * - Pass 2: Materialize all POSIX symlinks from Central Directory modes (with multi-hop copy fallback).
+     * - Pass 3: Run metadata-independent `repairAllSonameLinksInDir` on `targetDir/usr/lib`.
      */
     private fun unzipPreservingSymlinks(zipFile: File, targetDir: File) {
         val canonicalRoot = targetDir.canonicalPath.trimEnd('/') + "/"
@@ -601,6 +753,7 @@ object SealYtDlpEngine {
                     }
                     else -> {
                         outFile.parentFile?.mkdirs()
+                        if (isSymbolicLinkCompat(outFile)) outFile.delete()
                         zf.getInputStream(entry).use { input ->
                             outFile.outputStream().use { out ->
                                 while (true) {
@@ -610,6 +763,7 @@ object SealYtDlpEngine {
                                 }
                             }
                         }
+                        try { outFile.setReadable(true, false) } catch (_: Throwable) {}
                         if ((unixMode and 0b001_000_000) != 0) {
                             try { outFile.setExecutable(true, false) } catch (_: Throwable) {}
                         }
@@ -628,6 +782,12 @@ object SealYtDlpEngine {
                 if (!ok) remaining++
             }
             if (remaining == 0) break
+        }
+
+        // Pass 3: guarantee every versioned ELF library & plain-text stub has valid SONAME links
+        val usrLib = File(targetDir, "usr/lib")
+        if (usrLib.isDirectory) {
+            repairAllSonameLinksInDir(usrLib)
         }
     }
 
@@ -814,8 +974,10 @@ object SealYtDlpEngine {
             ensureCppSharedLib(appCtx)
             applyWebpOverridesFromNativeDir(appCtx)
             if (ffSymlinksOk && hasExtractedFfmpegLibs(appCtx) && hasCppSharedLib(appCtx) && findBundledFfmpegBinary(appCtx) != null) {
-                resetBundledLibCache()
+                refreshCachedBinaryFlags(appCtx)
+                lastFfmpegError = null
                 isFfmpegReady = true
+                isYtDlpReady = isRuntimeReady(appCtx)
                 return true
             }
         }
@@ -835,19 +997,21 @@ object SealYtDlpEngine {
             val linksHealthy = verifyAndRepairRequiredSymlinks(packagesRootDir(appCtx), checkPython = false, checkFfmpeg = true)
             ensureCppSharedLib(appCtx)
             applyWebpOverridesFromNativeDir(appCtx)
-            resetBundledLibCache()
-            val libsHealthy = hasExtractedFfmpegLibs(appCtx)
-            val cppHealthy = hasCppSharedLib(appCtx)
+            refreshCachedBinaryFlags(appCtx)
+            val libsHealthy = cachedFfmpegLibsOk
+            val cppHealthy = cachedCppOk
             val ok = linksHealthy && libsHealthy && cppHealthy
             if (ok) {
                 lastFfmpegError = null
-                isFfmpegReady = findBundledFfmpegBinary(appCtx) != null
+                isFfmpegReady = cachedFfmpegBinPath.isNotEmpty()
                 isFfmpegVerified = false
                 isYtDlpReady = isRuntimeReady(appCtx)
             } else {
-                val missing = REQUIRED_FFMPEG_SONAMES.filter { !isValidElfLibrary(File(ffmpegDir, "usr/lib/$it")) }
+                val ffLibDir = File(ffmpegDir, "usr/lib")
+                val missing = REQUIRED_FFMPEG_SONAMES.filter { !isValidElfLibrary(File(ffLibDir, it)) }
+                val libCount = ffLibDir.listFiles()?.size ?: 0
                 lastFfmpegError = when {
-                    missing.isNotEmpty() -> "FFmpeg missing ELF libs after repair: ${missing.joinToString(", ")}"
+                    missing.isNotEmpty() -> "FFmpeg missing ELF libs after repair ($libCount in usr/lib): ${missing.joinToString(", ")}"
                     !linksHealthy -> "FFmpeg required symlinks missing or corrupted after extraction"
                     else -> "libc++_shared.so missing for FFmpeg dynamic linker"
                 }
@@ -1152,7 +1316,12 @@ object SealYtDlpEngine {
         if (isYtDlpReady) {
             lastInitError = null
         } else if (lastInitError.isNullOrBlank()) {
-            lastInitError = "Runtime prerequisites incomplete (requires python libz.so.1, libz.so, yt-dlp, and ffmpeg libavcodec.so.61)"
+            val missing = diagnoseMissingPrerequisites(packagesRootDir(appCtx), ytDlpScriptFile(appCtx))
+            lastInitError = if (missing.isNotEmpty()) {
+                "Missing: ${missing.joinToString(", ")}"
+            } else {
+                "Runtime prerequisites incomplete"
+            }
         }
         return isYtDlpReady
     }
