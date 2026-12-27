@@ -113,7 +113,6 @@ class MainActivity : AppCompatActivity() {
     private var rootContainer: FrameLayout? = null
     private var splashOverlay: KhammaGhaniLaunchOverlay? = null
     private var splashDismissed: Boolean = false
-    private var splashMinHoldElapsed: Boolean = false
     private var studioFirstPaintSeen: Boolean = false
     private var lastSafeBars: androidx.core.graphics.Insets = androidx.core.graphics.Insets.NONE
     private var webView: WebView? = null
@@ -163,10 +162,10 @@ class MainActivity : AppCompatActivity() {
     private val splashFailsafeRunnable = Runnable {
         if (!isFinishing && !isDestroyed) dismissSplashOverlay(force = true)
     }
-    private val splashMinHoldRunnable = Runnable {
-        splashMinHoldElapsed = true
-        if (!isFinishing && !isDestroyed && studioFirstPaintSeen) {
-            dismissSplashOverlay(force = false)
+    private val splashPostLoadSettleRunnable = Runnable {
+        if (!isFinishing && !isDestroyed && !splashDismissed) {
+            splashOverlay?.updateLoadProgress(100, "Studio ready")
+            dismissSplashOverlay(force = true)
         }
     }
     private val deferredWarmupRunnable = Runnable {
@@ -203,6 +202,28 @@ class MainActivity : AppCompatActivity() {
     private val playbackReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             syncPlaybackPage()
+        }
+    }
+
+    private val ytDiscControlReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val cmd = intent.getStringExtra("command").orEmpty()
+            runOnUiThread {
+                when (cmd) {
+                    "toggle" -> roundDiscYouTube?.togglePlayPause()
+                    "pause" -> roundDiscYouTube?.setPlaying(false)
+                    "play" -> roundDiscYouTube?.setPlaying(true)
+                    "stop" -> roundDiscYouTube?.close()
+                }
+                BackgroundPlayCardController.updateYtDiscState(
+                    active = roundDiscYouTube?.isActive() == true,
+                    playing = roundDiscYouTube?.isPlaying() == true,
+                    title = roundDiscYouTube?.currentTitle(),
+                    author = roundDiscYouTube?.currentAuthor(),
+                    posSec = roundDiscYouTube?.currentTimeSec() ?: 0.0,
+                    durSec = roundDiscYouTube?.durationSec() ?: 0.0
+                )
+            }
         }
     }
 
@@ -295,10 +316,10 @@ class MainActivity : AppCompatActivity() {
         setContentView(container)
         splashOverlay = splash
 
-        // Theme-matched opening scene (~2.25s); Khamma Ghani renders only for Royal Gold.
-        // Tap/SKIP exits instantly, failsafe caps at 3.2s.
-        container.postDelayed(splashMinHoldRunnable, 2250L)
-        container.postDelayed(splashFailsafeRunnable, 3200L)
+        // Real loading overlay: stays until WebView genuinely paints (or SKIP/Reload).
+        // Recovery buttons auto-appear at 5.5s if stalled; hard failsafe caps at 14s so the app can never hang.
+        splash.updateLoadProgress(12, "Loading TigerBeats Studio…")
+        container.postDelayed(splashFailsafeRunnable, 14_000L)
 
         // Defer heavy yt-dlp/FFmpeg & visitorData warmup well past first frame so WebView cold-starts at full speed
         container.postDelayed(deferredWarmupRunnable, 4200L)
@@ -373,6 +394,12 @@ class MainActivity : AppCompatActivity() {
             this,
             playbackReceiver,
             IntentFilter(ArmacoPlaybackService.ACTION_STATE),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        ContextCompat.registerReceiver(
+            this,
+            ytDiscControlReceiver,
+            IntentFilter(BackgroundPlayCardService.ACTION_YT_DISC_CONTROL),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
@@ -491,10 +518,10 @@ class MainActivity : AppCompatActivity() {
                 if (url != null && trustedPage(url)) {
                     playbackPageReady = true
                     rendererCrashCount = 0
-                    studioFirstPaintSeen = true
-                    if (splashMinHoldElapsed) {
-                        dismissSplashOverlay(force = false)
-                    }
+                    splashOverlay?.updateLoadProgress(92, "Finishing Studio UI…")
+                    // Backup reveal if JS onStudioFirstPaint callback was delayed/blocked
+                    rootContainer?.removeCallbacks(splashPostLoadSettleRunnable)
+                    rootContainer?.postDelayed(splashPostLoadSettleRunnable, 900L)
                     syncPlaybackPage()
                     handleIncomingAudioIntent(intent)
                     if (!autoSignInAttempted) {
@@ -511,6 +538,29 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: android.webkit.WebResourceError
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request.isForMainFrame) {
+                    val desc = error.description?.toString().orEmpty().ifBlank { "Unable to load Studio page" }
+                    splashOverlay?.showLoadError("Load error: $desc")
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView,
+                request: WebResourceRequest,
+                errorResponse: WebResourceResponse
+            ) {
+                super.onReceivedHttpError(view, request, errorResponse)
+                if (request.isForMainFrame && errorResponse.statusCode >= 400) {
+                    splashOverlay?.showLoadError("HTTP ${errorResponse.statusCode} while loading Studio")
+                }
+            }
+
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 if (view != webView) return true
                 playbackPageReady = false
@@ -523,6 +573,7 @@ class MainActivity : AppCompatActivity() {
                 webView = null
                 if (!isFinishing && !isDestroyed && rendererCrashCount < 3) {
                     rendererCrashCount++
+                    splashOverlay?.showLoadError("Renderer restarted — reloading Studio…")
                     parent.postDelayed({
                         if (!isFinishing && !isDestroyed && webView == null) {
                             val recovered = createAndAttachStudioWebView(parent)
@@ -535,6 +586,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         wv.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                super.onProgressChanged(view, newProgress)
+                if (!splashDismissed) {
+                    val mapped = (14 + (newProgress * 0.72f).toInt()).coerceIn(14, 86)
+                    val label = when {
+                        newProgress < 35 -> "Loading Studio core…"
+                        newProgress < 70 -> "Initializing audio & visual modules…"
+                        else -> "Preparing workspace…"
+                    }
+                    splashOverlay?.updateLoadProgress(mapped, label)
+                }
+            }
+
             override fun onPermissionRequest(request: PermissionRequest) {
                 val origin = request.origin?.toString()?.removeSuffix("/")
                 val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
@@ -637,7 +701,21 @@ class MainActivity : AppCompatActivity() {
         return KhammaGhaniLaunchOverlay(
             context = this,
             themeSpec = spec,
-            onSkipRequested = { dismissSplashOverlay(force = true) }
+            onSkipRequested = { dismissSplashOverlay(force = true) },
+            onRetryRequested = {
+                val wv = webView
+                if (wv != null) {
+                    playbackPageReady = false
+                    studioFirstPaintSeen = false
+                    wv.stopLoading()
+                    wv.loadUrl(STUDIO_PAGE)
+                } else {
+                    rootContainer?.let { parent ->
+                        val recovered = createAndAttachStudioWebView(parent, spec.windowBgColor)
+                        recovered.loadUrl(STUDIO_PAGE)
+                    }
+                }
+            }
         ).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -648,25 +726,33 @@ class MainActivity : AppCompatActivity() {
 
     private fun dismissSplashOverlay(force: Boolean = false) {
         if (splashDismissed) return
-        if (!force && !splashMinHoldElapsed) return
         val overlay = splashOverlay ?: return
         splashDismissed = true
-        rootContainer?.removeCallbacks(splashMinHoldRunnable)
+        rootContainer?.removeCallbacks(splashPostLoadSettleRunnable)
         rootContainer?.removeCallbacks(splashFailsafeRunnable)
         overlay.isClickable = false
         overlay.isFocusable = false
         overlay.animate().cancel()
-        overlay.animate()
-            .alpha(0f)
-            .scaleX(1.035f)
-            .scaleY(1.035f)
-            .setDuration(240L)
-            .withEndAction {
+        val cleanupOverlay = {
+            if (splashOverlay === overlay) {
                 overlay.cancelAndCleanup()
                 overlay.visibility = View.GONE
                 (overlay.parent as? ViewGroup)?.removeView(overlay)
                 splashOverlay = null
             }
+        }
+        if (force && !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            cleanupOverlay()
+            return
+        }
+        // Guaranteed cleanup timer so a cancelled fade animation can never leave the overlay stuck on screen
+        rootContainer?.postDelayed({ cleanupOverlay() }, 320L)
+        overlay.animate()
+            .alpha(0f)
+            .scaleX(1.02f)
+            .scaleY(1.02f)
+            .setDuration(180L)
+            .withEndAction { cleanupOverlay() }
             .start()
     }
 
@@ -912,7 +998,18 @@ class MainActivity : AppCompatActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        // Keep background music uninterrupted in ArmacoPlaybackService without forcing a WebView PiP window resize.
+        // Auto-show the theme-synced floating Background Playback Management Card when leaving
+        // while a song, WebAudio Studio Mix, or YouTube Round Disc is playing.
+        val ytActive = roundDiscYouTube?.isPlaying() == true
+        BackgroundPlayCardController.onAppBackgrounded(
+            context = this,
+            webAudioActive = webAudioActive,
+            ytDiscPlaying = ytActive,
+            ytDiscTitle = roundDiscYouTube?.currentTitle(),
+            ytDiscAuthor = roundDiscYouTube?.currentAuthor(),
+            ytDiscPosSec = roundDiscYouTube?.currentTimeSec() ?: 0.0,
+            ytDiscDurSec = roundDiscYouTube?.durationSec() ?: 0.0
+        )
     }
 
     private fun enterFloatingMiniPlayerPip(): Boolean {
@@ -969,10 +1066,15 @@ class MainActivity : AppCompatActivity() {
             dismissOptionalGoogleLoginOverlay()
             pushGoogleUserToWebView(showToast = true)
         }
+        BackgroundPlayCardController.onAppForegrounded(this)
         if (playbackPageReady) {
             pushGoogleUserToWebView(showToast = false)
+            webView?.evaluateJavascript("if(window.refreshBgPlayControls){window.refreshBgPlayControls();}", null)
         }
-        updateWebViewRendererPriority(keepAliveInBackground = webAudioActive || (roundDiscYouTube?.isPlaying() == true))
+        val bgAllowed = BackgroundPlayCardController.isBackgroundPlayEnabled(this)
+        updateWebViewRendererPriority(
+            keepAliveInBackground = bgAllowed && (webAudioActive || (roundDiscYouTube?.isPlaying() == true))
+        )
     }
 
     private fun updateWebViewRendererPriority(keepAliveInBackground: Boolean) {
@@ -992,19 +1094,32 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         val inPip = isInPictureInPictureMode
+        val bgAllowed = BackgroundPlayCardController.isBackgroundPlayEnabled(this)
         val roundYtPlaying = roundDiscYouTube?.isPlaying() == true
         val authInFlight = FirebaseAuthManager.isInteractiveSignInInProgress()
-        // Never pause WebView while WebAudio/Studio Mix, native playback, Google Sign-In, OR round YouTube disc is active,
-        // otherwise Chromium throttles the audio thread / background callbacks and music or auth callbacks stall.
-        if (!inPip && !webAudioActive && !roundYtPlaying && !authInFlight && !ArmacoPlaybackService.isAnyPlaybackActive()) {
+        // Never pause WebView while WebAudio/Studio Mix, native playback, Google Sign-In, OR round YouTube disc is active
+        // (when Background Play is enabled), otherwise Chromium throttles the audio thread / callbacks.
+        val keepWebAlive = inPip || authInFlight || (bgAllowed && (webAudioActive || roundYtPlaying || ArmacoPlaybackService.isAnyPlaybackActive()))
+        if (!keepWebAlive) {
             try { webView?.onPause() } catch (_: Throwable) {}
         }
-        roundDiscYouTube?.onHostPause(allowBackgroundAudio = inPip || roundYtPlaying)
+        roundDiscYouTube?.onHostPause(allowBackgroundAudio = inPip || (bgAllowed && roundYtPlaying))
         super.onPause()
     }
 
     override fun onStop() {
         ArmacoPlaybackService.setUiListening(this, false)
+        if (!isChangingConfigurations) {
+            BackgroundPlayCardController.onAppBackgrounded(
+                context = this,
+                webAudioActive = webAudioActive,
+                ytDiscPlaying = roundDiscYouTube?.isPlaying() == true,
+                ytDiscTitle = roundDiscYouTube?.currentTitle(),
+                ytDiscAuthor = roundDiscYouTube?.currentAuthor(),
+                ytDiscPosSec = roundDiscYouTube?.currentTimeSec() ?: 0.0,
+                ytDiscDurSec = roundDiscYouTube?.durationSec() ?: 0.0
+            )
+        }
         super.onStop()
     }
 
@@ -1252,7 +1367,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         playbackPageReady = false
-        rootContainer?.removeCallbacks(splashMinHoldRunnable)
+        rootContainer?.removeCallbacks(splashPostLoadSettleRunnable)
         rootContainer?.removeCallbacks(splashFailsafeRunnable)
         rootContainer?.removeCallbacks(deferredWarmupRunnable)
         splashOverlay?.animate()?.cancel()
@@ -1265,6 +1380,7 @@ class MainActivity : AppCompatActivity() {
         firebaseAuthStateListener = null
         try { unregisterReceiver(conversionReceiver) } catch (_: Exception) {}
         try { unregisterReceiver(playbackReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(ytDiscControlReceiver) } catch (_: Exception) {}
         pendingMic?.deny()
         pendingMic = null
         filePathCallback?.onReceiveValue(null)
@@ -1590,11 +1706,11 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 studioFirstPaintSeen = true
-                if (splashMinHoldElapsed) {
-                    dismissSplashOverlay(force = false)
-                }
+                rootContainer?.removeCallbacks(splashPostLoadSettleRunnable)
+                splashOverlay?.updateLoadProgress(100, "Studio ready")
+                rootContainer?.postDelayed({ dismissSplashOverlay(force = false) }, 140L)
                 rootContainer?.removeCallbacks(deferredWarmupRunnable)
-                rootContainer?.postDelayed(deferredWarmupRunnable, 2600L)
+                rootContainer?.postDelayed(deferredWarmupRunnable, 2200L)
             }
         }
 
@@ -2038,28 +2154,29 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun startNativeConversionWithPoToken(
+        fun startNativeConversionFull(
             input: String?,
             mode: String?,
             bitrate: Int,
             quality: Int,
             outName: String?,
+            proxyUrl: String?,
             gvsPoToken: String?,
             playerPoToken: String?,
             visitorData: String?,
             eqLow: Float,
             eqMid: Float,
-            eqHigh: Float
+            eqHigh: Float,
+            normalizeLoudness: Boolean,
+            sampleRateHz: Int,
+            artist: String?,
+            trimStartSec: Double,
+            trimEndSec: Double
         ): Boolean {
             lastConversionStartError = ""
             val trimmedInput = input?.trim().orEmpty()
             if (trimmedInput.isEmpty()) {
-                lastConversionStartError = "Enter a YouTube link first."
-                return false
-            }
-            val link = MediaLink.canonicalOrDirectMedia(trimmedInput)
-            if (link == null) {
-                lastConversionStartError = "Unsupported URL. Paste a valid YouTube link or direct HTTPS media URL."
+                lastConversionStartError = "Enter a YouTube link or choose a local media file first."
                 return false
             }
             if (!hasLegacyWritePermission()) {
@@ -2071,19 +2188,67 @@ class MainActivity : AppCompatActivity() {
                 lastConversionStartError = "Another conversion is currently running. Wait for it to finish or tap Cancel."
                 return false
             }
+            if (outName != null && outName.length > 200) {
+                lastConversionStartError = "Output filename is too long (max 200 characters)."
+                return false
+            }
             val svc = Intent(this@MainActivity, ConversionService::class.java)
                 .setAction(ConversionService.ACTION_START)
-                .putExtra("input", link)
-                .putExtra("mode", mode?.trim()?.lowercase(Locale.ROOT).takeIf { !it.isNullOrEmpty() } ?: "yt-mp3")
-                .putExtra("bitrate", bitrate)
-                .putExtra("quality", quality)
-                .putExtra("outName", outName.orEmpty().take(200))
-                .putExtra("poToken", gvsPoToken.orEmpty().trim())
-                .putExtra("playerPoToken", playerPoToken.orEmpty().trim())
-                .putExtra("visitorData", visitorData.orEmpty().trim())
-                .putExtra("eqLow", eqLow)
-                .putExtra("eqMid", eqMid)
-                .putExtra("eqHigh", eqHigh)
+            var resolvedMode = mode?.trim()?.lowercase(Locale.ROOT) ?: "yt-mp3"
+            val localModes = setOf("audio-mp3", "audio-m4a", "audio-opus", "audio-wav", "audio-flac", "video-mp4")
+            val remoteModes = setOf("yt-mp3", "yt-m4a", "yt-opus", "yt-wav", "yt-flac", "yt-mp4")
+            if (resolvedMode in localModes) {
+                val parsedLocalUri = try { Uri.parse(trimmedInput) } catch (_: Exception) { null }
+                val mimeType = if (parsedLocalUri != null && contentUri(trimmedInput)) {
+                    try { contentResolver.getType(parsedLocalUri)?.lowercase(Locale.ROOT).orEmpty() } catch (_: Exception) { "" }
+                } else ""
+                val validLocal = trimmedInput == selectedConversionUri ||
+                    (parsedLocalUri != null && contentUri(trimmedInput) && (
+                        ArmacoPlaybackService.isLocalAudioUri(parsedLocalUri) ||
+                            mimeType.startsWith("audio/") ||
+                            mimeType.startsWith("video/") ||
+                            mimeType == "application/ogg"
+                        ))
+                if (!validLocal) {
+                    lastConversionStartError = "Please pick a local audio or video file using the Choose Local Media button."
+                    return false
+                }
+                svc.putExtra("source", trimmedInput)
+                svc.data = Uri.parse(trimmedInput)
+                svc.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                resolvedMode = resolvedMode.substringAfter("-")
+            } else {
+                val link = MediaLink.canonicalOrDirectMedia(trimmedInput)
+                if (link == null) {
+                    lastConversionStartError = "Unsupported URL. Paste a valid YouTube link or direct HTTPS media URL."
+                    return false
+                }
+                if (resolvedMode !in remoteModes) {
+                    lastConversionStartError = "Choose MP3, M4A, OPUS, WAV, FLAC, or MP4 conversion mode."
+                    return false
+                }
+                svc.putExtra("input", link)
+            }
+            svc.putExtra("mode", resolvedMode)
+            svc.putExtra("bitrate", bitrate)
+            svc.putExtra("quality", quality)
+            svc.putExtra("outName", outName.orEmpty().take(200))
+            svc.putExtra("proxyUrl", proxyUrl.orEmpty())
+            svc.putExtra("poToken", gvsPoToken.orEmpty().trim())
+            svc.putExtra("playerPoToken", playerPoToken.orEmpty().trim())
+            svc.putExtra("visitorData", visitorData.orEmpty().trim())
+            svc.putExtra("eqLow", eqLow)
+            svc.putExtra("eqMid", eqMid)
+            svc.putExtra("eqHigh", eqHigh)
+            svc.putExtra("normalizeLoudness", normalizeLoudness)
+            svc.putExtra("sampleRateHz", sampleRateHz)
+            svc.putExtra("artist", artist.orEmpty().trim().take(120))
+            if (trimStartSec.isFinite() && trimStartSec > 0.05) {
+                svc.putExtra("trimStartSec", trimStartSec)
+            }
+            if (trimEndSec.isFinite() && trimEndSec > 0.25) {
+                svc.putExtra("trimEndSec", trimEndSec)
+            }
             return try {
                 ContextCompat.startForegroundService(this@MainActivity, svc)
                 true
@@ -2097,6 +2262,26 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
+        @JavascriptInterface
+        fun startNativeConversionWithPoToken(
+            input: String?,
+            mode: String?,
+            bitrate: Int,
+            quality: Int,
+            outName: String?,
+            gvsPoToken: String?,
+            playerPoToken: String?,
+            visitorData: String?,
+            eqLow: Float,
+            eqMid: Float,
+            eqHigh: Float
+        ): Boolean = startNativeConversionFull(
+            input, mode, bitrate, quality, outName, "",
+            gvsPoToken, playerPoToken, visitorData,
+            eqLow, eqMid, eqHigh,
+            false, 0, "", 0.0, 0.0
+        )
 
         @JavascriptInterface
         fun updateYtDlpEngineAsync() {
@@ -2257,7 +2442,14 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setWebAudioPlaybackActive(active: Boolean, title: String?, artist: String?) {
             webAudioActive = active
-            updateWebViewRendererPriority(keepAliveInBackground = active)
+            BackgroundPlayCardController.updateWebAudioState(
+                active = active,
+                title = title?.take(180),
+                artist = artist?.take(120)
+            )
+            updateWebViewRendererPriority(
+                keepAliveInBackground = active && BackgroundPlayCardController.isBackgroundPlayEnabled(this@MainActivity)
+            )
             ArmacoPlaybackService.setWebAudioKeepAlive(
                 this@MainActivity,
                 active,
@@ -3276,9 +3468,76 @@ class MainActivity : AppCompatActivity() {
             return UBlockLiteEngine.statusJson(this@MainActivity, "youtube.com")
         }
 
-        /** Activates Background Play floating mini-player (PiP) on user tap. */
+        /** Returns persisted Background Play & Floating Card status as JSON. */
+        @JavascriptInterface
+        fun getBackgroundPlayStatusJson(): String =
+            BackgroundPlayCardController.statusJson(this@MainActivity).toString()
+
+        @JavascriptInterface
+        fun setBackgroundPlayEnabled(enabled: Boolean): String {
+            BackgroundPlayCardController.setBackgroundPlayEnabled(this@MainActivity, enabled)
+            updateWebViewRendererPriority(
+                keepAliveInBackground = enabled && (webAudioActive || (roundDiscYouTube?.isPlaying() == true))
+            )
+            return BackgroundPlayCardController.statusJson(this@MainActivity).toString()
+        }
+
+        @JavascriptInterface
+        fun setAutoBgCardEnabled(enabled: Boolean): String {
+            BackgroundPlayCardController.setAutoCardOnLeave(this@MainActivity, enabled)
+            return BackgroundPlayCardController.statusJson(this@MainActivity).toString()
+        }
+
+        @JavascriptInterface
+        fun requestOverlayPermissionForBgCard() {
+            runOnUiThread {
+                BackgroundPlayCardController.requestOverlayPermission(this@MainActivity)
+            }
+        }
+
+        @JavascriptInterface
+        fun showBackgroundPlayCardNow(): Boolean {
+            if (!BackgroundPlayCardController.hasOverlayPermission(this@MainActivity)) {
+                runOnUiThread {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Allow 'Display over other apps' to float the playback card",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    BackgroundPlayCardController.requestOverlayPermission(this@MainActivity)
+                }
+                return false
+            }
+            BackgroundPlayCardController.setBackgroundPlayEnabled(this@MainActivity, true)
+            val ytActive = roundDiscYouTube?.isPlaying() == true
+            if (ytActive) {
+                BackgroundPlayCardController.updateYtDiscState(
+                    active = true,
+                    playing = true,
+                    title = roundDiscYouTube?.currentTitle(),
+                    author = roundDiscYouTube?.currentAuthor(),
+                    posSec = roundDiscYouTube?.currentTimeSec() ?: 0.0,
+                    durSec = roundDiscYouTube?.durationSec() ?: 0.0
+                )
+            }
+            val shown = BackgroundPlayCardController.showCard(this@MainActivity, forceExpand = true)
+            if (shown) {
+                runOnUiThread { moveTaskToBack(true) }
+            }
+            return shown
+        }
+
+        @JavascriptInterface
+        fun hideBackgroundPlayCard() {
+            BackgroundPlayCardController.hideCard(this@MainActivity, userDismissed = false)
+        }
+
+        /** Activates Background Play floating card (preferred) or falls back to PiP mini-player on user tap. */
         @JavascriptInterface
         fun triggerBackgroundMiniPlayer(): Boolean {
+            if (BackgroundPlayCardController.hasOverlayPermission(this@MainActivity)) {
+                return showBackgroundPlayCardNow()
+            }
             runOnUiThread {
                 val enteredPip = enterFloatingMiniPlayerPip()
                 if (!enteredPip) {
@@ -3596,12 +3855,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun exitAppCleanlyOnBack(fromWatchdog: Boolean) {
         if (isFinishing || isDestroyed) return
-        val audioActive = !fromWatchdog && (
+        val bgAllowed = BackgroundPlayCardController.isBackgroundPlayEnabled(this)
+        val audioActive = !fromWatchdog && bgAllowed && (
             webAudioActive ||
                 (roundDiscYouTube?.isPlaying() == true) ||
                 ArmacoPlaybackService.isAnyPlaybackActive()
             )
         if (audioActive) {
+            BackgroundPlayCardController.onAppBackgrounded(
+                context = this,
+                webAudioActive = webAudioActive,
+                ytDiscPlaying = roundDiscYouTube?.isPlaying() == true,
+                ytDiscTitle = roundDiscYouTube?.currentTitle(),
+                ytDiscAuthor = roundDiscYouTube?.currentAuthor(),
+                ytDiscPosSec = roundDiscYouTube?.currentTimeSec() ?: 0.0,
+                ytDiscDurSec = roundDiscYouTube?.durationSec() ?: 0.0
+            )
             if (!moveTaskToBack(true)) {
                 finish()
             }

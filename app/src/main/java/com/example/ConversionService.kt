@@ -850,7 +850,7 @@ class ConversionService : Service() {
                 update("Fetching via ${candidate.gatewayName} (${index + 1}/${candidates.size})…", 8, "running", null, null)
                 if (candidate.mimeType.contains("mpegurl") || candidate.streamUrl.contains(".m3u8", ignoreCase = true)) {
                     if (triedHls.add(candidate.streamUrl)) {
-                        val hlsRes = downloadHlsPlaylist(client, candidate.streamUrl, candidate.userAgent, candidate.title, quality, dir)
+                        val hlsRes = downloadHlsPlaylist(client, candidate.streamUrl, candidate.userAgent, candidate.title, if (wantVideo) quality else 0, dir, wantVideo)
                         if (profileId != null) {
                             ConversionPriorityMemory.recordSuccess(this, innerTubeBucket, profileId)
                         }
@@ -1009,7 +1009,7 @@ class ConversionService : Service() {
                 if (!hls.isNullOrBlank() && triedHls.add(hls)) {
                     try {
                         update("Switching to HLS manifest via ${candidate.gatewayName}…", 10, "running", null, null)
-                        val hlsRes = downloadHlsPlaylist(client, hls, candidate.userAgent, candidate.title, quality, dir)
+                        val hlsRes = downloadHlsPlaylist(client, hls, candidate.userAgent, candidate.title, if (wantVideo) quality else 0, dir, wantVideo)
                         if (profileId != null) {
                             ConversionPriorityMemory.recordSuccess(this, innerTubeBucket, profileId)
                         }
@@ -1063,7 +1063,7 @@ class ConversionService : Service() {
         val cleanUrl = CorsRangeWebViewInterceptor.normalizeStreamUrl(mediaUrl)
         val lower = cleanUrl.lowercase(Locale.ROOT)
         if (lower.contains(".m3u8") || lower.contains("format=m3u8") || lower.contains("hls_playlist")) {
-            return downloadHlsPlaylist(client, cleanUrl, YouTubeGatewayClient.UA_CHROME_MOBILE, "HLS_Stream", quality, dir)
+            return downloadHlsPlaylist(client, cleanUrl, YouTubeGatewayClient.UA_CHROME_MOBILE, "HLS_Stream", if (wantVideo) quality else 0, dir, wantVideo)
         }
 
         var retries = 0
@@ -1103,7 +1103,7 @@ class ConversionService : Service() {
                 return DownloadedMedia(finalFile, title, mime, ext)
             } catch (e: HlsRedirectDetectedException) {
                 dest.delete()
-                return downloadHlsSegmentsFromText(client, cleanUrl, e.playlistText, YouTubeGatewayClient.UA_CHROME_MOBILE, "HLS_Stream", quality, dir)
+                return downloadHlsSegmentsFromText(client, cleanUrl, e.playlistText, YouTubeGatewayClient.UA_CHROME_MOBILE, "HLS_Stream", if (wantVideo) quality else 0, dir, wantVideo)
             } catch (e: CancelledException) {
                 dest.delete()
                 throw e
@@ -1214,7 +1214,7 @@ class ConversionService : Service() {
                 call.execute().use { resp ->
                     val code = resp.code
                     if (!resp.isSuccessful) {
-                        if (code == 403 && allowDirect403Retry) {
+                        if ((code == 403 || code == 400 || code == 416) && allowDirect403Retry) {
                             return RangeFetchOutcome(
                                 bytesRead = 0L,
                                 responseCode = code,
@@ -1235,9 +1235,17 @@ class ConversionService : Service() {
                         throw IllegalStateException("The site returned $rawMime instead of a media stream.")
                     }
                     val body = resp.body ?: throw IllegalStateException("The site did not provide a compatible stream.")
-                    val isPartial = (code == 206) || (isGoogleVideo && useChunked)
                     val upstreamTotal = parseContentRangeTotal(resp.header("Content-Range"))
                     val bodyLen = body.contentLength()
+                    val requestedLen = if (rangeEnd >= rangeStart) (rangeEnd - rangeStart + 1L) else -1L
+                    val isPartial = isRangeResponsePartial(
+                        responseCode = code,
+                        upstreamTotal = upstreamTotal,
+                        isGoogleVideo = isGoogleVideo,
+                        useChunked = useChunked,
+                        bodyLen = bodyLen,
+                        requestedRangeLen = requestedLen
+                    )
                     var writePos = rangeStart
                     var checkedHeader = rangeStart > 0L
 
@@ -1285,6 +1293,7 @@ class ConversionService : Service() {
         val downloadedCounter = AtomicLong(0L)
         val rafLock = Any()
         var forceDirectStream = false
+        var usedParallelPrealloc = false
 
         RandomAccessFile(dest, "rw").use { raf ->
             raf.setLength(0L)
@@ -1333,7 +1342,10 @@ class ConversionService : Service() {
                     val remainingRanges = computeRemainingRanges(chunk0.bytesRead, totalExpected, CHUNK_SIZE_BYTES)
                     if (remainingRanges.isNotEmpty()) {
                         synchronized(rafLock) {
-                            if (raf.length() < totalExpected) raf.setLength(totalExpected)
+                            if (raf.length() < totalExpected) {
+                                raf.setLength(totalExpected)
+                                usedParallelPrealloc = true
+                            }
                         }
                         val workers = minOf(PARALLEL_RANGE_WORKERS, remainingRanges.size)
                         val pool = Executors.newFixedThreadPool(workers)
@@ -1428,7 +1440,11 @@ class ConversionService : Service() {
             }
         }
 
-        val actualWritten = maxOf(downloadedCounter.get(), if (dest.isFile) dest.length() else 0L)
+        val actualWritten = if (usedParallelPrealloc) {
+            downloadedCounter.get()
+        } else {
+            maxOf(downloadedCounter.get(), if (dest.isFile) dest.length() else 0L)
+        }
         if (actualWritten < MIN_VALID_MEDIA_BYTES) {
             throw IllegalStateException("Downloaded data too small ($actualWritten bytes) — stream incomplete.")
         }
@@ -1453,7 +1469,8 @@ class ConversionService : Service() {
         userAgent: String,
         title: String,
         targetHeight: Int,
-        dir: File
+        dir: File,
+        wantVideo: Boolean = true
     ): DownloadedMedia {
         val req = Request.Builder()
             .url(playlistUrl)
@@ -1469,7 +1486,7 @@ class ConversionService : Service() {
         } finally {
             untrackCall(call)
         }
-        return downloadHlsSegmentsFromText(client, playlistUrl, text, userAgent, title, targetHeight, dir)
+        return downloadHlsSegmentsFromText(client, playlistUrl, text, userAgent, title, targetHeight, dir, wantVideo)
     }
 
     private fun downloadHlsSegmentsFromText(
@@ -1479,7 +1496,8 @@ class ConversionService : Service() {
         userAgent: String,
         title: String,
         targetHeight: Int,
-        dir: File
+        dir: File,
+        wantVideo: Boolean = true
     ): DownloadedMedia {
         val lines = playlistText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         if (lines.any { it.startsWith("#EXT-X-KEY") && it.contains("METHOD=AES-128", ignoreCase = true) }) {
@@ -1489,7 +1507,7 @@ class ConversionService : Service() {
             val bestVariant = selectBestHlsVariant(lines, targetHeight)
             val resolvedVariant = bestVariant?.let { resolveRelativeUrl(baseUrl, it) }
                 ?: throw IllegalStateException("The site did not provide a compatible HLS stream.")
-            return downloadHlsPlaylist(client, resolvedVariant, userAgent, title, targetHeight, dir)
+            return downloadHlsPlaylist(client, resolvedVariant, userAgent, title, targetHeight, dir, wantVideo)
         }
 
         val initMapUrl = lines.firstOrNull { it.startsWith("#EXT-X-MAP:") }?.let { mapLine ->
@@ -1592,7 +1610,33 @@ class ConversionService : Service() {
         if (written < MIN_VALID_MEDIA_BYTES) {
             throw IllegalStateException("HLS download incomplete ($written bytes received).")
         }
-        return DownloadedMedia(dest, title, "video/mp4", "mp4")
+        val header = ByteArray(256)
+        val readHeader = try {
+            FileInputStream(dest).use { it.read(header) }
+        } catch (_: Exception) {
+            0
+        }
+        val detectedExt = detectHlsContainerExt(
+            if (readHeader > 0) header.copyOf(readHeader) else ByteArray(0)
+        )
+        val finalDest = if (detectedExt != "mp4") {
+            val renamed = File(dir, "hls_stream.$detectedExt")
+            if (dest.renameTo(renamed)) {
+                renamed
+            } else {
+                dest.copyTo(renamed, overwrite = true)
+                dest.delete()
+                renamed
+            }
+        } else {
+            dest
+        }
+        val mime = when (detectedExt) {
+            "ts" -> if (wantVideo) "video/mp2t" else "audio/mp2t"
+            "aac" -> "audio/aac"
+            else -> if (wantVideo) "video/mp4" else "audio/mp4"
+        }
+        return DownloadedMedia(finalDest, title, mime, detectedExt)
     }
 
     private fun resolveRelativeUrl(base: String, relative: String): String? {
@@ -1795,14 +1839,25 @@ class ConversionService : Service() {
             extractor.setDataSource(inputFile.absolutePath)
             var audioTrackIdx = -1
             var audioFormat: android.media.MediaFormat? = null
+            var fallbackTrackIdx = -1
+            var fallbackFormat: android.media.MediaFormat? = null
             for (i in 0 until extractor.trackCount) {
                 val fmt = extractor.getTrackFormat(i)
-                val mime = fmt.getString(android.media.MediaFormat.KEY_MIME).orEmpty()
-                if (mime.startsWith("audio/")) {
+                val mime = fmt.getString(android.media.MediaFormat.KEY_MIME).orEmpty().lowercase(Locale.ROOT)
+                // MediaMuxer(MUXER_OUTPUT_MPEG_4) only supports AAC reliably across API 24-28; skip Opus/Vorbis.
+                if (mime == "audio/mp4a-latm") {
                     audioTrackIdx = i
                     audioFormat = fmt
                     break
                 }
+                if (mime == "audio/mpeg" && fallbackTrackIdx < 0) {
+                    fallbackTrackIdx = i
+                    fallbackFormat = fmt
+                }
+            }
+            if (audioTrackIdx < 0) {
+                audioTrackIdx = fallbackTrackIdx
+                audioFormat = fallbackFormat
             }
             if (audioTrackIdx < 0 || audioFormat == null) return false
             extractor.selectTrack(audioTrackIdx)
@@ -2122,6 +2177,42 @@ class ConversionService : Service() {
             val slash = header.lastIndexOf('/')
             if (slash < 0 || slash == header.lastIndex) return -1L
             return header.substring(slash + 1).trim().toLongOrNull() ?: -1L
+        }
+
+        /**
+         * Determines whether an HTTP response is a partial byte range rather than a full 200 OK body.
+         * Avoids issuing bogus Stage 2B range requests when `googlevideo.com` ignores `&range=` and
+         * returns the complete file with status 200.
+         */
+        fun isRangeResponsePartial(
+            responseCode: Int,
+            upstreamTotal: Long,
+            isGoogleVideo: Boolean,
+            useChunked: Boolean,
+            bodyLen: Long,
+            requestedRangeLen: Long
+        ): Boolean {
+            if (responseCode == 206 || upstreamTotal > 0L) return true
+            return isGoogleVideo && useChunked && bodyLen > 0L && requestedRangeLen > 0L && bodyLen <= requestedRangeLen
+        }
+
+        /**
+         * Sniffs merged HLS segment header bytes so MPEG-TS streams (sync byte 0x47 every 188 B)
+         * or raw ADTS AAC streams aren't mislabeled as `.mp4` and rejected by container verification.
+         */
+        fun detectHlsContainerExt(header: ByteArray): String {
+            if (header.size >= 189 && header[0] == 0x47.toByte() && header[188] == 0x47.toByte()) {
+                return "ts"
+            }
+            if (header.size >= 1 && header[0] == 0x47.toByte() && header.size < 188) {
+                return "ts"
+            }
+            if (header.size >= 2 && header[0] == 0xFF.toByte() &&
+                ((header[1].toInt() and 0xF6) == 0xF0)
+            ) {
+                return "aac"
+            }
+            return "mp4"
         }
 
         /** Picks the HLS variant matching targetHeight (0 = Auto/Best Available, or 360/480/720/1080), falling back to highest bandwidth. */

@@ -9,6 +9,11 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,6 +43,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ClearAll
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -50,6 +58,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -61,21 +70,22 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -89,6 +99,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -108,14 +120,19 @@ internal val HubColors = darkColorScheme(
     secondary = Color(0xFFFBBF24),
     tertiary = Color(0xFF34D399),
     error = Color(0xFFFB7185),
-    background = Color(0xFF060B16),
-    surface = Color(0xFF0E1728),
-    surfaceVariant = Color(0xFF162238),
+    background = Color(0xFF050914),
+    surface = Color(0xFF0D172B),
+    surfaceVariant = Color(0xFF152441),
     onBackground = Color(0xFFF8FAFC),
     onSurface = Color(0xFFF1F5F9),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF283A5C)
+    onSurfaceVariant = Color(0xFF9FB0CA),
+    outline = Color(0xFF263859)
 )
+
+private val GlassSurfaceTop = Color(0xE813223D)
+private val GlassSurfaceBottom = Color(0xF00B1426)
+private val GlassBorderSoft = Color(0x5538BDF8)
+private val GlassBorderSubtle = Color(0x4064748B)
 
 private enum class HubTab(val key: String, val label: String, val icon: ImageVector) {
     QUEUE(StudioHubActivity.TAB_QUEUE, "Queue", Icons.AutoMirrored.Rounded.QueueMusic),
@@ -131,9 +148,9 @@ private enum class HubTab(val key: String, val label: String, val icon: ImageVec
 }
 
 /**
- * Adaptive Material 3 Studio Hub uniting Download Queue (#1/#2), Engine Health (#3),
- * MediaStore Library & Album Covers (#7), Offline Lyrics Studio (#8),
- * Audio Output Routing (#9), and Searchable Support & FAQ.
+ * Adaptive Material 3 Studio Hub uniting Download Queue, MediaStore Library & Album Covers,
+ * Offline Lyrics Studio, Audio Output Routing, Engine Health & Diagnostics, and Support & FAQ
+ * in a spacious, flagship liquid-glass layout.
  */
 class StudioHubActivity : ComponentActivity() {
 
@@ -191,6 +208,196 @@ class StudioHubActivity : ComponentActivity() {
     }
 }
 
+@Composable
+private fun FlagshipHeroCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accentStart: Color = HubColors.primary,
+    accentEnd: Color = HubColors.secondary,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(26.dp),
+        color = Color.Transparent,
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.linearGradient(
+                listOf(
+                    accentStart.copy(alpha = 0.55f),
+                    Color.White.copy(alpha = 0.14f),
+                    accentEnd.copy(alpha = 0.36f)
+                )
+            )
+        ),
+        shadowElevation = 10.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Box(
+            modifier = Modifier
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            Color(0xF0132544),
+                            Color(0xF00C162B),
+                            Color(0xF0091223)
+                        )
+                    )
+                )
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(accentStart.copy(alpha = 0.18f), Color.Transparent),
+                            center = Offset(size.width * 0.1f, size.height * 0.05f),
+                            radius = size.maxDimension * 0.65f
+                        )
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(accentEnd.copy(alpha = 0.12f), Color.Transparent),
+                            center = Offset(size.width * 0.92f, size.height * 0.9f),
+                            radius = size.maxDimension * 0.55f
+                        )
+                    )
+                }
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(accentStart.copy(alpha = 0.28f), accentEnd.copy(alpha = 0.22f))
+                                )
+                            )
+                            .padding(1.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(15.dp),
+                            color = Color(0xCC0A1324),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = accentStart,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 19.sp,
+                            letterSpacing = (-0.2).sp,
+                            color = HubColors.onBackground
+                        )
+                        Text(
+                            text = subtitle,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            color = HubColors.onSurfaceVariant
+                        )
+                    }
+                    if (trailing != null) {
+                        trailing()
+                    }
+                }
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun FlagshipGlassCard(
+    modifier: Modifier = Modifier,
+    accentColor: Color = HubColors.outline,
+    highlighted: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val borderBrush = Brush.linearGradient(
+        listOf(
+            accentColor.copy(alpha = if (highlighted) 0.65f else 0.42f),
+            Color.White.copy(alpha = if (highlighted) 0.16f else 0.08f),
+            accentColor.copy(alpha = 0.22f)
+        )
+    )
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, borderBrush),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) Modifier.clip(RoundedCornerShape(22.dp)).clickable(onClick = onClick)
+                else Modifier
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .background(Brush.verticalGradient(listOf(GlassSurfaceTop, GlassSurfaceBottom)))
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun StatusCapsule(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = color.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.42f)),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(color)
+            )
+            Text(
+                text = text,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.6.sp,
+                color = color,
+                maxLines = 1
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StudioHubScreen(
@@ -222,9 +429,25 @@ private fun StudioHubScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF0A1426), HubColors.background, Color(0xFF050810))
+                    listOf(Color(0xFF0A1429), HubColors.background, Color(0xFF040710))
                 )
             )
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x2E38BDF8), Color.Transparent),
+                        center = Offset(size.width * 0.85f, size.height * 0.08f),
+                        radius = size.maxDimension * 0.45f
+                    )
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x1FFBBF24), Color.Transparent),
+                        center = Offset(size.width * 0.12f, size.height * 0.92f),
+                        radius = size.maxDimension * 0.42f
+                    )
+                )
+            }
     ) {
         val isWideScreen = maxWidth >= 720.dp
 
@@ -232,77 +455,140 @@ private fun StudioHubScreen(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color(0xE60B1322),
-                        titleContentColor = HubColors.onBackground
-                    ),
-                    navigationIcon = {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier.testTag("hub_back_button")
+                Column(modifier = Modifier.background(Color(0xD80A1224))) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0x1FFFFFFF),
+                            border = BorderStroke(1.dp, Color(0x2E94A3B8))
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier.testTag("hub_back_button")
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = HubColors.onBackground,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
                         }
-                    },
-                    title = {
-                        Column {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
                             Text(
                                 "TigerBeats Studio Hub",
                                 fontWeight = FontWeight.Black,
-                                fontSize = 17.sp,
+                                fontSize = 19.sp,
+                                letterSpacing = (-0.3).sp,
+                                color = HubColors.onBackground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                activeTab.label + " · Luxury Control Center",
-                                color = HubColors.secondary,
-                                fontSize = 11.sp
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(HubColors.secondary)
+                                )
+                                Text(
+                                    "${activeTab.label} · Flagship Control Center",
+                                    color = HubColors.secondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.2.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
-                    },
-                    actions = {
-                        IconButton(
-                            onClick = { showLanguagePicker = true },
-                            modifier = Modifier.testTag("hub_language_button")
+                        Surface(
+                            shape = CircleShape,
+                            color = HubColors.secondary.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, HubColors.secondary.copy(alpha = 0.35f))
                         ) {
-                            Icon(
-                                Icons.Rounded.Language,
-                                contentDescription = "Language (${activeLanguage.nativeName})",
-                                tint = HubColors.secondary
-                            )
+                            IconButton(
+                                onClick = { showLanguagePicker = true },
+                                modifier = Modifier.testTag("hub_language_button")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Language,
+                                    contentDescription = "Language (${activeLanguage.nativeName})",
+                                    tint = HubColors.secondary,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
                         }
-                        IconButton(
-                            onClick = onOpenPrivateBrowser,
-                            modifier = Modifier.testTag("hub_private_browser_button")
+                        Surface(
+                            shape = CircleShape,
+                            color = HubColors.primary.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, HubColors.primary.copy(alpha = 0.35f))
                         ) {
-                            Icon(
-                                Icons.Rounded.Security,
-                                contentDescription = "Open Private Browser",
-                                tint = HubColors.primary
-                            )
+                            IconButton(
+                                onClick = onOpenPrivateBrowser,
+                                modifier = Modifier.testTag("hub_private_browser_button")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Security,
+                                    contentDescription = "Open Private Browser",
+                                    tint = HubColors.primary,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
                         }
                     }
-                )
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = Color(0x2838BDF8)
+                    )
+                }
             },
             bottomBar = {
                 if (!isWideScreen) {
-                    NavigationBar(
-                        containerColor = Color(0xF00B1322),
-                        tonalElevation = 8.dp
-                    ) {
-                        HubTab.entries.forEach { tab ->
-                            NavigationBarItem(
-                                selected = activeTab == tab,
-                                onClick = { activeTab = tab },
-                                icon = {
-                                    Icon(tab.icon, contentDescription = tab.label, modifier = Modifier.size(20.dp))
-                                },
-                                label = {
-                                    Text(tab.label, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip)
-                                },
-                                modifier = Modifier.testTag("hub_tab_${tab.key}")
-                            )
+                    Column {
+                        HorizontalDivider(thickness = 1.dp, color = Color(0x2438BDF8))
+                        NavigationBar(
+                            containerColor = Color(0xF0091224),
+                            tonalElevation = 8.dp
+                        ) {
+                            HubTab.entries.forEach { tab ->
+                                NavigationBarItem(
+                                    selected = activeTab == tab,
+                                    onClick = { activeTab = tab },
+                                    icon = {
+                                        Icon(tab.icon, contentDescription = tab.label, modifier = Modifier.size(22.dp))
+                                    },
+                                    label = {
+                                        Text(
+                                            tab.label,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (activeTab == tab) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Clip
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = HubColors.primary,
+                                        selectedTextColor = HubColors.primary,
+                                        indicatorColor = HubColors.primary.copy(alpha = 0.16f),
+                                        unselectedIconColor = HubColors.onSurfaceVariant,
+                                        unselectedTextColor = HubColors.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.testTag("hub_tab_${tab.key}")
+                                )
+                            }
                         }
                     }
                 }
@@ -314,21 +600,14 @@ private fun StudioHubScreen(
                     .padding(innerPadding)
             ) {
                 if (isWideScreen) {
-                    NavigationRail(
-                        containerColor = Color(0xE60A1120),
-                        modifier = Modifier.fillMaxHeight()
-                    ) {
-                        Spacer(Modifier.height(12.dp))
-                        HubTab.entries.forEach { tab ->
-                            NavigationRailItem(
-                                selected = activeTab == tab,
-                                onClick = { activeTab = tab },
-                                icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                label = { Text(tab.label, fontSize = 11.sp) },
-                                modifier = Modifier.testTag("hub_rail_${tab.key}")
-                            )
-                        }
-                    }
+                    FlagshipSideRail(
+                        activeTab = activeTab,
+                        onSelectTab = { activeTab = it }
+                    )
+                    VerticalDivider(
+                        thickness = 1.dp,
+                        color = Color(0x2238BDF8)
+                    )
                 }
 
                 Box(
@@ -340,18 +619,23 @@ private fun StudioHubScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .widthIn(max = 840.dp)
+                            .widthIn(max = 920.dp)
                     ) {
                         when (activeTab) {
-                            HubTab.QUEUE -> DownloadQueueTab(onOpenYouTubeSignIn = onOpenYouTubeSignIn)
+                            HubTab.QUEUE -> DownloadQueueTab(
+                                isWide = isWideScreen,
+                                onOpenYouTubeSignIn = onOpenYouTubeSignIn
+                            )
                             HubTab.LIBRARY -> LibraryIndexTab()
                             HubTab.LYRICS -> OfflineLyricsTab()
                             HubTab.AUDIO -> AudioRoutingTab(onOpenArmaco = onOpenArmaco)
                             HubTab.HEALTH -> EngineHealthTab(
+                                isWide = isWideScreen,
                                 onOpenYouTubeSignIn = onOpenYouTubeSignIn,
                                 onOpenArmaco = onOpenArmaco
                             )
                             HubTab.FAQ -> SupportFaqTab(
+                                isWide = isWideScreen,
                                 onOpenYouTubeSignIn = onOpenYouTubeSignIn,
                                 onOpenHealth = { activeTab = HubTab.HEALTH },
                                 onOpenArmaco = onOpenArmaco,
@@ -367,80 +651,178 @@ private fun StudioHubScreen(
 }
 
 @Composable
-private fun DownloadQueueTab(onOpenYouTubeSignIn: () -> Unit) {
+private fun FlagshipSideRail(
+    activeTab: HubTab,
+    onSelectTab: (HubTab) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(96.dp)
+            .fillMaxHeight()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xE80A1326), Color(0xEE070E1D))
+                )
+            )
+            .padding(vertical = 18.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Brand monogram crest
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, Brush.linearGradient(listOf(HubColors.primary, HubColors.secondary))),
+            modifier = Modifier.size(48.dp)
+        ) {
+            Box(
+                modifier = Modifier.background(
+                    Brush.linearGradient(
+                        listOf(HubColors.primary.copy(alpha = 0.28f), HubColors.secondary.copy(alpha = 0.22f))
+                    )
+                ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "TB",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 16.sp,
+                    color = HubColors.onBackground,
+                    letterSpacing = 0.8.sp
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        HubTab.entries.forEach { tab ->
+            val selected = activeTab == tab
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = if (selected) HubColors.primary.copy(alpha = 0.16f) else Color.Transparent,
+                border = if (selected) BorderStroke(1.dp, HubColors.primary.copy(alpha = 0.45f)) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onSelectTab(tab) }
+                    .testTag("hub_rail_${tab.key}")
+            ) {
+                Column(
+                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = tab.label,
+                        tint = if (selected) HubColors.primary else HubColors.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = tab.label,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) HubColors.onBackground else HubColors.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadQueueTab(
+    isWide: Boolean,
+    onOpenYouTubeSignIn: () -> Unit
+) {
     val ctx = LocalContext.current
     val items by DownloadQueueManager.items.collectAsState()
     var batchText by remember { mutableStateOf("") }
     var selectedMode by remember { mutableStateOf("yt-mp3") }
     var selectedQuality by remember { mutableIntStateOf(320) }
     val botFailedCount = items.count { it.status == QueueItemStatus.FAILED && it.isBotCheckError }
+    val hPad = if (isWide) 24.dp else 18.dp
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = hPad, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = HubColors.surface,
-                border = BorderStroke(1.dp, HubColors.outline),
-                modifier = Modifier.fillMaxWidth()
+            FlagshipHeroCard(
+                icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                title = "Batch Download Queue",
+                subtitle = "Paste one or more YouTube links, video IDs, or direct HTTPS URLs (one per line). Exact original audio only."
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("Batch Download Queue", fontWeight = FontWeight.Black, fontSize = 16.sp, color = HubColors.onSurface)
-                    Text(
-                        "Paste one or more YouTube / media URLs (one per line). Exact original audio only — no mirror swaps.",
-                        fontSize = 12.sp,
-                        color = HubColors.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = batchText,
-                        onValueChange = { batchText = it },
-                        placeholder = { Text("https://youtu.be/...\nhttps://www.youtube.com/watch?v=...", fontSize = 12.sp) },
-                        minLines = 2,
-                        maxLines = 4,
-                        modifier = Modifier.fillMaxWidth().testTag("queue_url_input")
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val modes = listOf(
-                            Triple("yt-mp3", "MP3 320", 320),
-                            Triple("yt-flac", "FLAC", 0),
-                            Triple("yt-m4a", "M4A", 256),
-                            Triple("yt-mp4", "MP4 720p", 720)
+                OutlinedTextField(
+                    value = batchText,
+                    onValueChange = { batchText = it },
+                    placeholder = {
+                        Text(
+                            "https://youtu.be/...\nhttps://www.youtube.com/watch?v=...",
+                            fontSize = 13.sp,
+                            color = HubColors.onSurfaceVariant.copy(alpha = 0.7f)
                         )
-                        items(modes) { (m, label, q) ->
-                            FilterChip(
-                                selected = selectedMode == m,
-                                onClick = { selectedMode = m; selectedQuality = q },
-                                label = { Text(label, fontSize = 12.sp) }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = HubColors.primary,
+                        unfocusedBorderColor = GlassBorderSubtle,
+                        focusedContainerColor = Color(0x88060D1C),
+                        unfocusedContainerColor = Color(0x66060D1C)
+                    ),
+                    minLines = 3,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth().testTag("queue_url_input")
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val modes = listOf(
+                        Triple("yt-mp3", "MP3 · 320k", 320),
+                        Triple("yt-flac", "FLAC · Lossless", 0),
+                        Triple("yt-m4a", "M4A · 256k", 256),
+                        Triple("yt-mp4", "MP4 · 720p", 720)
+                    )
+                    items(modes) { (m, label, q) ->
+                        FilterChip(
+                            selected = selectedMode == m,
+                            onClick = { selectedMode = m; selectedQuality = q },
+                            label = { Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = HubColors.primary.copy(alpha = 0.22f),
+                                selectedLabelColor = HubColors.primary
                             )
-                        }
+                        )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(
-                            onClick = {
-                                val added = DownloadQueueManager.enqueueBatch(ctx, batchText, selectedMode, selectedQuality)
-                                if (added > 0) {
-                                    batchText = ""
-                                    Toast.makeText(ctx, "Queued $added exact media job(s).", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(ctx, "Paste at least one valid http(s) URL.", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("queue_add_button")
-                        ) {
-                            Text("Add to Queue", fontWeight = FontWeight.Bold)
-                        }
-                        OutlinedButton(
-                            onClick = { DownloadQueueManager.clearCompleted(ctx) },
-                            modifier = Modifier.height(48.dp).testTag("queue_clear_done_button")
-                        ) {
-                            Icon(Icons.Rounded.ClearAll, contentDescription = "Clear completed", modifier = Modifier.size(18.dp))
-                        }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = {
+                            val added = DownloadQueueManager.enqueueBatch(ctx, batchText, selectedMode, selectedQuality)
+                            if (added > 0) {
+                                batchText = ""
+                                Toast.makeText(ctx, "Queued $added exact media job(s).", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(ctx, "Paste at least one valid YouTube link or ID.", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HubColors.primary,
+                            contentColor = Color(0xFF04101F)
+                        ),
+                        modifier = Modifier.weight(1f).height(52.dp).testTag("queue_add_button")
+                    ) {
+                        Text("Add to Queue", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { DownloadQueueManager.clearCompleted(ctx) },
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, GlassBorderSubtle),
+                        modifier = Modifier.height(52.dp).testTag("queue_clear_done_button")
+                    ) {
+                        Icon(Icons.Rounded.ClearAll, contentDescription = "Clear completed", modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Clear Done", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                 }
             }
@@ -448,37 +830,37 @@ private fun DownloadQueueTab(onOpenYouTubeSignIn: () -> Unit) {
 
         if (botFailedCount > 0) {
             item {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color(0xFF2D1622),
-                    border = BorderStroke(1.dp, HubColors.error.copy(alpha = 0.65f)),
-                    modifier = Modifier.fillMaxWidth()
+                FlagshipGlassCard(
+                    accentColor = HubColors.error,
+                    highlighted = true
                 ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            "$botFailedCount download(s) hit YouTube Bot Check",
-                            fontWeight = FontWeight.Bold,
-                            color = HubColors.error
-                        )
-                        Text(
-                            "Sign in once inside YouTube so yt-dlp uses your real cookies, then tap Retry Failed.",
-                            fontSize = 12.sp,
-                            color = HubColors.onSurfaceVariant
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = onOpenYouTubeSignIn,
-                                colors = ButtonDefaults.buttonColors(containerColor = HubColors.secondary, contentColor = Color.Black),
-                                modifier = Modifier.height(48.dp).testTag("queue_bot_signin_button")
-                            ) {
-                                Text("Sign In to YouTube", fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(
-                                onClick = { DownloadQueueManager.retryAllBotCheckItems(ctx) },
-                                modifier = Modifier.height(48.dp).testTag("queue_bot_retry_button")
-                            ) {
-                                Text("Retry Failed")
-                            }
+                    Text(
+                        "$botFailedCount download(s) need YouTube verification",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = HubColors.error
+                    )
+                    Text(
+                        "Sign in once inside YouTube so yt-dlp uses your real session cookies, then tap Retry Failed.",
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = HubColors.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(
+                            onClick = onOpenYouTubeSignIn,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = HubColors.secondary, contentColor = Color.Black),
+                            modifier = Modifier.height(48.dp).testTag("queue_bot_signin_button")
+                        ) {
+                            Text("Sign In to YouTube", fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { DownloadQueueManager.retryAllBotCheckItems(ctx) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.height(48.dp).testTag("queue_bot_retry_button")
+                        ) {
+                            Text("Retry Failed")
                         }
                     }
                 }
@@ -487,20 +869,32 @@ private fun DownloadQueueTab(onOpenYouTubeSignIn: () -> Unit) {
 
         if (items.isEmpty()) {
             item {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = HubColors.surface.copy(alpha = 0.7f),
-                    border = BorderStroke(1.dp, HubColors.outline),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                FlagshipGlassCard(accentColor = HubColors.primary) {
                     Column(
-                        modifier = Modifier.padding(28.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, tint = HubColors.primary, modifier = Modifier.size(32.dp))
-                        Text("Queue is empty", fontWeight = FontWeight.Bold, color = HubColors.onSurface)
-                        Text("Paste URLs above or download from the YouTube tab.", fontSize = 12.sp, color = HubColors.onSurfaceVariant)
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(HubColors.primary.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.QueueMusic,
+                                contentDescription = null,
+                                tint = HubColors.primary,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                        Text("Your queue is clear", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = HubColors.onSurface)
+                        Text(
+                            "Paste links above or send songs straight from the YouTube tab.",
+                            fontSize = 13.sp,
+                            color = HubColors.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -533,69 +927,61 @@ private fun QueueItemCard(
         QueueItemStatus.FAILED -> HubColors.error
         QueueItemStatus.QUEUED -> HubColors.onSurfaceVariant
     }
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = HubColors.surface,
-        border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.45f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(badgeColor)
-                )
+    FlagshipGlassCard(accentColor = badgeColor) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     item.title,
                     fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
                     color = HubColors.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    item.status.name,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Black,
-                    color = badgeColor
+                    "${item.mode.uppercase()} · ${item.message}",
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    color = HubColors.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                "${item.mode.uppercase()} · ${item.message}",
-                fontSize = 11.5.sp,
-                color = HubColors.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+            StatusCapsule(text = item.status.name, color = badgeColor)
+        }
+        if (item.status == QueueItemStatus.RUNNING || item.progress in 1..99) {
+            LinearProgressIndicator(
+                progress = { (item.progress.coerceIn(0, 100)) / 100f },
+                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(50)),
+                color = badgeColor,
+                trackColor = Color(0x3364748B)
             )
-            if (item.status == QueueItemStatus.RUNNING || item.progress in 1..99) {
-                LinearProgressIndicator(
-                    progress = { (item.progress.coerceIn(0, 100)) / 100f },
-                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp)),
-                    color = badgeColor,
-                    trackColor = HubColors.surfaceVariant
-                )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (item.status == QueueItemStatus.RUNNING) {
+                IconButton(onClick = onPause) {
+                    Icon(Icons.Rounded.Pause, contentDescription = "Pause download", tint = HubColors.secondary)
+                }
+            } else if (item.status != QueueItemStatus.COMPLETED) {
+                IconButton(onClick = onResume) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume or retry", tint = HubColors.tertiary)
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (item.status == QueueItemStatus.RUNNING) {
-                    IconButton(onClick = onPause) {
-                        Icon(Icons.Rounded.Pause, contentDescription = "Pause download", tint = HubColors.secondary)
-                    }
-                } else if (item.status != QueueItemStatus.COMPLETED) {
-                    IconButton(onClick = onResume) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume or retry", tint = HubColors.tertiary)
-                    }
+            if (item.isBotCheckError && item.status == QueueItemStatus.FAILED) {
+                OutlinedButton(
+                    onClick = onSignIn,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text("Sign In & Retry", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
-                if (item.isBotCheckError && item.status == QueueItemStatus.FAILED) {
-                    OutlinedButton(onClick = onSignIn, modifier = Modifier.height(48.dp)) {
-                        Text("Sign In & Retry", fontSize = 11.sp)
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onRemove) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove item", tint = HubColors.error)
-                }
+            }
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onRemove) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove item", tint = HubColors.error)
             }
         }
     }
@@ -603,6 +989,7 @@ private fun QueueItemCard(
 
 @Composable
 private fun EngineHealthTab(
+    isWide: Boolean,
     onOpenYouTubeSignIn: () -> Unit,
     onOpenArmaco: () -> Unit
 ) {
@@ -610,78 +997,242 @@ private fun EngineHealthTab(
     val scope = rememberCoroutineScope()
     var checks by remember { mutableStateOf<List<EngineCheckItem>>(emptyList()) }
     var isRefreshing by remember { mutableStateOf(true) }
+    var activeAction by remember { mutableStateOf<String?>(null) }
     var updateNote by remember { mutableStateOf<String?>(null) }
 
     fun reloadChecks() {
         isRefreshing = true
+        activeAction = "Checking engine health…"
         scope.launch {
             checks = withContext(Dispatchers.IO) { EngineDiagnosticsHelper.runChecks(ctx) }
+            activeAction = null
+            isRefreshing = false
+        }
+    }
+
+    fun runEngineRepair() {
+        isRefreshing = true
+        activeAction = "Repairing Python, FFmpeg & codecs…"
+        updateNote = "Extracting & verifying ELF libraries and links…"
+        scope.launch {
+            val summary = withContext(Dispatchers.IO) {
+                SealYtDlpEngine.ensureInitialized(ctx)
+                val pyOk = SealYtDlpEngine.repairPythonIfNeeded(ctx)
+                val ffOk = SealYtDlpEngine.repairFfmpegIfNeeded(ctx, forceFullReextract = false)
+                val verified = if (ffOk) SealYtDlpEngine.verifyFfmpegExecutable(ctx, force = true) else false
+                when {
+                    pyOk && ffOk && verified -> "All engines repaired & verified live."
+                    ffOk -> "FFmpeg libraries restored cleanly."
+                    else -> SealYtDlpEngine.getLastFfmpegError().ifBlank { "Repair completed — check status cards below." }
+                }
+            }
+            updateNote = summary
+            checks = withContext(Dispatchers.IO) { EngineDiagnosticsHelper.runChecks(ctx) }
+            activeAction = null
+            isRefreshing = false
+        }
+    }
+
+    fun runYtDlpUpdate() {
+        isRefreshing = true
+        activeAction = "Updating yt-dlp…"
+        updateNote = "Checking latest yt-dlp release…"
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                SealYtDlpEngine.updateYtDlp(ctx, preferNightly = false, escalateToNightlyIfUpToDate = true)
+            }
+            updateNote = res.message
+            checks = withContext(Dispatchers.IO) { EngineDiagnosticsHelper.runChecks(ctx) }
+            activeAction = null
+            isRefreshing = false
+        }
+    }
+
+    fun runAppCheckTokenTest() {
+        isRefreshing = true
+        activeAction = "Verifying Firebase App Check token…"
+        updateNote = "Requesting fresh attestation token (5s timeout)…"
+        scope.launch {
+            val diag = withContext(Dispatchers.IO) {
+                diagnoseAppCheckToken(ctx, forceRefresh = true)
+            }
+            updateNote = diag.detail
+            checks = withContext(Dispatchers.IO) { EngineDiagnosticsHelper.runChecks(ctx) }
+            activeAction = null
             isRefreshing = false
         }
     }
 
     LaunchedEffect(Unit) { reloadChecks() }
 
+    val okCount = checks.count { it.status == DiagStatus.OK }
+    val warnCount = checks.count { it.status == DiagStatus.WARN }
+    val errCount = checks.count { it.status == DiagStatus.ERROR }
+    val hPad = if (isWide) 24.dp else 18.dp
+    val scoreColor = when {
+        errCount > 0 -> HubColors.error
+        warnCount > 0 -> HubColors.secondary
+        else -> HubColors.tertiary
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = hPad, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = HubColors.surface,
-                border = BorderStroke(1.dp, HubColors.outline),
-                modifier = Modifier.fillMaxWidth()
+            FlagshipHeroCard(
+                icon = Icons.Rounded.HealthAndSafety,
+                title = "Engine Health & Diagnostics",
+                subtitle = "Live verification of yt-dlp, FFmpeg codecs, Python runtime, QuickJS solver, BotGuard PO Token, Gemini App Check, cookies, Ad Shield, and connectivity.",
+                accentStart = scoreColor,
+                accentEnd = HubColors.primary,
+                trailing = if (checks.isNotEmpty()) {
+                    {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = scoreColor.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, scoreColor.copy(alpha = 0.45f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    "$okCount/${checks.size}",
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 18.sp,
+                                    color = scoreColor
+                                )
+                                Text(
+                                    "HEALTHY",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.7.sp,
+                                    color = scoreColor.copy(alpha = 0.9f)
+                                )
+                            }
+                        }
+                    }
+                } else null
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Engine Health & Diagnostics", fontWeight = FontWeight.Black, fontSize = 16.sp, color = HubColors.onSurface)
-                    Text(
-                        "Live verification of yt-dlp, FFmpeg, libavdevice.so.61, QuickJS, PO Token, YouTube cookies, Ad Shield, and network.",
-                        fontSize = 12.sp,
-                        color = HubColors.onSurfaceVariant
+                if (checks.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HealthSummaryChip("Healthy", "$okCount", HubColors.tertiary, Modifier.weight(1f))
+                        HealthSummaryChip("Attention", "$warnCount", HubColors.secondary, Modifier.weight(1f))
+                        HealthSummaryChip("Issues", "$errCount", HubColors.error, Modifier.weight(1f))
+                    }
+                    LinearProgressIndicator(
+                        progress = { okCount.toFloat() / checks.size.coerceAtLeast(1) },
+                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(50)),
+                        color = scoreColor,
+                        trackColor = Color(0x3364748B)
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(
-                            onClick = { reloadChecks() },
-                            enabled = !isRefreshing,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("health_recheck_button")
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Re-Check")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                isRefreshing = true
-                                updateNote = "Updating yt-dlp…"
-                                scope.launch {
-                                    val res = withContext(Dispatchers.IO) {
-                                        SealYtDlpEngine.updateYtDlp(ctx, preferNightly = false, escalateToNightlyIfUpToDate = true)
-                                    }
-                                    updateNote = res.message
-                                    checks = withContext(Dispatchers.IO) { EngineDiagnosticsHelper.runChecks(ctx) }
-                                    isRefreshing = false
-                                }
-                            },
-                            enabled = !isRefreshing,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("health_update_ytdlp_button")
-                        ) {
-                            Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Update yt-dlp", maxLines = 1)
-                        }
+                }
+
+                // Primary flagship actions
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Button(
+                        onClick = { reloadChecks() },
+                        enabled = !isRefreshing,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HubColors.primary,
+                            contentColor = Color(0xFF04101F)
+                        ),
+                        modifier = Modifier.weight(1f).height(52.dp).testTag("health_recheck_button")
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Re-Check", fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, maxLines = 1)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = onOpenYouTubeSignIn, modifier = Modifier.weight(1f).height(48.dp)) {
-                            Text("YouTube Sign-In", fontSize = 12.sp)
-                        }
-                        OutlinedButton(onClick = onOpenArmaco, modifier = Modifier.weight(1f).height(48.dp)) {
-                            Text("MGarmac-o", fontSize = 12.sp)
-                        }
+                    Button(
+                        onClick = { runEngineRepair() },
+                        enabled = !isRefreshing,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HubColors.secondary.copy(alpha = 0.2f),
+                            contentColor = HubColors.secondary
+                        ),
+                        border = BorderStroke(1.dp, HubColors.secondary.copy(alpha = 0.5f)),
+                        modifier = Modifier.weight(1f).height(52.dp).testTag("health_repair_button")
+                    ) {
+                        Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Repair", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1)
                     }
-                    if (updateNote != null) {
-                        Text(updateNote!!, fontSize = 11.5.sp, color = HubColors.secondary)
+                    OutlinedButton(
+                        onClick = { runYtDlpUpdate() },
+                        enabled = !isRefreshing,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, GlassBorderSoft),
+                        modifier = Modifier.weight(1.1f).height(52.dp).testTag("health_update_ytdlp_button")
+                    ) {
+                        Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text("Update yt-dlp", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                    }
+                }
+
+                // Secondary shortcut links
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedButton(
+                        onClick = onOpenYouTubeSignIn,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, GlassBorderSubtle),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.PersonOutline, contentDescription = null, modifier = Modifier.size(18.dp), tint = HubColors.onSurface)
+                        Spacer(Modifier.width(8.dp))
+                        Text("YouTube Sign-In", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HubColors.onSurface)
+                    }
+                    OutlinedButton(
+                        onClick = onOpenArmaco,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, GlassBorderSubtle),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp), tint = HubColors.secondary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("MGarmac-o Suite", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = HubColors.onSurface)
+                    }
+                }
+
+                if (activeAction != null || updateNote != null) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0x55122645),
+                        border = BorderStroke(1.dp, HubColors.primary.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (activeAction != null) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = HubColors.primary
+                                )
+                            }
+                            Text(
+                                text = activeAction ?: updateNote.orEmpty(),
+                                fontSize = 12.5.sp,
+                                lineHeight = 18.sp,
+                                color = if (activeAction != null) HubColors.primary else HubColors.secondary
+                            )
+                        }
                     }
                 }
             }
@@ -689,35 +1240,94 @@ private fun EngineHealthTab(
 
         if (isRefreshing && checks.isEmpty()) {
             item {
-                Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = HubColors.primary)
+                Box(modifier = Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = HubColors.primary, strokeWidth = 3.dp)
                 }
             }
         }
 
         items(checks, key = { it.id }) { check ->
-            val (color, icon) = when (check.status) {
-                DiagStatus.OK -> HubColors.tertiary to Icons.Rounded.CheckCircle
-                DiagStatus.WARN -> HubColors.secondary to Icons.Rounded.WarningAmber
-                DiagStatus.ERROR -> HubColors.error to Icons.Rounded.ErrorOutline
+            val (color, icon, badgeLabel) = when (check.status) {
+                DiagStatus.OK -> Triple(HubColors.tertiary, Icons.Rounded.CheckCircle, "OK")
+                DiagStatus.WARN -> Triple(HubColors.secondary, Icons.Rounded.WarningAmber, "WARN")
+                DiagStatus.ERROR -> Triple(HubColors.error, Icons.Rounded.ErrorOutline, "ERROR")
             }
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = HubColors.surface,
-                border = BorderStroke(1.dp, color.copy(alpha = 0.4f)),
-                modifier = Modifier.fillMaxWidth()
+            val canQuickRepair = check.status != DiagStatus.OK && (check.id == "ffmpeg" || check.id == "python")
+            FlagshipGlassCard(
+                accentColor = color,
+                highlighted = check.status != DiagStatus.OK
             ) {
                 Row(
-                    modifier = Modifier.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(icon, contentDescription = check.status.name, tint = color, modifier = Modifier.size(26.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(check.title, fontWeight = FontWeight.Bold, color = HubColors.onSurface, fontSize = 14.sp)
-                        Text(check.detail, color = HubColors.onSurfaceVariant, fontSize = 12.sp)
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(color.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = check.status.name,
+                            tint = color,
+                            modifier = Modifier.size(26.dp)
+                        )
                     }
-                    Text(check.status.name, fontSize = 10.sp, fontWeight = FontWeight.Black, color = color)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = check.title,
+                            fontWeight = FontWeight.Bold,
+                            color = HubColors.onBackground,
+                            fontSize = 15.5.sp,
+                            letterSpacing = (-0.1).sp
+                        )
+                        Text(
+                            text = check.detail,
+                            color = HubColors.onSurfaceVariant,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp
+                        )
+                    }
+                    StatusCapsule(text = badgeLabel, color = color)
+                }
+                val canTestToken = check.id == "firebase_ai"
+                if (canQuickRepair || canTestToken) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Button(
+                            onClick = { if (canTestToken) runAppCheckTokenTest() else runEngineRepair() },
+                            enabled = !isRefreshing,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = color.copy(alpha = 0.2f),
+                                contentColor = color
+                            ),
+                            border = BorderStroke(1.dp, color.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag(if (canTestToken) "health_test_appcheck_button" else "health_card_repair_button")
+                        ) {
+                            Icon(
+                                imageVector = if (canTestToken) Icons.Rounded.Refresh else Icons.Rounded.Build,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (canTestToken) "Test Token" else "Repair Now",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -725,7 +1335,41 @@ private fun EngineHealthTab(
 }
 
 @Composable
+private fun HealthSummaryChip(
+    label: String,
+    value: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = color.copy(alpha = 0.1f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.28f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = value,
+                fontWeight = FontWeight.Black,
+                fontSize = 18.sp,
+                color = color
+            )
+            Text(
+                text = label,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = HubColors.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
 private fun SupportFaqTab(
+    isWide: Boolean,
     onOpenYouTubeSignIn: () -> Unit,
     onOpenHealth: () -> Unit,
     onOpenArmaco: () -> Unit,
@@ -735,6 +1379,7 @@ private fun SupportFaqTab(
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(FaqCategory.ALL) }
     var expandedId by remember { mutableStateOf<String?>(TigerBeatsFaqData.items.firstOrNull()?.id) }
+    val hPad = if (isWide) 24.dp else 18.dp
 
     val filtered = remember(query, category) {
         val q = query.trim().lowercase()
@@ -749,39 +1394,44 @@ private fun SupportFaqTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = hPad, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = HubColors.surface,
-                border = BorderStroke(1.dp, HubColors.outline),
-                modifier = Modifier.fillMaxWidth()
+            FlagshipHeroCard(
+                icon = Icons.Rounded.HelpOutline,
+                title = "Support & Quick Fixes",
+                subtitle = "Instant answers and 1-tap fixes for YouTube downloads, audio routing, Ad Shield, privacy vault, lyrics, and launcher icons.",
+                accentStart = HubColors.primary,
+                accentEnd = HubColors.tertiary
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Got a problem? Support & FAQ", fontWeight = FontWeight.Black, fontSize = 16.sp, color = HubColors.onSurface)
-                    Text(
-                        "Instant answers and 1-tap fixes for YouTube downloads, audio routing, Ad Shield, privacy vault, lyrics, and launcher icons.",
-                        fontSize = 12.sp,
-                        color = HubColors.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        placeholder = { Text("Search FAQ (e.g. bot check, ffmpeg, icon, ads)…", fontSize = 12.sp) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("faq_search_input")
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(FaqCategory.entries) { cat ->
-                            FilterChip(
-                                selected = category == cat,
-                                onClick = { category = cat },
-                                label = { Text(cat.label, fontSize = 12.sp) }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = HubColors.primary) },
+                    placeholder = { Text("Search FAQ (e.g. bot check, ffmpeg, icon, ads)…", fontSize = 13.sp) },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = HubColors.primary,
+                        unfocusedBorderColor = GlassBorderSubtle,
+                        focusedContainerColor = Color(0x88060D1C),
+                        unfocusedContainerColor = Color(0x66060D1C)
+                    ),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("faq_search_input")
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(FaqCategory.entries) { cat ->
+                        FilterChip(
+                            selected = category == cat,
+                            onClick = { category = cat },
+                            label = { Text(cat.label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = HubColors.primary.copy(alpha = 0.22f),
+                                selectedLabelColor = HubColors.primary
                             )
-                        }
+                        )
                     }
                 }
             }
@@ -789,57 +1439,83 @@ private fun SupportFaqTab(
 
         items(filtered, key = { it.id }) { item ->
             val expanded = expandedId == item.id
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = HubColors.surface,
-                border = BorderStroke(1.dp, if (expanded) HubColors.primary.copy(alpha = 0.65f) else HubColors.outline),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expandedId = if (expanded) null else item.id }
-                    .testTag("faq_item_${item.id}")
+            FlagshipGlassCard(
+                accentColor = if (expanded) HubColors.primary else HubColors.outline,
+                highlighted = expanded,
+                onClick = { expandedId = if (expanded) null else item.id },
+                modifier = Modifier.testTag("faq_item_${item.id}")
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                item.category.label.uppercase(),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black,
-                                color = HubColors.secondary
-                            )
-                            Text(
-                                item.question,
-                                fontWeight = FontWeight.Bold,
-                                color = HubColors.onSurface,
-                                fontSize = 14.sp
-                            )
-                        }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            item.category.label.uppercase(),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.7.sp,
+                            color = HubColors.secondary
+                        )
+                        Text(
+                            item.question,
+                            fontWeight = FontWeight.Bold,
+                            color = HubColors.onBackground,
+                            fontSize = 15.5.sp,
+                            lineHeight = 21.sp
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(if (expanded) HubColors.primary.copy(alpha = 0.16f) else Color(0x18FFFFFF)),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                             contentDescription = if (expanded) "Collapse" else "Expand",
-                            tint = HubColors.primary
+                            tint = if (expanded) HubColors.primary else HubColors.onSurfaceVariant
                         )
                     }
-                    AnimatedVisibility(visible = expanded) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(item.answer, fontSize = 12.5.sp, color = HubColors.onSurfaceVariant, lineHeight = 18.sp)
-                            val label = item.actionLabel
-                            if (label != null && item.actionType != FaqActionType.NONE) {
-                                Button(
-                                    onClick = {
-                                        when (item.actionType) {
-                                            FaqActionType.OPEN_YOUTUBE_SIGN_IN -> onOpenYouTubeSignIn()
-                                            FaqActionType.OPEN_ENGINE_HEALTH -> onOpenHealth()
-                                            FaqActionType.OPEN_ARMACO -> onOpenArmaco()
-                                            FaqActionType.OPEN_LAUNCHER_ICONS -> onOpenLauncherIcons()
-                                            FaqActionType.OPEN_PRIVATE_BROWSER -> onOpenPrivateBrowser()
-                                            FaqActionType.NONE -> Unit
-                                        }
-                                    },
-                                    modifier = Modifier.height(48.dp)
-                                ) {
-                                    Text(label, fontWeight = FontWeight.Bold)
-                                }
+                }
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = fadeIn(spring()) + expandVertically(spring()),
+                    exit = fadeOut(spring()) + shrinkVertically(spring())
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        HorizontalDivider(thickness = 1.dp, color = Color(0x1FFFFFFF))
+                        Text(
+                            item.answer,
+                            fontSize = 13.5.sp,
+                            color = HubColors.onSurfaceVariant,
+                            lineHeight = 21.sp
+                        )
+                        val label = item.actionLabel
+                        if (label != null && item.actionType != FaqActionType.NONE) {
+                            Button(
+                                onClick = {
+                                    when (item.actionType) {
+                                        FaqActionType.OPEN_YOUTUBE_SIGN_IN -> onOpenYouTubeSignIn()
+                                        FaqActionType.OPEN_ENGINE_HEALTH -> onOpenHealth()
+                                        FaqActionType.OPEN_ARMACO -> onOpenArmaco()
+                                        FaqActionType.OPEN_LAUNCHER_ICONS -> onOpenLauncherIcons()
+                                        FaqActionType.OPEN_PRIVATE_BROWSER -> onOpenPrivateBrowser()
+                                        FaqActionType.NONE -> Unit
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = HubColors.primary,
+                                    contentColor = Color(0xFF04101F)
+                                ),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp)
                             }
                         }
                     }

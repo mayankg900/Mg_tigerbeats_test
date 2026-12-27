@@ -7,8 +7,8 @@ import java.util.Locale
 /** Canonical public video ID for YouTube + safe HTTPS media link validation for multi-site extraction. */
 object MediaLink {
     private val videoIdRegex = Regex("[A-Za-z0-9_-]{11}")
-    private val ytHostRegex = Regex("(www\\.|m\\.|music\\.)?youtube\\.com")
-    private val ytPathRegex = Regex("/(shorts|embed|live)/[A-Za-z0-9_-]{11}")
+    private val ytHostRegex = Regex("(www\\.|m\\.|music\\.|gaming\\.)?youtube(-nocookie)?\\.com")
+    private val ytPathRegex = Regex("/(shorts|embed|live|v)/([A-Za-z0-9_-]{11})(?:/.*)?$")
     private val private172Regex = Regex("^172\\.(1[6-9]|2[0-9]|3[0-1])\\..*")
 
     fun canonical(input: String?): String? {
@@ -26,7 +26,7 @@ object MediaLink {
         canonical(input)?.let { return it }
         if (input == null || input.length > 2048) return null
         val candidate = embeddedHttpsUrlRegex.find(input.trim())?.value
-            ?.trimEnd('.', ',', ')', ']', '"', '\'')
+            ?.trimEnd('.', ',', ')', ']', '"', '\'', '!', '?', '>', ';')
             ?: input.trim()
         return try {
             val uri = URI(candidate)
@@ -60,7 +60,7 @@ object MediaLink {
         val trimmed = input.trim()
         if (videoIdRegex.matches(trimmed)) return trimmed
         val extractedUrl = embeddedHttpsUrlRegex.find(trimmed)?.value
-            ?.trimEnd('.', ',', ')', ']', '"', '\'')
+            ?.trimEnd('.', ',', ')', ']', '"', '\'', '!', '?', '>', ';')
             ?: trimmed
         val normalizedUrl = if (extractedUrl.startsWith("http://", ignoreCase = true) &&
             (extractedUrl.contains("youtube.com", ignoreCase = true) || extractedUrl.contains("youtu.be", ignoreCase = true))
@@ -87,10 +87,8 @@ object MediaLink {
                             .firstOrNull { it.startsWith("v=") }
                             ?.substring(2)
                             ?.let { URLDecoder.decode(it, "UTF-8") }
-                    } else if (ytPathRegex.matches(path)) {
-                        path.substring(path.lastIndexOf('/') + 1)
                     } else {
-                        null
+                        ytPathRegex.matchEntire(path)?.groupValues?.get(2)
                     }
                 }
                 else -> null

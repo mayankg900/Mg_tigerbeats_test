@@ -128,10 +128,7 @@ object DownloadQueueManager {
         autoStart: Boolean = true
     ): DownloadQueueItem? {
         ensureLoaded(context)
-        val cleanUrl = rawUrl.trim()
-        if (!cleanUrl.startsWith("https://", ignoreCase = true) && !cleanUrl.startsWith("http://", ignoreCase = true)) {
-            return null
-        }
+        val cleanUrl = MediaLink.canonicalOrDirectMedia(rawUrl) ?: return null
         val title = customTitle?.trim()?.takeIf { it.isNotEmpty() }
             ?: MediaLink.extractVideoId(cleanUrl)?.let { "YouTube · $it" }
             ?: cleanUrl.removePrefix("https://").removePrefix("http://").take(42)
@@ -158,8 +155,7 @@ object DownloadQueueManager {
         quality: Int = 320
     ): Int {
         val urls = rawLines.lineSequence()
-            .map { it.trim() }
-            .filter { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
+            .mapNotNull { MediaLink.canonicalOrDirectMedia(it) }
             .distinct()
             .toList()
         var added = 0
@@ -248,9 +244,7 @@ object DownloadQueueManager {
             } else it
         }
         persist(context, nextList)
-        if (!ConversionService.active && activeItemId == null) {
-            dispatchItem(context, target.copy(status = QueueItemStatus.QUEUED))
-        }
+        startNextIfIdle(context)
     }
 
     fun retryAllBotCheckItems(context: Context) {

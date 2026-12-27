@@ -53,7 +53,8 @@ import kotlin.random.Random
 class KhammaGhaniLaunchOverlay(
     context: Context,
     private val themeSpec: LiquidThemePalette.Spec,
-    private val onSkipRequested: () -> Unit
+    private val onSkipRequested: () -> Unit,
+    private val onRetryRequested: (() -> Unit)? = null
 ) : FrameLayout(context) {
 
     private val isRoyalGold: Boolean = themeSpec.id == "gold"
@@ -67,28 +68,23 @@ class KhammaGhaniLaunchOverlay(
     private val statusLabel: TextView
     private val percentLabel: TextView
     private val waveformSheetView: AcousticWaveformSheetView
-    private var bootAnimator: ValueAnimator? = null
+    private val recoveryRow: LinearLayout
+    private val reloadBtn: TextView
+    private val openNowBtn: TextView
+    private var currentProgress: Float = 0.04f
+    private var progressAnimator: ValueAnimator? = null
     private var ambientAnimator: ValueAnimator? = null
     private var released = false
     private var allowTapSkip = false
-    private var lastStageIndex = -1
+    private var errorShown = false
 
     private val allowSkipRunnable = Runnable { allowTapSkip = true }
-
-    private val bootStages = if (isRoyalGold) {
-        arrayOf(
-            "MGarmac-o CORE ENGAGED",
-            "32-BIT FLOAT DSP BOOST",
-            "3D SPATIAL STAGE LOCKED",
-            "READY · खम्मा घणी"
-        )
-    } else {
-        arrayOf(
-            "MGarmac-o CORE ENGAGED",
-            "32-BIT FLOAT DSP BOOST",
-            "3D SPATIAL STAGE LOCKED",
-            "READY · ${themeSpec.displayLabel.uppercase()}"
-        )
+    private val slowLoadRecoveryRunnable = Runnable {
+        if (!released && !errorShown && currentProgress < 0.99f) {
+            statusLabel.text = "Taking longer than usual — you can reload or enter now"
+            statusLabel.setTextColor(Color.parseColor("#FDE68A"))
+            showRecoveryControls()
+        }
     }
 
     init {
@@ -396,15 +392,15 @@ class KhammaGhaniLaunchOverlay(
             ).apply { bottomMargin = dp(8) }
         }
         statusLabel = TextView(context).apply {
-            text = bootStages[0]
+            text = "Starting TigerBeats Studio…"
             typeface = monoTypeface
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            letterSpacing = 0.12f
+            letterSpacing = 0.08f
             setTextColor(if (isRoyalGold) Color.parseColor("#F8E8BA") else Color.parseColor("#E2E8F0"))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         percentLabel = TextView(context).apply {
-            text = "0%"
+            text = "4%"
             typeface = displayTypeface
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(if (isRoyalGold) GOLD_BRIGHT else themeSpec.secondaryAccentColor)
@@ -424,8 +420,66 @@ class KhammaGhaniLaunchOverlay(
                 dp(68)
             )
         }
+
+        // Real recovery bar shown automatically if loading stalls (>5s) or hits a WebView error
+        recoveryRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            alpha = 0f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        reloadBtn = TextView(context).apply {
+            text = "RELOAD STUDIO"
+            typeface = displayTypeface
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            letterSpacing = 0.12f
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setPadding(dp(16), 0, dp(16), 0)
+            setTextColor(Color.parseColor("#04101F"))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(primaryRimColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(8) }
+            setOnClickListener {
+                errorShown = false
+                hideRecoveryControls()
+                statusLabel.text = "Reloading Studio…"
+                statusLabel.setTextColor(if (isRoyalGold) Color.parseColor("#F8E8BA") else Color.parseColor("#E2E8F0"))
+                setProgressImmediate(0.10f)
+                onRetryRequested?.invoke()
+                mainHandler.removeCallbacks(slowLoadRecoveryRunnable)
+                mainHandler.postDelayed(slowLoadRecoveryRunnable, 5500L)
+            }
+        }
+        openNowBtn = TextView(context).apply {
+            text = "OPEN NOW"
+            typeface = displayTypeface
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            letterSpacing = 0.12f
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setPadding(dp(16), 0, dp(16), 0)
+            setTextColor(Color.parseColor("#F8FAFC"))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(Color.argb(150, 20, 24, 34))
+                setStroke(dp(1), ColorUtils.setAlphaComponent(primaryRimColor, 155))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+            setOnClickListener { triggerSkip() }
+        }
+        recoveryRow.addView(reloadBtn)
+        recoveryRow.addView(openNowBtn)
+
         telemetryBox.addView(statusRow)
         telemetryBox.addView(waveformSheetView)
+        telemetryBox.addView(recoveryRow)
         innerContent.addView(telemetryBox)
 
         addView(innerContent)
@@ -469,7 +523,9 @@ class KhammaGhaniLaunchOverlay(
             .setInterpolator(DecelerateInterpolator()).start()
 
         startAnimations()
-        mainHandler.postDelayed(allowSkipRunnable, 280L)
+        setProgressImmediate(0.04f)
+        mainHandler.postDelayed(allowSkipRunnable, 220L)
+        mainHandler.postDelayed(slowLoadRecoveryRunnable, 5500L)
     }
 
     private fun startAnimations() {
@@ -486,27 +542,63 @@ class KhammaGhaniLaunchOverlay(
             }
             start()
         }
-        bootAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 2100L
-            interpolator = DecelerateInterpolator(1.25f)
+    }
+
+    /** Updates the loading progress bar and stage label from REAL Chromium/Studio boot milestones. */
+    fun updateLoadProgress(percent: Int, stageText: String) {
+        if (released) return
+        val clamped = percent.coerceIn(0, 100) / 100f
+        if (!errorShown) {
+            statusLabel.text = stageText
+            statusLabel.setTextColor(if (isRoyalGold) Color.parseColor("#F8E8BA") else Color.parseColor("#E2E8F0"))
+        }
+        if (clamped >= 1f) {
+            mainHandler.removeCallbacks(slowLoadRecoveryRunnable)
+            hideRecoveryControls()
+        }
+        if (clamped <= currentProgress && clamped < 1f) return
+        progressAnimator?.cancel()
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            setProgressImmediate(clamped)
+            return
+        }
+        progressAnimator = ValueAnimator.ofFloat(currentProgress, clamped).apply {
+            duration = if (clamped >= 1f) 140L else 180L
+            interpolator = DecelerateInterpolator()
             addUpdateListener { anim ->
-                val p = anim.animatedValue as Float
-                waveformSheetView.progress = p
-                stageView.bootProgress = p
-                percentLabel.text = "${(p * 100f).toInt().coerceIn(0, 100)}%"
-                val idx = when {
-                    p < 0.28f -> 0
-                    p < 0.60f -> 1
-                    p < 0.88f -> 2
-                    else -> 3
-                }
-                if (idx != lastStageIndex) {
-                    lastStageIndex = idx
-                    statusLabel.text = bootStages[idx]
-                }
+                setProgressImmediate(anim.animatedValue as Float)
             }
             start()
         }
+    }
+
+    /** Displays a genuine main-frame loading error with actionable Reload / Open Now buttons. */
+    fun showLoadError(message: String) {
+        if (released) return
+        errorShown = true
+        mainHandler.removeCallbacks(slowLoadRecoveryRunnable)
+        statusLabel.text = message.take(96)
+        statusLabel.setTextColor(Color.parseColor("#FCA5A5"))
+        showRecoveryControls()
+    }
+
+    private fun setProgressImmediate(p: Float) {
+        currentProgress = p.coerceIn(0f, 1f)
+        waveformSheetView.progress = currentProgress
+        stageView.bootProgress = currentProgress
+        percentLabel.text = "${(currentProgress * 100f).toInt().coerceIn(0, 100)}%"
+    }
+
+    private fun showRecoveryControls() {
+        if (recoveryRow.visibility == View.VISIBLE) return
+        recoveryRow.visibility = View.VISIBLE
+        recoveryRow.animate().alpha(1f).setDuration(200L).start()
+    }
+
+    private fun hideRecoveryControls() {
+        recoveryRow.animate().cancel()
+        recoveryRow.alpha = 0f
+        recoveryRow.visibility = View.GONE
     }
 
     private fun decodeMustacheBitmapAsync() {
@@ -591,11 +683,12 @@ class KhammaGhaniLaunchOverlay(
         if (released) return
         released = true
         mainHandler.removeCallbacksAndMessages(null)
-        bootAnimator?.cancel()
-        bootAnimator = null
+        progressAnimator?.cancel()
+        progressAnimator = null
         ambientAnimator?.cancel()
         ambientAnimator = null
         animate().cancel()
+        recoveryRow.animate().cancel()
         innerContent.animate().cancel()
         for (i in 0 until innerContent.childCount) {
             innerContent.getChildAt(i)?.animate()?.cancel()

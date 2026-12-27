@@ -1771,14 +1771,20 @@ object YouTubeGatewayClient {
                 }
                 if (bestUrl == null) {
                     val formats = streamingData.optJSONArray("formats")
-                    if (formats != null && formats.length() > 0) {
-                        val fmt = formats.optJSONObject(0)
-                        val url = fmt?.optString("url").orEmpty()
-                        if (url.startsWith("https://")) {
-                            bestUrl = url
-                            bestMime = "audio/mp4"
-                            bestLen = fmt?.optString("contentLength")?.toLongOrNull()
-                                ?: CorsRangeWebViewInterceptor.extractClen(url)
+                    if (formats != null) {
+                        var fallbackBestBitrate = -1
+                        for (i in 0 until formats.length()) {
+                            val fmt = formats.optJSONObject(i) ?: continue
+                            val url = fmt.optString("url")
+                            if (!url.startsWith("https://")) continue
+                            val br = fmt.optInt("bitrate", 0)
+                            if (br > fallbackBestBitrate) {
+                                fallbackBestBitrate = br
+                                bestUrl = url
+                                bestMime = fmt.optString("mimeType").substringBefore(';').ifBlank { "audio/mp4" }
+                                bestLen = fmt.optString("contentLength").toLongOrNull()
+                                    ?: CorsRangeWebViewInterceptor.extractClen(url)
+                            }
                         }
                     }
                 }

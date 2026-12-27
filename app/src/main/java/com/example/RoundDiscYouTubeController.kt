@@ -56,6 +56,10 @@ class RoundDiscYouTubeController(
     fun isActive(): Boolean = active.get()
     fun isPlaying(): Boolean = active.get() && playing.get()
     fun currentVideoId(): String = if (active.get()) currentVideoId else ""
+    fun currentTitle(): String = currentTitle
+    fun currentAuthor(): String = currentAuthor
+    fun currentTimeSec(): Double = currentTimeSec
+    fun durationSec(): Double = durationSec
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     private fun ensureViewsCreated() {

@@ -398,8 +398,8 @@ object SealYtDlpEngine {
         return repaired
     }
 
-    /** Finds the best matching real versioned ELF file for a required major SONAME (e.g. `libavdevice.so.61`). */
-    private fun findBestTargetForSoname(libDir: File, soname: String): String? {
+    /** Finds the best matching real versioned ELF file for a required major SONAME (e.g. `libavdevice.so.61` or `libmp3lame.so.0 -> libmp3lame.so`). */
+    internal fun findBestTargetForSoname(libDir: File, soname: String): String? {
         val exact = File(libDir, soname)
         if (exact.isFile && !isSymbolicLinkCompat(exact) && isValidElfLibrary(exact)) {
             return exact.name
@@ -408,13 +408,25 @@ object SealYtDlpEngine {
         val candidates = libDir.listFiles()
             ?.filter { it.isFile && !isSymbolicLinkCompat(it) && it.name.startsWith(prefix) && isValidElfLibrary(it) }
             .orEmpty()
-        if (candidates.isEmpty()) return null
-        return candidates.maxWithOrNull(
-            compareBy<File>(
-                { compareNumericVersionSuffix(it.name.removePrefix(prefix), "0") },
-                { it.length() }
-            )
-        )?.name
+        if (candidates.isNotEmpty()) {
+            return candidates.maxWithOrNull(
+                compareBy<File>(
+                    { compareNumericVersionSuffix(it.name.removePrefix(prefix), "0") },
+                    { it.length() }
+                )
+            )?.name
+        }
+        // Handle reverse symlinks shipped inside youtubedl-android's libffmpeg.zip.so
+        // (e.g. `libmp3lame.so.0 -> libmp3lame.so`, `libOpenCL.so.1 -> libOpenCL.so`)
+        val soIdx = soname.indexOf(".so.")
+        if (soIdx > 0) {
+            val baseName = soname.substring(0, soIdx + 3)
+            val baseFile = File(libDir, baseName)
+            if (baseFile.isFile && !isSymbolicLinkCompat(baseFile) && isValidElfLibrary(baseFile)) {
+                return baseFile.name
+            }
+        }
+        return null
     }
 
     /**
@@ -1056,7 +1068,7 @@ object SealYtDlpEngine {
      * and retries once after full two-pass re-extraction if needed.
      */
     @Synchronized
-    private fun verifyFfmpegExecutable(
+    internal fun verifyFfmpegExecutable(
         context: Context,
         force: Boolean = false,
         timeoutMs: Long = TIMEOUT_PROBE_MS
@@ -1538,9 +1550,6 @@ object SealYtDlpEngine {
      */
     internal fun findUnmergedVideoAudioPair(files: List<File>, probeTracks: Boolean = false): Pair<File, File>? {
         if (files.size < 2) return null
-        // If yt-dlp already created a non-fragment merged video file (e.g., tb_media.mp4), no fragment recovery needed
-        val alreadyMerged = files.any { !isUnmergedYtDlpFragment(it) && it.extension.lowercase(Locale.ROOT) in setOf("mp4", "mkv", "webm") }
-        if (alreadyMerged) return null
 
         val audioExts = setOf("m4a", "opus", "ogg", "aac", "mp3", "wav", "flac")
         val videoExts = setOf("mp4", "webm", "mkv", "mov")
@@ -1551,6 +1560,9 @@ object SealYtDlpEngine {
         if (probeTracks) {
             for (f in files) {
                 val (hasV, hasA) = VideoIntegrityVerifier.inspectTracks(f)
+                if (hasV && hasA && !isUnmergedYtDlpFragment(f) && f.extension.lowercase(Locale.ROOT) in setOf("mp4", "mkv", "webm")) {
+                    return null
+                }
                 if (hasV && !hasA && (bestVideo == null || f.length() > bestVideo.length())) {
                     bestVideo = f
                 } else if (hasA && !hasV && (bestAudio == null || f.length() > bestAudio.length())) {
@@ -1559,6 +1571,10 @@ object SealYtDlpEngine {
             }
             if (bestVideo != null && bestAudio != null) return bestVideo to bestAudio
         }
+
+        // If yt-dlp already created a non-fragment merged video file (e.g., tb_media.mp4), no fragment recovery needed
+        val alreadyMerged = files.any { !isUnmergedYtDlpFragment(it) && it.extension.lowercase(Locale.ROOT) in setOf("mp4", "mkv", "webm") }
+        if (alreadyMerged) return null
 
         // Fast deterministic heuristic by extension + size (largest video container + audio extension or smaller fragment)
         val sortedBySize = files.sortedByDescending { it.length() }
@@ -1640,7 +1656,7 @@ object SealYtDlpEngine {
                 hasManualPoToken -> listOf(
                     AttemptPlan("pot_direct_fast", "yt-dlp Fast$potTag", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = hasAuthCookies, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
                     AttemptPlan("yt_direct_vr_tv", "yt-dlp Android VR / TV", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,tv,default", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
-                    AttemptPlan("yt_tv_embedded", "yt-dlp TV Embedded", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=tv_embedded,android_vr,web_embedded", omitExtractorArgs = false, omitFormatSelector = false, useCookies = hasAuthCookies, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_tv_embedded", "yt-dlp TV Embedded", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=tv_simply,web_embedded,android_vr", omitExtractorArgs = false, omitFormatSelector = false, useCookies = hasAuthCookies, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
                     AttemptPlan("yt_direct_vr_ios", "yt-dlp Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
                     AttemptPlan("yt_native_ejs", "yt-dlp Native EJS", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = hasAuthCookies, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
                     AttemptPlan("yt_fallback_safari", "yt-dlp Compatibility", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_simply,web_embedded,web_safari,mweb", omitExtractorArgs = false, omitFormatSelector = true, useCookies = hasAuthCookies, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true)
@@ -1648,21 +1664,21 @@ object SealYtDlpEngine {
                 hasAuthCookies -> listOf(
                     AttemptPlan("yt_direct_vr_tv", "yt-dlp Android VR / TV", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,tv,default", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
                     AttemptPlan("yt_auth_native", "yt-dlp Authenticated Fast", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
-                    AttemptPlan("yt_auth_tv_embedded", "yt-dlp TV Embedded (Signed-In)", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=tv_embedded,web_embedded,mweb", omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_auth_tv_embedded", "yt-dlp TV Embedded (Signed-In)", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=tv_simply,web_embedded,mweb", omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
                     AttemptPlan("yt_direct_vr_ios", "yt-dlp Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
                     AttemptPlan("yt_auth_compat", "yt-dlp Compatibility", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_simply,web_embedded,web_safari,mweb", omitExtractorArgs = false, omitFormatSelector = false, useCookies = true, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true)
                 )
                 hasFreshPoToken -> listOf(
                     AttemptPlan("pot_direct_fast", "yt-dlp Fast$potTag", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
                     AttemptPlan("yt_direct_vr_tv", "yt-dlp Android VR / TV", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,tv,default", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
-                    AttemptPlan("yt_tv_embedded", "yt-dlp TV Embedded", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=tv_embedded,android_vr,web_embedded", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_tv_embedded", "yt-dlp TV Embedded", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=tv_simply,web_embedded,android_vr", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
                     AttemptPlan("yt_direct_vr_ios", "yt-dlp Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
                     AttemptPlan("yt_native_ejs", "yt-dlp Native EJS", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true),
                     AttemptPlan("yt_fallback_safari", "yt-dlp Compatibility", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_simply,web_embedded,web_safari,mweb", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true)
                 )
                 else -> listOf(
                     AttemptPlan("yt_direct_vr_tv", "yt-dlp Android VR / TV", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,tv,default", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
-                    AttemptPlan("yt_tv_embedded", "yt-dlp TV Embedded", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=tv_embedded,android_vr,web_embedded", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
+                    AttemptPlan("yt_tv_embedded", "yt-dlp TV Embedded", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=tv_simply,web_embedded,android_vr", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
                     AttemptPlan("yt_direct_vr_ios", "yt-dlp Android VR / iOS", relaxedFormat = false, overrideExtractorArgs = "youtube:player_client=android_vr,ios,android_sdkless", omitExtractorArgs = false, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
                     AttemptPlan("yt_native_default", "yt-dlp Native Fast", relaxedFormat = false, overrideExtractorArgs = null, omitExtractorArgs = true, omitFormatSelector = false, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = false, forceIpv4 = true),
                     AttemptPlan("yt_fallback_safari", "yt-dlp Compatibility", relaxedFormat = true, overrideExtractorArgs = "youtube:player_client=tv_simply,web_embedded,web_safari,mweb", omitExtractorArgs = false, omitFormatSelector = true, useCookies = false, useFfmpeg = hasFfmpeg, enableRemoteEjs = true, forceIpv4 = true)

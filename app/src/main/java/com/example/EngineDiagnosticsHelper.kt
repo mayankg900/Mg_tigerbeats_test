@@ -42,30 +42,51 @@ object EngineDiagnosticsHelper {
             }
         )
 
-        // 2) FFmpeg & libavdevice.so.61 check
+        // 2) FFmpeg & core SONAME shared libraries check
         val pkgDir = File(appCtx.noBackupFilesDir, "youtubedl-android/packages")
         val ffmpegLibDir = File(pkgDir, "ffmpeg/usr/lib")
-        val ffmpegBin = File(pkgDir, "ffmpeg/usr/bin/ffmpeg")
-        val libavdevice = File(ffmpegLibDir, "libavdevice.so.61")
-        val hasFfmpegOk = (ffmpegBin.exists() && ffmpegBin.length() > 10_000L) ||
-            File(appCtx.applicationInfo.nativeLibraryDir, "libffmpeg.so").exists()
-        val hasAvDev = libavdevice.exists() && libavdevice.length() > 1_000L
+        val ffmpegBin = SealYtDlpEngine.findBundledFfmpegBinary(appCtx)
+        val hasFfmpegBin = ffmpegBin != null
+        val allFfmpegLibsOk = SealYtDlpEngine.hasExtractedFfmpegLibs(appCtx)
+        val hasCpp = SealYtDlpEngine.hasCppSharedLib(appCtx)
+        val missingFfmpegSonames = if (ffmpegLibDir.isDirectory) {
+            listOf(
+                "libavcodec.so.61", "libavdevice.so.61", "libavfilter.so.10",
+                "libavformat.so.61", "libavutil.so.59", "libswresample.so.5",
+                "libswscale.so.8", "libpostproc.so.58", "libmp3lame.so.0", "libz.so.1"
+            ).filter { !SealYtDlpEngine.isValidElfLibrary(File(ffmpegLibDir, it)) }
+        } else {
+            emptyList()
+        }
         checks.add(
             when {
-                hasFfmpegOk && hasAvDev -> EngineCheckItem("ffmpeg", "FFmpeg & libavdevice.so.61", DiagStatus.OK, "Bundled binary & shared libraries healthy")
-                hasFfmpegOk -> EngineCheckItem("ffmpeg", "FFmpeg & libavdevice.so.61", DiagStatus.WARN, "FFmpeg present; libavdevice.so.61 may need re-extract")
-                else -> EngineCheckItem("ffmpeg", "FFmpeg & libavdevice.so.61", DiagStatus.ERROR, "FFmpeg binary missing — tap Update/Repair")
+                hasFfmpegBin && allFfmpegLibsOk && hasCpp && SealYtDlpEngine.isFfmpegVerified ->
+                    EngineCheckItem("ffmpeg", "FFmpeg & Media Codecs", DiagStatus.OK, "Verified live · All 10 ELF codecs & libc++_shared.so healthy")
+                hasFfmpegBin && allFfmpegLibsOk && hasCpp ->
+                    EngineCheckItem("ffmpeg", "FFmpeg & Media Codecs", DiagStatus.OK, "Binary & all 10 ELF codecs ready for transcoding")
+                hasFfmpegBin && missingFfmpegSonames.isNotEmpty() ->
+                    EngineCheckItem("ffmpeg", "FFmpeg & Media Codecs", DiagStatus.WARN, "Missing ${missingFfmpegSonames.size} library link(s): ${missingFfmpegSonames.take(3).joinToString(", ")} — tap Repair")
+                hasFfmpegBin && !hasCpp ->
+                    EngineCheckItem("ffmpeg", "FFmpeg & Media Codecs", DiagStatus.WARN, "libc++_shared.so missing for FFmpeg linker — tap Repair")
+                hasFfmpegBin ->
+                    EngineCheckItem("ffmpeg", "FFmpeg & Media Codecs", DiagStatus.WARN, "FFmpeg packaged; codecs extract on demand — tap Repair")
+                else ->
+                    EngineCheckItem("ffmpeg", "FFmpeg & Media Codecs", DiagStatus.ERROR, "FFmpeg binary unavailable on this ABI")
             }
         )
 
         // 3) Python runtime check
         val pyDir = File(pkgDir, "python/usr")
-        val pyZip = File(appCtx.noBackupFilesDir, "youtubedl-android/youtubedl-android/yt-dlp")
+        val pyScript = File(appCtx.noBackupFilesDir, "youtubedl-android/yt-dlp/yt-dlp")
+        val pyZlibOk = SealYtDlpEngine.hasHealthyPythonZlib(appCtx)
         checks.add(
-            if (pyDir.exists() || pyZip.exists()) {
-                EngineCheckItem("python", "Python 3 Runtime", DiagStatus.OK, "Embedded runtime directory detected")
-            } else {
-                EngineCheckItem("python", "Python 3 Runtime", DiagStatus.WARN, "Extracted lazily on first YouTube job")
+            when {
+                pyDir.exists() && pyZlibOk && pyScript.isFile && pyScript.length() > 0L ->
+                    EngineCheckItem("python", "Python 3 Runtime", DiagStatus.OK, "Embedded runtime, zlib & yt-dlp script verified")
+                pyDir.exists() || pyScript.exists() ->
+                    EngineCheckItem("python", "Python 3 Runtime", DiagStatus.WARN, "Runtime present; zlib link check recommended — tap Repair")
+                else ->
+                    EngineCheckItem("python", "Python 3 Runtime", DiagStatus.WARN, "Extracted lazily on first YouTube conversion")
             }
         )
 
@@ -111,7 +132,22 @@ object EngineDiagnosticsHelper {
             )
         )
 
-        // 8) Network connectivity
+        // 8) Gemini & Firebase App Check token check (bounded 5s)
+        val appCheckDiag = diagnoseAppCheckToken(appCtx, forceRefresh = false)
+        checks.add(
+            EngineCheckItem(
+                id = "firebase_ai",
+                title = "Gemini & Firebase App Check",
+                status = when {
+                    appCheckDiag.ok -> DiagStatus.OK
+                    appCheckDiag.isWarningOnly -> DiagStatus.WARN
+                    else -> DiagStatus.ERROR
+                },
+                detail = appCheckDiag.detail
+            )
+        )
+
+        // 9) Network connectivity
         val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val net = cm?.activeNetwork
         val caps = cm?.getNetworkCapabilities(net)

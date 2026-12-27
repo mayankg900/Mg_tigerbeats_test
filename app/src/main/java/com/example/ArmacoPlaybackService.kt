@@ -704,6 +704,7 @@ class ArmacoPlaybackService : Service() {
                 if (player != null) updateMediaSessionAndNotification()
             }
             ACTION_REFRESH_THEME -> {
+                BackgroundPlayCardController.refreshIfShowing(this)
                 if (player != null) {
                     updateMediaSessionAndNotification()
                 } else if (webAudioKeepAliveActive) {
@@ -725,8 +726,15 @@ class ArmacoPlaybackService : Service() {
                 val active = intent.getBooleanExtra("active", false)
                 val title = intent.getStringExtra("title")?.takeIf { it.isNotBlank() }
                 val artist = intent.getStringExtra("artist")?.takeIf { it.isNotBlank() }
-                if (title != null) webAudioTitle = title
-                if (artist != null) webAudioArtist = artist
+                if (title != null) {
+                    webAudioTitle = title
+                    webAudioTitleSnapshot = title
+                }
+                if (artist != null) {
+                    webAudioArtist = artist
+                    webAudioArtistSnapshot = artist
+                }
+                BackgroundPlayCardController.updateWebAudioState(active, title, artist)
                 if (active) {
                     // WebAudio Studio Mix is actively playing — cleanly release any lingering native ExoPlayer
                     // so Studio Mix takes over the Foreground Service, MediaSession, and PARTIAL_WAKE_LOCK
@@ -879,6 +887,7 @@ class ArmacoPlaybackService : Service() {
                 mainHandler.post {
                     if (currentRequestId == reqId && player != null) {
                         currentArtwork = bmp
+                        sharedArtwork = bmp
                         updateMediaSessionAndNotification()
                     }
                 }
@@ -1895,6 +1904,7 @@ class ArmacoPlaybackService : Service() {
 
     private fun endPlayback(state: String, error: String?) {
         currentArtwork = null
+        sharedArtwork = null
         activeSponsorSegments = emptyList()
         sleepTimerEndRealtimeMs = 0L
         sleepFadeMultiplier = 1f
@@ -1955,6 +1965,12 @@ class ArmacoPlaybackService : Service() {
         var uiListening: Boolean = false
         @Volatile
         var webAudioKeepAliveRunning: Boolean = false
+        @Volatile
+        var sharedArtwork: Bitmap? = null
+        @Volatile
+        var webAudioTitleSnapshot: String = "TigerBeats Studio"
+        @Volatile
+        var webAudioArtistSnapshot: String = "Studio Mix"
 
         fun isAnyPlaybackActive(): Boolean {
             if (webAudioKeepAliveRunning) return true

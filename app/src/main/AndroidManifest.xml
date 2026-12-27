@@ -226,6 +226,17 @@
             android:stopWithTask="false" />
 
         <service
+            android:name=".BackgroundPlayCardService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-initiated floating liquid-glass playback management card shown when leaving the app while music or live mixing is playing." />
+        </service>
+
+        <service
             android:name=".ConversionService"
             android:enabled="true"
             android:exported="false"
