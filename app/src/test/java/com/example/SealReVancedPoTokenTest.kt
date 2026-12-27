@@ -162,6 +162,35 @@ class SealReVancedPoTokenTest {
     }
 
     @Test
+    fun `ArmacoPlaybackService Phase 1 equal-power crossfade, fade-in, and AudioFocus duck math`() {
+        // Equal-power cos/sin invariant: out^2 + in^2 == 1.0 across entire ramp (never linear)
+        for (step in 0..10) {
+            val t = step / 10f
+            val gOut = ArmacoPlaybackService.equalPowerFadeOutGain(t)
+            val gIn = ArmacoPlaybackService.equalPowerFadeInGain(t)
+            val powerSum = gOut * gOut + gIn * gIn
+            assertEquals(1.0f, powerSum, 0.001f)
+        }
+        assertEquals(1.0f, ArmacoPlaybackService.equalPowerFadeOutGain(0f), 0.001f)
+        assertEquals(0.0f, ArmacoPlaybackService.equalPowerFadeOutGain(1f), 0.001f)
+        assertEquals(0.0f, ArmacoPlaybackService.equalPowerFadeInGain(0f), 0.001f)
+        assertEquals(1.0f, ArmacoPlaybackService.equalPowerFadeInGain(1f), 0.001f)
+
+        // Crossfade duration: 300ms music, 0ms speech, 0ms disabled
+        assertEquals(300L, ArmacoPlaybackService.resolveCrossfadeDurationMs(crossfadeEnabled = true, isSpeech = false))
+        assertEquals(0L, ArmacoPlaybackService.resolveCrossfadeDurationMs(crossfadeEnabled = true, isSpeech = true))
+        assertEquals(0L, ArmacoPlaybackService.resolveCrossfadeDurationMs(crossfadeEnabled = false, isSpeech = false))
+        assertTrue(ArmacoPlaybackService.isLikelySpeechTrack("Daily Tech Podcast Ep 4", "Host"))
+        assertFalse(ArmacoPlaybackService.isLikelySpeechTrack("Midnight Drive Remix", "TigerBeats"))
+
+        // Resume fade-in in [15, 20] ms, duck in [25, 30] ms to -24 dB, recovery 2.0 s
+        assertTrue(ArmacoPlaybackService.RESUME_FADE_MS in 15L..20L)
+        assertTrue(ArmacoPlaybackService.AUDIOFOCUS_DUCK_MS in 25L..30L)
+        assertEquals(2_000L, ArmacoPlaybackService.AUDIOFOCUS_RECOVERY_MS)
+        assertEquals(0.06309573f, ArmacoPlaybackService.DUCK_GAIN_MINUS_24DB, 0.0005f)
+    }
+
+    @Test
     fun `SealYtDlpEngine Auto Best quality=0 never emits height_le_0 and cascades cleanly`() {
         val autoSpec = SealYtDlpEngine.buildCommandSpec(
             url = "https://www.youtube.com/watch?v=K4DyBUG242c",

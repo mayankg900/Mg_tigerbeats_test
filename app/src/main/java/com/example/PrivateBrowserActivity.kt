@@ -72,7 +72,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Article
+import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.FindInPage
@@ -639,7 +639,8 @@ private fun GhostBrowserScreen(
                                     }
                                     BasicTextField(
                                         value = if (isAddressFocused) addressInput else {
-                                            if (activeTab?.url.isNullOrEmpty()) "" else PrivateVaultManager.displayHost(activeTab!!.url)
+                                            val tabUrl = activeTab?.url.orEmpty()
+                                            if (tabUrl.isEmpty()) "" else PrivateVaultManager.displayHost(tabUrl)
                                         },
                                         onValueChange = { addressInput = it },
                                         singleLine = true,
@@ -684,7 +685,7 @@ private fun GhostBrowserScreen(
                                         tint = GhostColorScheme.onSurfaceVariant,
                                         modifier = Modifier
                                             .size(20.dp)
-                                            .clickable { activeTab?.webView?.reload() }
+                                            .clickable { activeTab.webView?.reload() }
                                     )
                                 }
                             }
@@ -871,7 +872,7 @@ private fun GhostBrowserScreen(
                         modifier = Modifier.testTag("private_reader_button")
                     ) {
                         Icon(
-                            Icons.Rounded.Article,
+                            Icons.AutoMirrored.Rounded.Article,
                             contentDescription = "Reader Mode",
                             tint = if (!activeTab?.url.isNullOrEmpty()) GhostColorScheme.secondary else GhostColorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                         )

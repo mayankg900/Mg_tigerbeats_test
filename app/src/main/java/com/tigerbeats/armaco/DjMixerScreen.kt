@@ -46,7 +46,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tv
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -1215,7 +1215,7 @@ private fun DjMasterBusCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(
-                        imageVector = Icons.Rounded.VolumeUp,
+                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
                         contentDescription = "Master output bus",
                         tint = DjPalette.NeonOrange,
                         modifier = Modifier.size(20.dp)
@@ -1681,5 +1681,5 @@ private fun categoryIcon(cat: MGarmacDeviceCategory) = when (cat) {
     MGarmacDeviceCategory.DJ_SPEAKER -> Icons.Rounded.Speaker
     MGarmacDeviceCategory.TV_CINEMA -> Icons.Rounded.Tv
     MGarmacDeviceCategory.CAR_AUDIO -> Icons.Rounded.DirectionsCar
-    MGarmacDeviceCategory.PHONE_SPEAKER -> Icons.Rounded.VolumeUp
+    MGarmacDeviceCategory.PHONE_SPEAKER -> Icons.AutoMirrored.Rounded.VolumeUp
 }

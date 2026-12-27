@@ -160,9 +160,8 @@ object WebViewRenderGuard {
                 normalized == "turbo"
             )
         }
-        if (useLight) {
-            try { webView.freeMemory() } catch (_: Throwable) {}
-        }
+        // WebView.freeMemory() is deprecated and a no-op on Chromium WebView (API 24+).
+        // Offscreen pre-rasterization is already disabled above when useLight is true.
         return if (useLight) "turbo" else "ultra"
     }
 }

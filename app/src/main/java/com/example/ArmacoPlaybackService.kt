@@ -64,7 +64,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Pro Foreground Audio Playback Service (ARMaco MG Edition — Powered by Jetpack Media3 ExoPlayer):
@@ -121,9 +124,19 @@ class ArmacoPlaybackService : Service() {
     private var currentAudioRoute = ArmacoFloatDspProcessor.AudioRoute.SPEAKER
     private var nativeSpatialActive = false
     private var repeatMode = "off" // "off" | "all" | "one"
+    private var crossfadeEnabled = true
+    private var currentContentIsSpeech = false
+    private var loadedQueueSnapshot: List<Uri> = emptyList()
     private var sleepTimerEndRealtimeMs = 0L
     private var sleepFadeMultiplier = 1f
+    private var audioFocusDuckMultiplier = 1f
+    private var crossfadeGainMultiplier = 1f
+    private var hasAudioFocus = false
+    private var pausedByTransientFocus = false
+    private var audioFocusRequest: AudioFocusRequest? = null
     private var volumeFadeRunnable: Runnable? = null
+    private var duckFadeRunnable: Runnable? = null
+    private var crossfadeRunnable: Runnable? = null
     private var customTuning = ListeningEffects.CustomTuning()
     private val floatDspProcessor = ArmacoFloatDspProcessor()
     private val effects = ListeningEffects()
@@ -337,6 +350,7 @@ class ArmacoPlaybackService : Service() {
         val prefs = getSharedPreferences(LISTENING_PREFS, MODE_PRIVATE)
         ListeningEffects.Profile.fromId(prefs.getString("profile", null))?.let { profile = it }
         earGuardEnabled = prefs.getBoolean("earguard_enabled", false)
+        crossfadeEnabled = prefs.getBoolean("crossfade_enabled", true)
         noiseCancelMode = ArmacoFloatDspProcessor.NoiseCancelMode.fromId(prefs.getString("noise_cancel_mode", "off"))
         humFilterHz = prefs.getInt("hum_filter_hz", 0).let { if (it == 50 || it == 60) it else 0 }
         val rv = ReVancedEngine.getSettings(this)
@@ -590,7 +604,8 @@ class ArmacoPlaybackService : Service() {
                 } else {
                     profile.rate
                 }
-                playUri(uri, intent.getStringExtra("title"), intent.getStringExtra("artist"), artworkUrl)
+                val isSpeechExtra = if (intent.hasExtra("is_speech")) intent.getBooleanExtra("is_speech", false) else null
+                playUri(uri, intent.getStringExtra("title"), intent.getStringExtra("artist"), artworkUrl, isSpeechOverride = isSpeechExtra)
             }
             ACTION_STOP_CLEAR -> {
                 val expectedUri = intent.getStringExtra("expected_uri")
@@ -747,6 +762,7 @@ class ArmacoPlaybackService : Service() {
                     // Do NOT call AudioManager.requestAudioFocus here because Chromium's WebAudio
                     // engine already owns OS audio focus in this process — requesting a second
                     // focus in the same process causes self-eviction & audio cuts on backgrounding!
+                    abandonPlaybackAudioFocus()
                     acquirePlaybackLocks(needsWifi = false)
                     showWebAudioKeepAliveNotification()
                 } else {
@@ -821,6 +837,13 @@ class ArmacoPlaybackService : Service() {
                             "one", "all", "off" -> m
                             else -> "off"
                         }
+                        player?.repeatMode = toExoRepeatMode(repeatMode)
+                        updateMediaSessionAndNotification()
+                    }
+                    ACTION_CROSSFADE -> {
+                        crossfadeEnabled = intent.getBooleanExtra("enabled", true)
+                        getSharedPreferences(LISTENING_PREFS, MODE_PRIVATE)
+                            .edit().putBoolean("crossfade_enabled", crossfadeEnabled).apply()
                         updateMediaSessionAndNotification()
                     }
                     ACTION_RATE -> setPlaybackRate(intent.getFloatExtra("speed", 1f))
@@ -1019,11 +1042,15 @@ class ArmacoPlaybackService : Service() {
         val exo = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
-            .setAudioAttributes(audioAttrs, true) // Automatic OS AudioFocus + ducking handled by Media3
+            // Unified AudioFocus handler below owns focus + smooth -24 dB duck / 2.0 s ramp-back
+            // so notifications/calls never trigger hard step-ducks or fight Cinema/SystemArmaco.
+            .setAudioAttributes(audioAttrs, false)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build().apply {
                 skipSilenceEnabled = this@ArmacoPlaybackService.skipSilenceEnabled
+                setPauseAtEndOfMediaItems(false)
+                repeatMode = toExoRepeatMode(this@ArmacoPlaybackService.repeatMode)
                 // Explicitly disable OEM hardware audio offload so ARMAC-O 32-bit Float DSP & gapless
                 // transitions are never silently bypassed by Qualcomm/MediaTek audio HAL offload paths.
                 trackSelectionParameters = trackSelectionParameters.buildUpon()
@@ -1074,7 +1101,7 @@ class ArmacoPlaybackService : Service() {
                                 if (seekMs > 0L) exo.seekTo(seekMs)
                                 pendingSeekMs = null
                             }
-                            fadeVolumeTo(exo, targetVolumeGain(), fromGain = 0.05f, durationMs = 130L)
+                            fadeVolumeTo(exo, targetVolumeGain(), fromGain = 0.0f, durationMs = RESUME_FADE_MS)
                         }
                         if (exo.isPlaying) {
                             acquirePlaybackLocks(needsWifi = isRemoteStreamUri(activeUri))
@@ -1092,7 +1119,7 @@ class ArmacoPlaybackService : Service() {
                                 exo.play()
                                 updateMediaSessionAndNotification()
                             }
-                            queueUris.size > 1 && playWhenReadyFlag &&
+                            exo.mediaItemCount <= 1 && queueUris.size > 1 && playWhenReadyFlag &&
                                 (currentIndex < queueUris.lastIndex || repeatMode == "all") -> {
                                 skipToNextTrack()
                             }
@@ -1113,6 +1140,31 @@ class ArmacoPlaybackService : Service() {
                     Player.STATE_IDLE -> {
                         buffering = false
                     }
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (player != exo) return
+                val idx = exo.currentMediaItemIndex
+                if (idx !in queueUris.indices) return
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+                ) {
+                    currentIndex = idx
+                    val uri = queueUris[idx]
+                    activePlaybackUri = uri
+                    currentTitle = queueTitles[idx]
+                    currentArtist = queueArtists[idx]
+                    currentContentIsSpeech = isLikelySpeechTrack(currentTitle, currentArtist)
+                    activeArtworkUrl = null
+                    currentVideoId = null
+                    fallbackStreamUrl = null
+                    fallbackUserAgent = null
+                    completed = false
+                    currentRequestId = nextRequestId.incrementAndGet()
+                    loadArtworkAndSponsorBlockAsync(uri, null, null, currentRequestId)
+                    acquirePlaybackLocks(needsWifi = isRemoteStreamUri(uri))
+                    updateMediaSessionAndNotification()
                 }
             }
 
@@ -1232,12 +1284,290 @@ class ArmacoPlaybackService : Service() {
         }
     }
 
+    private fun toExoRepeatMode(mode: String): Int = when (mode) {
+        "one" -> Player.REPEAT_MODE_ONE
+        "all" -> Player.REPEAT_MODE_ALL
+        else -> Player.REPEAT_MODE_OFF
+    }
+
+    private val unifiedAudioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        mainHandler.post {
+            if (webAudioKeepAliveActive) return@post
+            val exo = player ?: return@post
+            when (focusChange) {
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    hasAudioFocus = true
+                    val shouldResume = pausedByTransientFocus
+                    pausedByTransientFocus = false
+                    if (shouldResume && !isPlaying()) {
+                        playWhenReadyFlag = true
+                        if (completed) {
+                            exo.seekTo(0L)
+                            completed = false
+                        }
+                        applyRate(speed)
+                        audioFocusDuckMultiplier = 0f
+                        try { exo.volume = 0f } catch (_: Exception) {}
+                        exo.play()
+                        rampAudioFocusDuck(exo, targetMultiplier = 1f, durationMs = AUDIOFOCUS_RECOVERY_MS)
+                        updateMediaSessionAndNotification()
+                    } else if (audioFocusDuckMultiplier < 0.999f) {
+                        rampAudioFocusDuck(exo, targetMultiplier = 1f, durationMs = AUDIOFOCUS_RECOVERY_MS)
+                    }
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    hasAudioFocus = false
+                    rampAudioFocusDuck(exo, targetMultiplier = DUCK_GAIN_MINUS_24DB, durationMs = AUDIOFOCUS_DUCK_MS)
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    hasAudioFocus = false
+                    val wasActive = isPlaying() || playWhenReadyFlag
+                    pausedByTransientFocus = wasActive
+                    if (wasActive) {
+                        playWhenReadyFlag = false
+                        mainHandler.removeCallbacks(progressTicker)
+                        rampAudioFocusDuck(exo, targetMultiplier = DUCK_GAIN_MINUS_24DB, durationMs = AUDIOFOCUS_DUCK_MS) {
+                            if (pausedByTransientFocus && player == exo) {
+                                try { exo.pause() } catch (_: Exception) {}
+                                updateMediaSessionAndNotification()
+                            }
+                        }
+                    }
+                }
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    hasAudioFocus = false
+                    pausedByTransientFocus = false
+                    abandonPlaybackAudioFocus()
+                    pausePlayback()
+                }
+            }
+        }
+    }
+
+    private fun requestPlaybackAudioFocus(): Boolean {
+        if (webAudioKeepAliveActive) return false
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        return try {
+            val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(
+                        android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAcceptsDelayedFocusGain(true)
+                    .setWillPauseWhenDucked(false)
+                    .setOnAudioFocusChangeListener(unifiedAudioFocusListener, mainHandler)
+                    .build()
+                    .also { audioFocusRequest = it }
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(
+                    unifiedAudioFocusListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN
+                )
+            }
+            val granted = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            hasAudioFocus = granted
+            if (granted) {
+                pausedByTransientFocus = false
+            }
+            granted
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun abandonPlaybackAudioFocus() {
+        cancelDuckFade()
+        audioFocusDuckMultiplier = 1f
+        hasAudioFocus = false
+        pausedByTransientFocus = false
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(unifiedAudioFocusListener)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun cancelDuckFade() {
+        duckFadeRunnable?.let { mainHandler.removeCallbacks(it) }
+        duckFadeRunnable = null
+    }
+
+    private fun cancelCrossfade() {
+        crossfadeRunnable?.let { mainHandler.removeCallbacks(it) }
+        crossfadeRunnable = null
+    }
+
+    private fun rampAudioFocusDuck(
+        exo: ExoPlayer,
+        targetMultiplier: Float,
+        durationMs: Long,
+        onComplete: (() -> Unit)? = null
+    ) {
+        cancelDuckFade()
+        val start = audioFocusDuckMultiplier.coerceIn(0f, 1f)
+        val target = targetMultiplier.coerceIn(0f, 1f)
+        if (durationMs <= 0L || kotlin.math.abs(target - start) < 0.001f) {
+            audioFocusDuckMultiplier = target
+            try { exo.volume = targetVolumeGain() } catch (_: Exception) {}
+            onComplete?.invoke()
+            return
+        }
+        val stepMs = if (durationMs <= 40L) 7L else 40L
+        val steps = (durationMs / stepMs).toInt().coerceIn(3, 50)
+        var step = 0
+        val runnable = object : Runnable {
+            override fun run() {
+                if (player != exo) {
+                    duckFadeRunnable = null
+                    return
+                }
+                step++
+                val t = (step.toFloat() / steps.toFloat()).coerceIn(0f, 1f)
+                val eased = if (target < start) {
+                    equalPowerFadeOutGain(t)
+                } else {
+                    equalPowerFadeInGain(t)
+                }
+                audioFocusDuckMultiplier = if (target < start) {
+                    (target + (start - target) * eased).coerceIn(0f, 1f)
+                } else {
+                    (start + (target - start) * eased).coerceIn(0f, 1f)
+                }
+                try { exo.volume = targetVolumeGain() } catch (_: Exception) {}
+                if (step < steps) {
+                    mainHandler.postDelayed(this, stepMs)
+                } else {
+                    audioFocusDuckMultiplier = target
+                    try { exo.volume = targetVolumeGain() } catch (_: Exception) {}
+                    duckFadeRunnable = null
+                    onComplete?.invoke()
+                }
+            }
+        }
+        duckFadeRunnable = runnable
+        mainHandler.post(runnable)
+    }
+
+    private fun runEqualPowerCrossfade(
+        exo: ExoPlayer,
+        durationMs: Long,
+        switchAction: () -> Unit
+    ) {
+        cancelCrossfade()
+        cancelVolumeFade()
+        if (durationMs <= 0L) {
+            crossfadeGainMultiplier = 1f
+            switchAction()
+            try { exo.volume = targetVolumeGain() } catch (_: Exception) {}
+            return
+        }
+        val halfMs = (durationMs / 2L).coerceAtLeast(15L)
+        val stepMs = 15L
+        val halfSteps = (halfMs / stepMs).toInt().coerceAtLeast(4)
+        var step = 0
+        var switched = false
+        val runnable = object : Runnable {
+            override fun run() {
+                if (player != exo) {
+                    crossfadeRunnable = null
+                    return
+                }
+                step++
+                if (!switched) {
+                    val t = (step.toFloat() / halfSteps.toFloat()).coerceIn(0f, 1f)
+                    crossfadeGainMultiplier = equalPowerFadeOutGain(t)
+                    try { exo.volume = targetVolumeGain() } catch (_: Exception) {}
+                    if (step >= halfSteps) {
+                        switched = true
+                        step = 0
+                        crossfadeGainMultiplier = 0f
+                        try { exo.volume = 0f } catch (_: Exception) {}
+                        switchAction()
+                    }
+                    mainHandler.postDelayed(this, stepMs)
+                } else {
+                    val t = (step.toFloat() / halfSteps.toFloat()).coerceIn(0f, 1f)
+                    crossfadeGainMultiplier = equalPowerFadeInGain(t)
+                    try { exo.volume = targetVolumeGain() } catch (_: Exception) {}
+                    if (step < halfSteps) {
+                        mainHandler.postDelayed(this, stepMs)
+                    } else {
+                        crossfadeGainMultiplier = 1f
+                        try { exo.volume = targetVolumeGain() } catch (_: Exception) {}
+                        crossfadeRunnable = null
+                    }
+                }
+            }
+        }
+        crossfadeRunnable = runnable
+        mainHandler.post(runnable)
+    }
+
+    private fun buildPlaylistMediaItems(): List<MediaItem> =
+        queueUris.map { u ->
+            MediaItem.Builder()
+                .setMediaId(u.toString())
+                .setUri(u)
+                .build()
+        }
+
+    private fun switchToQueueIndexWithCrossfade(exo: ExoPlayer, targetIdx: Int, seekMs: Long = 0L) {
+        if (targetIdx !in queueUris.indices) return
+        val uri = queueUris[targetIdx]
+        val title = queueTitles[targetIdx]
+        val artist = queueArtists[targetIdx]
+        currentIndex = targetIdx
+        currentTitle = title
+        currentArtist = artist
+        currentContentIsSpeech = isLikelySpeechTrack(title, artist)
+        activePlaybackUri = uri
+        activeArtworkUrl = null
+        fallbackStreamUrl = null
+        fallbackUserAgent = null
+        currentVideoId = null
+        completed = false
+        currentRequestId = nextRequestId.incrementAndGet()
+        loadArtworkAndSponsorBlockAsync(uri, null, null, currentRequestId)
+        acquirePlaybackLocks(needsWifi = isRemoteStreamUri(uri))
+        requestPlaybackAudioFocus()
+
+        val fadeMs = if (exo.isPlaying) {
+            resolveCrossfadeDurationMs(crossfadeEnabled, currentContentIsSpeech)
+        } else {
+            0L
+        }
+        runEqualPowerCrossfade(exo, fadeMs) {
+            if (player != exo) return@runEqualPowerCrossfade
+            exo.setPauseAtEndOfMediaItems(false)
+            exo.seekTo(targetIdx, seekMs.coerceAtLeast(0L))
+            playWhenReadyFlag = true
+            exo.playWhenReady = true
+            if (fadeMs == 0L && !exo.isPlaying) {
+                try { exo.volume = 0f } catch (_: Exception) {}
+                exo.play()
+                fadeVolumeTo(exo, targetVolumeGain(), fromGain = 0f, durationMs = RESUME_FADE_MS)
+            }
+            updateMediaSessionAndNotification()
+        }
+    }
+
     private fun playUri(
         uri: Uri,
         title: String?,
         artist: String?,
         artworkUrl: String? = null,
-        initialSeekMs: Long = 0L
+        initialSeekMs: Long = 0L,
+        isSpeechOverride: Boolean? = null
     ) {
         val idx = queueUris.indexOf(uri)
         if (idx >= 0) {
@@ -1250,48 +1580,91 @@ class ArmacoPlaybackService : Service() {
         }
         currentTitle = title?.takeIf { it.isNotBlank() } ?: queueTitles[currentIndex]
         currentArtist = artist?.takeIf { it.isNotBlank() } ?: queueArtists[currentIndex]
+        currentContentIsSpeech = isSpeechOverride ?: isLikelySpeechTrack(currentTitle, currentArtist)
         activePlaybackUri = uri
         activeArtworkUrl = artworkUrl
         if (initialSeekMs <= 0L) localSinkRetryUsed = false
 
         val effectiveUa = currentUserAgent?.takeIf { it.isNotBlank() } ?: YouTubeGatewayClient.UA_CHROME_MOBILE
         val canReuse = player != null && playerUserAgent == effectiveUa
-        if (canReuse) {
+        val reusablePlayer = if (canReuse) player else null
+        val sameGaplessQueue = reusablePlayer != null &&
+            loadedQueueSnapshot == queueUris &&
+            currentIndex in 0 until reusablePlayer.mediaItemCount
+
+        if (canReuse && !sameGaplessQueue) {
             cancelVolumeFade()
+            cancelCrossfade()
+            crossfadeGainMultiplier = 1f
             mainHandler.removeCallbacks(progressTicker)
             ready = false
             completed = false
             pendingSeekMs = null
-        } else {
+        } else if (!canReuse) {
             releasePlayer()
         }
 
-        if (initialSeekMs > 0L) pendingSeekMs = initialSeekMs
+        if (initialSeekMs > 0L && !sameGaplessQueue) pendingSeekMs = initialSeekMs
         playWhenReadyFlag = true
-        buffering = true
+        buffering = !sameGaplessQueue
         if (webAudioKeepAliveActive) {
             webAudioKeepAliveActive = false
             webAudioKeepAliveRunning = false
         }
         refreshAudioRouteAndSpatializer(publishIfChanged = false)
         syncFloatDspConfig()
+        requestPlaybackAudioFocus()
         acquirePlaybackLocks(needsWifi = isRemoteStreamUri(uri))
         loadArtworkAndSponsorBlockAsync(uri, artworkUrl, currentVideoId, currentRequestId)
 
         try {
             updateMediaSessionAndNotification()
-            val reusablePlayer = if (canReuse) player else null
-            val exo = if (reusablePlayer != null) {
-                reusablePlayer.apply {
-                    stop()
-                    clearMediaItems()
+            if (sameGaplessQueue && reusablePlayer != null) {
+                val fadeMs = if (reusablePlayer.isPlaying && reusablePlayer.currentMediaItemIndex != currentIndex) {
+                    resolveCrossfadeDurationMs(crossfadeEnabled, currentContentIsSpeech)
+                } else {
+                    0L
+                }
+                runEqualPowerCrossfade(reusablePlayer, fadeMs) {
+                    if (player != reusablePlayer) return@runEqualPowerCrossfade
+                    reusablePlayer.setPauseAtEndOfMediaItems(false)
+                    reusablePlayer.repeatMode = toExoRepeatMode(repeatMode)
+                    reusablePlayer.seekTo(currentIndex, initialSeekMs.coerceAtLeast(0L))
+                    reusablePlayer.playWhenReady = true
+                    completed = false
+                    if (fadeMs == 0L) {
+                        fadeVolumeTo(reusablePlayer, targetVolumeGain(), fromGain = 0f, durationMs = RESUME_FADE_MS)
+                    }
+                    updateMediaSessionAndNotification()
+                }
+                return
+            }
+
+            val exo = reusablePlayer ?: buildExoPlayer(effectiveUa).also { player = it }
+            val mediaItems = buildPlaylistMediaItems()
+            val targetIdx = currentIndex.coerceIn(0, (mediaItems.size - 1).coerceAtLeast(0))
+            val startSeek = initialSeekMs.coerceAtLeast(0L)
+            val applyQueue = {
+                if (player == exo) {
+                    exo.setPauseAtEndOfMediaItems(false)
+                    exo.repeatMode = toExoRepeatMode(repeatMode)
+                    // Media3 gapless playlist flow: replace timeline directly without stop()/clearMediaItems()
+                    exo.setMediaItems(mediaItems, targetIdx, startSeek)
+                    loadedQueueSnapshot = queueUris.toList()
+                    exo.playWhenReady = true
+                    exo.prepare()
+                }
+            }
+            if (reusablePlayer != null && reusablePlayer.isPlaying) {
+                val fadeMs = resolveCrossfadeDurationMs(crossfadeEnabled, currentContentIsSpeech)
+                runEqualPowerCrossfade(reusablePlayer, fadeMs) {
+                    applyQueue()
                 }
             } else {
-                buildExoPlayer(effectiveUa).also { player = it }
+                crossfadeGainMultiplier = 1f
+                try { exo.volume = 0f } catch (_: Exception) {}
+                applyQueue()
             }
-            exo.setMediaItem(MediaItem.fromUri(uri))
-            exo.playWhenReady = true
-            exo.prepare()
         } catch (e: Exception) {
             Log.w("TigerBeatsPlayback", "Could not open media URI", e)
             failPlayback("Could not open this audio track.")
@@ -1307,35 +1680,42 @@ class ArmacoPlaybackService : Service() {
     private fun resumePlayback() {
         val exo = player ?: return
         cancelVolumeFade()
+        cancelCrossfade()
+        crossfadeGainMultiplier = 1f
         playWhenReadyFlag = true
         if (completed) {
             exo.seekTo(0L)
             completed = false
         }
+        requestPlaybackAudioFocus()
         applyRate(speed)
-        try { exo.volume = 0.05f } catch (_: Exception) {}
+        // Start fade-in strictly from 0.0f over 18ms (15-20ms) to eliminate click/step on resume
+        try { exo.volume = 0.0f } catch (_: Exception) {}
         exo.play()
-        fadeVolumeTo(exo, targetVolumeGain(), fromGain = 0.05f, durationMs = 140L)
+        fadeVolumeTo(exo, targetVolumeGain(), fromGain = 0.0f, durationMs = RESUME_FADE_MS)
         updateMediaSessionAndNotification()
     }
 
     private fun pausePlayback() {
         val exo = player
         cancelVolumeFade()
+        cancelCrossfade()
         playWhenReadyFlag = false
         mainHandler.removeCallbacks(progressTicker)
         if (exo == null) return
         val startGain = try { exo.volume.coerceIn(0f, 1f) } catch (_: Exception) { 0f }
-        if (exo.isPlaying && startGain > 0.06f) {
-            fadeVolumeTo(exo, 0f, fromGain = startGain, durationMs = 110L) {
+        if (exo.isPlaying && startGain > 0.005f) {
+            fadeVolumeTo(exo, 0.0f, fromGain = startGain, durationMs = 20L) {
                 if (!playWhenReadyFlag && player == exo) {
                     try { exo.pause() } catch (_: Exception) {}
-                    try { exo.volume = targetVolumeGain() } catch (_: Exception) {}
+                    // Leave gain at 0.0f while paused so trailing HAL frames never pop/click
+                    try { exo.volume = 0.0f } catch (_: Exception) {}
                     updateMediaSessionAndNotification()
                 }
             }
         } else {
             try { exo.pause() } catch (_: Exception) {}
+            try { exo.volume = 0.0f } catch (_: Exception) {}
             updateMediaSessionAndNotification()
         }
     }
@@ -1375,7 +1755,8 @@ class ArmacoPlaybackService : Service() {
         } else {
             1f
         }
-        return (headroom * earGuardCeiling * sleepFadeMultiplier).coerceIn(0f, 1f)
+        return (headroom * earGuardCeiling * sleepFadeMultiplier * audioFocusDuckMultiplier * crossfadeGainMultiplier)
+            .coerceIn(0f, 1f)
     }
 
     private fun cancelVolumeFade() {
@@ -1391,8 +1772,8 @@ class ArmacoPlaybackService : Service() {
         onComplete: (() -> Unit)? = null
     ) {
         cancelVolumeFade()
-        val steps = 6
-        val stepMs = (durationMs / steps).coerceAtLeast(14L)
+        val steps = if (durationMs <= 25L) 4 else 6
+        val stepMs = (durationMs / steps).coerceAtLeast(4L)
         var step = 0
         val runnable = object : Runnable {
             override fun run() {
@@ -1402,7 +1783,11 @@ class ArmacoPlaybackService : Service() {
                 }
                 step++
                 val t = (step.toFloat() / steps.toFloat()).coerceIn(0f, 1f)
-                val eased = t * t * (3f - 2f * t) // smoothstep anti-click curve
+                val eased = if (targetGain >= fromGain) {
+                    equalPowerFadeInGain(t)
+                } else {
+                    1f - equalPowerFadeOutGain(t)
+                }
                 val g = (fromGain + (targetGain - fromGain) * eased).coerceIn(0f, 1f)
                 try { exo.volume = g } catch (_: Exception) {}
                 if (step < steps) {
@@ -1453,7 +1838,13 @@ class ArmacoPlaybackService : Service() {
 
     private fun skipToNextTrack() {
         if (queueUris.size < 2) return
-        currentIndex = (currentIndex + 1) % queueUris.size
+        val nextIdx = (currentIndex + 1) % queueUris.size
+        val exo = player
+        if (exo != null && loadedQueueSnapshot == queueUris && exo.mediaItemCount == queueUris.size) {
+            switchToQueueIndexWithCrossfade(exo, nextIdx)
+            return
+        }
+        currentIndex = nextIdx
         fallbackStreamUrl = null
         fallbackUserAgent = null
         currentVideoId = null
@@ -1470,7 +1861,13 @@ class ArmacoPlaybackService : Service() {
                 return
             }
         } catch (_: Exception) {}
-        currentIndex = (currentIndex - 1 + queueUris.size) % queueUris.size
+        val prevIdx = (currentIndex - 1 + queueUris.size) % queueUris.size
+        val exo = player
+        if (exo != null && loadedQueueSnapshot == queueUris && exo.mediaItemCount == queueUris.size) {
+            switchToQueueIndexWithCrossfade(exo, prevIdx)
+            return
+        }
+        currentIndex = prevIdx
         fallbackStreamUrl = null
         fallbackUserAgent = null
         currentVideoId = null
@@ -1833,10 +2230,14 @@ class ArmacoPlaybackService : Service() {
 
     private fun releasePlayer() {
         cancelVolumeFade()
+        cancelCrossfade()
+        cancelDuckFade()
+        crossfadeGainMultiplier = 1f
         mainHandler.removeCallbacks(progressTicker)
         val old = player
         player = null
         playerUserAgent = null
+        loadedQueueSnapshot = emptyList()
         ready = false
         buffering = false
         if (old != null) {
@@ -1847,6 +2248,7 @@ class ArmacoPlaybackService : Service() {
         playWhenReadyFlag = false
         completed = false
         pendingSeekMs = null
+        abandonPlaybackAudioFocus()
         releasePlaybackLocks()
     }
 
@@ -1941,6 +2343,7 @@ class ArmacoPlaybackService : Service() {
         const val ACTION_SEEK = "com.example.ACTION_SEEK"
         const val ACTION_SEEK_BY = "com.example.ACTION_SEEK_BY"
         const val ACTION_REPEAT_MODE = "com.example.ACTION_REPEAT_MODE"
+        const val ACTION_CROSSFADE = "com.example.ACTION_CROSSFADE"
         const val ACTION_STOP_CLEAR = "com.example.ACTION_STOP_CLEAR"
         const val ACTION_PAUSE = "com.example.ACTION_PAUSE"
         const val ACTION_PROFILE = "com.example.ACTION_PROFILE"
@@ -1957,6 +2360,32 @@ class ArmacoPlaybackService : Service() {
         const val ACTION_STATE = "com.example.PLAYBACK_STATE"
         const val EXTRA_FOREGROUND_START = "com.example.EXTRA_FOREGROUND_START"
         private const val LISTENING_PREFS = "armaco_listening"
+
+        internal const val CROSSFADE_MUSIC_MS = 300L
+        internal const val CROSSFADE_SPEECH_MS = 0L
+        internal const val RESUME_FADE_MS = 18L
+        internal const val AUDIOFOCUS_DUCK_MS = 28L
+        internal const val AUDIOFOCUS_RECOVERY_MS = 2_000L
+        internal const val DUCK_GAIN_MINUS_24DB = 0.06309573f // 10^(-24/20)
+        private val SPEECH_HINT_REGEX = Regex("\\b(podcast|speech|audiobook|lecture|interview|news|talk\\s*show|sermon|narration|voice\\s*note)\\b")
+
+        internal fun equalPowerFadeOutGain(progress: Float): Float {
+            val t = progress.coerceIn(0f, 1f)
+            return cos(t * (PI / 2.0)).toFloat().coerceIn(0f, 1f)
+        }
+
+        internal fun equalPowerFadeInGain(progress: Float): Float {
+            val t = progress.coerceIn(0f, 1f)
+            return sin(t * (PI / 2.0)).toFloat().coerceIn(0f, 1f)
+        }
+
+        internal fun resolveCrossfadeDurationMs(crossfadeEnabled: Boolean, isSpeech: Boolean): Long =
+            if (crossfadeEnabled && !isSpeech) CROSSFADE_MUSIC_MS else CROSSFADE_SPEECH_MS
+
+        internal fun isLikelySpeechTrack(title: String?, artist: String?): Boolean {
+            val combined = "${title.orEmpty()} ${artist.orEmpty()}".lowercase()
+            return SPEECH_HINT_REGEX.containsMatchIn(combined)
+        }
 
         private val nextRequestId = AtomicInteger()
         @Volatile

@@ -5035,19 +5035,23 @@ function getEffectiveMasterLinearGain() {
 
 /* Build the complete signal graph on any BaseAudioContext (AudioContext or OfflineAudioContext) */
 function buildDspGraphOnContext(ctx, isRealtime = true) {
+  const setGainSmooth = (param, target) => {
+    if (isRealtime) param.setTargetAtTime(target, ctx.currentTime, 0.015);
+    else param.setValueAtTime(target, ctx.currentTime);
+  };
   const sourceInNode = ctx.createGain();
-  sourceInNode.gain.value = 1.0;
+  sourceInNode.gain.setValueAtTime(1.0, ctx.currentTime);
   // Guarantee stereo explicit upmix so mono tracks split cleanly into Mid with zero Side cancellation
   sourceInNode.channelCount = 2;
   sourceInNode.channelCountMode = 'explicit';
   sourceInNode.channelInterpretation = 'speakers';
 
   const stemSumNode = ctx.createGain();
-  stemSumNode.gain.value = 1.0;
+  stemSumNode.gain.setValueAtTime(1.0, ctx.currentTime);
 
   // Optional direct bypass path when 4-Band Split is toggled off
   const bypassSplitGain = ctx.createGain();
-  bypassSplitGain.gain.value = S.splitEnabled ? 0.0 : 1.0;
+  setGainSmooth(bypassSplitGain.gain, S.splitEnabled ? 0.0 : 1.0);
   sourceInNode.connect(bypassSplitGain);
   bypassSplitGain.connect(stemSumNode);
 
@@ -5073,17 +5077,17 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
   hiHp2.connect(lrSplitter);
 
   const midSum = ctx.createGain();
-  midSum.gain.value = 1.0;
-  const lToMid = ctx.createGain(); lToMid.gain.value = 0.5;
-  const rToMid = ctx.createGain(); rToMid.gain.value = 0.5;
+  midSum.gain.setValueAtTime(1.0, ctx.currentTime);
+  const lToMid = ctx.createGain(); lToMid.gain.setValueAtTime(0.5, ctx.currentTime);
+  const rToMid = ctx.createGain(); rToMid.gain.setValueAtTime(0.5, ctx.currentTime);
   lrSplitter.connect(lToMid, 0); lToMid.connect(midSum);
   lrSplitter.connect(rToMid, 1); rToMid.connect(midSum);
 
   const sideMerger = ctx.createChannelMerger(2);
-  const lPosSide = ctx.createGain(); lPosSide.gain.value = 0.5;
-  const rNegSide = ctx.createGain(); rNegSide.gain.value = -0.5;
-  const lNegSide = ctx.createGain(); lNegSide.gain.value = -0.5;
-  const rPosSide = ctx.createGain(); rPosSide.gain.value = 0.5;
+  const lPosSide = ctx.createGain(); lPosSide.gain.setValueAtTime(0.5, ctx.currentTime);
+  const rNegSide = ctx.createGain(); rNegSide.gain.setValueAtTime(-0.5, ctx.currentTime);
+  const lNegSide = ctx.createGain(); lNegSide.gain.setValueAtTime(-0.5, ctx.currentTime);
+  const rPosSide = ctx.createGain(); rPosSide.gain.setValueAtTime(0.5, ctx.currentTime);
   lrSplitter.connect(lPosSide, 0); lPosSide.connect(sideMerger, 0, 0);
   lrSplitter.connect(rNegSide, 1); rNegSide.connect(sideMerger, 0, 0);
   lrSplitter.connect(lNegSide, 0); lNegSide.connect(sideMerger, 0, 1);
@@ -5124,9 +5128,9 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
 
   STEM_KEYS.forEach(k => {
     const trimNode = ctx.createGain();
-    trimNode.gain.value = S.splitEnabled ? branchTrim[k] : 0.0;
+    setGainSmooth(trimNode.gain, S.splitEnabled ? branchTrim[k] : 0.0);
     const gNode = ctx.createGain();
-    gNode.gain.value = getEffectiveStemLinearGain(k);
+    setGainSmooth(gNode.gain, getEffectiveStemLinearGain(k));
     const pNode = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
     if (pNode.pan) pNode.pan.value = S.mixer[k].pan;
 
@@ -5151,7 +5155,7 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
 
   // Input Trim Node
   const inputTrimNode = ctx.createGain();
-  inputTrimNode.gain.value = 1.0;
+  inputTrimNode.gain.setValueAtTime(1.0, ctx.currentTime);
   stemSumNode.connect(inputTrimNode);
 
   // 5-Band Parametric EQ
@@ -5161,7 +5165,7 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
     f.type = band.type;
     f.frequency.value = band.freq;
     f.Q.value = band.q;
-    f.gain.value = bypass ? 0 : band.gain;
+    setGainSmooth(f.gain, bypass ? 0 : band.gain);
     return f;
   });
 
@@ -5180,7 +5184,7 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
 
   // Makeup Gain
   const makeupNode = ctx.createGain();
-  makeupNode.gain.value = bypass ? 1.0 : dbToLin(S.comp.makeup);
+  setGainSmooth(makeupNode.gain, bypass ? 1.0 : dbToLin(S.comp.makeup));
 
   // StereoPanner
   const panNode = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
@@ -5192,17 +5196,17 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
   vocalClarityNode.frequency.value = 2950;
   vocalClarityNode.Q.value = 1.05;
   const wantVocalAir = !bypass && (S.vibeMode === 'armaco_cinema' || S.vibeMode === 'vocal_studio' || S.vibeMode === 'eight_d');
-  vocalClarityNode.gain.value = wantVocalAir ? 1.35 : 0;
+  setGainSmooth(vocalClarityNode.gain, wantVocalAir ? 1.35 : 0);
 
   // M/S Width Matrix with Center-Vocal Anchor: preserves center singer presence while wrapping instruments in 3D space
   const w = bypass ? 1.0 : (S.spatial.width / 100);
   const midAnchor = w > 1.0 ? (1.0 + Math.min(0.14, (w - 1.0) * 0.24)) : 1.0;
   const msSplitter = ctx.createChannelSplitter(2);
   const msMerger = ctx.createChannelMerger(2);
-  const msLL = ctx.createGain(); msLL.gain.value = 0.5 * (midAnchor + w);
-  const msRL = ctx.createGain(); msRL.gain.value = 0.5 * (midAnchor - w);
-  const msLR = ctx.createGain(); msLR.gain.value = 0.5 * (midAnchor - w);
-  const msRR = ctx.createGain(); msRR.gain.value = 0.5 * (midAnchor + w);
+  const msLL = ctx.createGain(); setGainSmooth(msLL.gain, 0.5 * (midAnchor + w));
+  const msRL = ctx.createGain(); setGainSmooth(msRL.gain, 0.5 * (midAnchor - w));
+  const msLR = ctx.createGain(); setGainSmooth(msLR.gain, 0.5 * (midAnchor - w));
+  const msRR = ctx.createGain(); setGainSmooth(msRR.gain, 0.5 * (midAnchor + w));
   msSplitter.connect(msLL, 0); msLL.connect(msMerger, 0, 0);
   msSplitter.connect(msRL, 1); msRL.connect(msMerger, 0, 0);
   msSplitter.connect(msLR, 0); msLR.connect(msMerger, 0, 1);
@@ -5211,7 +5215,7 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
 
   // Master Gain
   const masterGain = ctx.createGain();
-  masterGain.gain.value = getEffectiveMasterLinearGain();
+  setGainSmooth(masterGain.gain, getEffectiveMasterLinearGain());
 
   // Real-Time & Offline 3-Band Adaptive Noise Canceler + 50/60 Hz Hum Notch AudioWorklet
   let noiseCancelNode = null;
@@ -5260,8 +5264,10 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
   const reverbSend = ctx.createGain();
   const reverbWetNode = ctx.createGain();
   const wet = bypass ? 0 : (S.reverbWet || 0);
-  reverbSend.gain.value = wet > 0 ? 1 : 0;
-  reverbWetNode.gain.value = wet;
+  reverbSend.gain.setValueAtTime(0, ctx.currentTime);
+  setGainSmooth(reverbSend.gain, wet > 0 ? 1 : 0);
+  reverbWetNode.gain.setValueAtTime(0, ctx.currentTime);
+  setGainSmooth(reverbWetNode.gain, wet);
   const rumbleCut = ctx.createBiquadFilter();
   rumbleCut.type = 'highpass';
   rumbleCut.frequency.value = 280;
@@ -5280,7 +5286,7 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
     damping.frequency.value = 4200;
     damping.Q.value = 0.6;
     const feedback = ctx.createGain();
-    feedback.gain.value = S.roomDecay ?? 0.38;
+    setGainSmooth(feedback.gain, S.roomDecay ?? 0.38);
     roomSplit.connect(delay, side);
     delay.connect(damping).connect(feedback).connect(roomDelays[1 - side]);
     damping.connect(roomOut, 0, side);
@@ -5297,7 +5303,7 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
       const source = ctx.createOscillator();
       source.frequency.value = 0.19;
       const depth = ctx.createGain();
-      depth.gain.value = 0;
+      depth.gain.setValueAtTime(0, now);
       source.connect(depth).connect(panNode.pan);
       depth.gain.setTargetAtTime(0.58, now, 0.04);
       source.start(now);
@@ -5455,7 +5461,7 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
 
     // Fix v0.1 bug (d): Dedicated variantPreviewGain connected straight to destination
     variantPreviewGain = ctx.createGain();
-    variantPreviewGain.gain.value = 1.0;
+    setGainSmooth(variantPreviewGain.gain, 1.0);
     variantPreviewGain.connect(ctx.destination);
   } else {
     postMasterHead.connect(ctx.destination);
@@ -11087,9 +11093,16 @@ async function loadFile(file) {
 function extractYouTubeId(rawUrl) {
   if (!rawUrl) return null;
   const s = rawUrl.trim();
-  const m = s.match(/(?:(?:www\.|m\.|music\.|gaming\.)?youtube(?:-nocookie)?\.com\/(?:watch\?.*v=|embed\/|shorts\/|live\/|v\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+  const m = s.match(/(?:(?:www\.|m\.|music\.|gaming\.)?youtube(?:-nocookie)?\.com\/(?:watch\/?\?(?:.*&)?v=|embed\/|shorts\/|live\/|v\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
   return m ? m[1] : null;
 }
+
+function canonicalYouTubeUrl(rawUrl) {
+  const ytId = extractYouTubeId(rawUrl);
+  return ytId ? ('https://www.youtube.com/watch?v=' + ytId) : '';
+}
+
+let v01LastStrippedPlaylistId = '';
 
 /* Native YouTube Search Bridge */
 
@@ -11182,10 +11195,12 @@ function callNativeYtSearchAsync(query, timeoutMs = 9000) {
   });
 }
 
-/* Synthesize track ONLY when user explicitly clicks the 'Instant Synth' button */
-async function synthesizeYouTubeMatchedTrack(ytId, titleStr = 'Studio Synth', durSec = 24) {
-  const buf = await generateDemo(8);
-  return { buf, preset: 'radio_master', bpm: 124 };
+/* Offline DAW demo session generator ONLY — completely isolated from YouTube conversion/extraction. */
+async function generateOfflineDawDemoTrack(seedLabel = 'Offline Studio Demo', durSec = 24) {
+  const safeDur = Math.max(4, Math.min(30, Number(durSec) || 24));
+  const bars = Math.max(4, Math.round(safeDur / 2));
+  const buf = await generateDemo(bars);
+  return { buf, preset: 'radio_master', bpm: 124, label: String(seedLabel || 'Offline Studio Demo') };
 }
 
 let lastFetchedYtInfo = { ytId: '', title: 'No YouTube Track Loaded', rawUrl: '' };
@@ -11211,20 +11226,26 @@ async function loadURL(rawUrl) {
   if ($('urlInput')) $('urlInput').value = url;
 
   if (ytId) {
-    // Reject playlists per MVP rules
-    if (/[?&]list=/.test(url) || url.indexOf('/playlist') !== -1) {
-      toast('YouTube playlists are disabled for MVP. Please paste a single video URL.', 'err');
-      return false;
+    const cleanYtUrl = 'https://www.youtube.com/watch?v=' + ytId;
+    const hadPlaylistParam = /[?&]list=/i.test(url);
+    v01LastStrippedPlaylistId = hadPlaylistParam ? ytId : '';
+    if ($('urlInput')) $('urlInput').value = cleanYtUrl;
+    if (hadPlaylistParam) {
+      toast('Ignored playlist part — using single video link.');
     }
 
     // Android owns the entire extraction and decode path; never fall back to a PC/VPS server or gateway.
     if (window.AndroidBridge && typeof window.AndroidBridge.startNativeConversion === 'function') {
-      if (typeof window.openYouTubeHubWithUrl === 'function') window.openYouTubeHubWithUrl(url, 'yt-mp3');
+      if (typeof window.openYouTubeHubWithUrl === 'function') window.openYouTubeHubWithUrl(cleanYtUrl, 'yt-mp3');
       const bitrate = Number(($('v01Bitrate') && $('v01Bitrate').value) || 192);
-      v01AutoLoadNativeIntoPlayer = !!startV01YoutubeMp3(url, bitrate);
+      v01AutoLoadNativeIntoPlayer = !!startV01YoutubeMp3(cleanYtUrl, bitrate);
       return v01AutoLoadNativeIntoPlayer;
     }
     toast('Use a valid YouTube link in the YouTube Preview tab.', 'err');
+    return false;
+  }
+  if (/^https?:\/\/[^/]*youtube[^/]*\/playlist/i.test(url)) {
+    toast('Paste a single YouTube video link (pure playlist URLs without a video ID are not supported).', 'err');
     return false;
   }
   if (!ctx) ctx = await initRealtimeAudioContext(S.projectSampleRate);
@@ -15238,9 +15259,11 @@ function v01UpdateYoutubePreview() {
   if (img) img.src = 'https://i.ytimg.com/vi/' + ytId + '/mqdefault.jpg';
   if (titleEl) titleEl.textContent = 'YouTube · ' + ytId;
   if (subEl) {
-    subEl.textContent = (fmt === 'MP3' || fmt === 'M4A')
+    const baseSub = (fmt === 'MP3' || fmt === 'M4A')
       ? (fmt + ' · Cover art auto-embedded · Fast parallel engine')
       : (fmt + ' · Fast on-device yt-dlp × FFmpeg');
+    const strippedPlaylist = /[?&]list=/i.test(raw) || v01LastStrippedPlaylistId === ytId;
+    subEl.textContent = strippedPlaylist ? (baseSub + ' · Playlist part ignored') : baseSub;
   }
   card.classList.remove('hidden');
 }
@@ -15328,13 +15351,17 @@ function v01SetBusy(isBusy) {
 
 function startV01YoutubeMp3(url, bitrate) {
   const value = String(url || '').trim();
-  if (!extractYouTubeId(value)) {
+  const cleanUrl = canonicalYouTubeUrl(value);
+  if (!cleanUrl) {
     toast('Paste a supported single YouTube video URL first.', 'err');
     return;
   }
+  if (/[?&]list=/i.test(value)) {
+    v01LastStrippedPlaylistId = extractYouTubeId(cleanUrl) || '';
+  }
   if ($('v01Mode')) $('v01Mode').value = 'yt-mp3';
-  if ($('v01YtUrl')) $('v01YtUrl').value = value;
-  if ($('v01YtInput')) $('v01YtInput').value = value;
+  if ($('v01YtUrl')) $('v01YtUrl').value = cleanUrl;
+  if ($('v01YtInput')) $('v01YtInput').value = cleanUrl;
   if ($('v01Bitrate') && [128, 192, 256, 320].includes(Number(bitrate))) $('v01Bitrate').value = String(bitrate);
   v01SyncModeFields();
   return v01StartConversion();
@@ -15375,6 +15402,7 @@ function v01StartConversion() {
     if (ytId) {
       input = 'https://www.youtube.com/watch?v=' + ytId;
       if ($('v01YtUrl')) $('v01YtUrl').value = input;
+      if ($('v01YtInput')) $('v01YtInput').value = input;
     }
     if (isPurePlaylist || (!ytId && !isHttpsDirect)) {
       v01SetMessage('Paste a valid single YouTube video link or direct HTTPS media URL.', true);
@@ -15560,10 +15588,14 @@ function wireNativeConverter() {
         toast('Clipboard empty — long-press input to paste link.');
         return;
       }
-      if ($('v01YtUrl')) $('v01YtUrl').value = text;
-      if (extractYouTubeId(text) && $('v01YtInput')) $('v01YtInput').value = text;
+      const ytId = extractYouTubeId(text);
+      const hadPlaylist = Boolean(ytId) && /[?&]list=/i.test(text);
+      const finalText = ytId ? ('https://www.youtube.com/watch?v=' + ytId) : text;
+      v01LastStrippedPlaylistId = hadPlaylist ? ytId : '';
+      if ($('v01YtUrl')) $('v01YtUrl').value = finalText;
+      if (ytId && $('v01YtInput')) $('v01YtInput').value = finalText;
       v01UpdateYoutubePreview();
-      toast('✓ Link pasted');
+      toast(hadPlaylist ? '✓ Link pasted (playlist part ignored)' : '✓ Link pasted');
     } catch (_) {
       if ($('v01YtUrl')) $('v01YtUrl').focus();
       toast('Tap & hold the URL field to paste your link.');
@@ -15594,14 +15626,30 @@ function wireNativeConverter() {
   }
   if ($('v01YtInput')) $('v01YtInput').addEventListener('input', () => {
     const value = $('v01YtInput').value.trim();
-    if (extractYouTubeId(value) && $('v01YtUrl')) {
-      $('v01YtUrl').value = value;
+    const ytId = extractYouTubeId(value);
+    if (ytId) {
+      const cleanUrl = 'https://www.youtube.com/watch?v=' + ytId;
+      const hadPlaylist = /[?&]list=/i.test(value);
+      v01LastStrippedPlaylistId = hadPlaylist ? ytId : '';
+      if (hadPlaylist) $('v01YtInput').value = cleanUrl;
+      if ($('v01YtUrl')) $('v01YtUrl').value = cleanUrl;
       v01UpdateYoutubePreview();
+    } else {
+      v01LastStrippedPlaylistId = '';
     }
   });
   if ($('v01YtUrl')) $('v01YtUrl').addEventListener('input', () => {
     const value = $('v01YtUrl').value.trim();
-    if (extractYouTubeId(value) && $('v01YtInput')) $('v01YtInput').value = value;
+    const ytId = extractYouTubeId(value);
+    if (ytId) {
+      const cleanUrl = 'https://www.youtube.com/watch?v=' + ytId;
+      const hadPlaylist = /[?&]list=/i.test(value);
+      v01LastStrippedPlaylistId = hadPlaylist ? ytId : '';
+      if (hadPlaylist) $('v01YtUrl').value = cleanUrl;
+      if ($('v01YtInput')) $('v01YtInput').value = cleanUrl;
+    } else {
+      v01LastStrippedPlaylistId = '';
+    }
     v01UpdateYoutubePreview();
   });
   window.onSealEngineStatusUpdated = function(st) {
@@ -16111,10 +16159,17 @@ window.onNativeConversionUpdate = function(message, state, progress, uri, name) 
 
 window.openYouTubeHubWithUrl = function(url, mode) {
   const value = String(url || '').trim();
+  const ytId = extractYouTubeId(value);
+  const cleanUrl = ytId ? ('https://www.youtube.com/watch?v=' + ytId) : value;
+  if (ytId && /[?&]list=/i.test(value)) {
+    v01LastStrippedPlaylistId = ytId;
+  } else if (!ytId || !v01LastStrippedPlaylistId || v01LastStrippedPlaylistId !== ytId) {
+    v01LastStrippedPlaylistId = '';
+  }
   if (typeof switchV01Screen === 'function') switchV01Screen('youtube');
   if (typeof window.__tbSetYtHubMode === 'function') window.__tbSetYtHubMode('convert');
-  if ($('v01YtInput')) $('v01YtInput').value = value;
-  if ($('v01YtUrl')) $('v01YtUrl').value = value;
+  if ($('v01YtInput')) $('v01YtInput').value = cleanUrl;
+  if ($('v01YtUrl')) $('v01YtUrl').value = cleanUrl;
   if ($('v01Mode') && ['yt-mp3', 'yt-mp4', 'yt-m4a', 'yt-opus', 'yt-wav', 'yt-flac'].includes(String(mode || ''))) $('v01Mode').value = String(mode);
   v01SyncModeFields();
   if ($('v01NativeConverter')) $('v01NativeConverter').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -17209,11 +17264,11 @@ async function boot() {
   }
   if ($('btnYtInstantSynth')) {
     $('btnYtInstantSynth').addEventListener('click', async () => {
-      const info = lastFetchedYtInfo || { ytId: 'studio', title: 'YouTube Track' };
-      const matched = await synthesizeYouTubeMatchedTrack(info.ytId, info.title, 28);
-      onAudioReady(matched.buf, `${info.title} [Studio Stem Session]`);
-      applyAiPreset(matched.preset);
-      toast(`⚡ Instant 28s Studio Stem Session generated for "${info.title}"!`);
+      const info = lastFetchedYtInfo || { title: 'Offline Studio Demo' };
+      const demo = await generateOfflineDawDemoTrack(info.title, 28);
+      onAudioReady(demo.buf, `${demo.label} [Offline DAW Demo]`);
+      applyAiPreset(demo.preset);
+      toast(`⚡ Offline DAW demo session generated ("${demo.label}") — separate from YouTube conversion.`);
     });
   }
   if ($('btnYtFastExternal')) {

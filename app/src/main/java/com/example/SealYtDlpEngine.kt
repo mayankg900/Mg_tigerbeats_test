@@ -1965,7 +1965,7 @@ object SealYtDlpEngine {
                     cookiesFile = PoTokenManager.exportYouTubeCookiesFile(workDir, context.filesDir)
                     val refreshedHasAuth = cookiesFile != null && PoTokenManager.hasAuthenticatedYouTubeCookies()
                     // Immediately execute a PO Token attempt bound to this videoId!
-                    if (activeTokenBundle?.isFresh() == true) {
+                    if (activeTokenBundle.isFresh()) {
                         val freshPotPlan = AttemptPlan(
                             id = "pot_mid_cascade",
                             label = "yt-dlp Fast + Fresh PO Token",

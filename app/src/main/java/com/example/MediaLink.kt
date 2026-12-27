@@ -82,7 +82,7 @@ object MediaLink {
             val id = when {
                 host == "youtu.be" -> path.removePrefix("/").substringBefore('/')
                 ytHostRegex.matches(host) -> {
-                    if (path == "/watch" && query != null) {
+                    if ((path == "/watch" || path == "/watch/") && query != null) {
                         query.split("&")
                             .firstOrNull { it.startsWith("v=") }
                             ?.substring(2)

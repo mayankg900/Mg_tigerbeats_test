@@ -53,7 +53,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HealthAndSafety
-import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
@@ -140,7 +140,7 @@ private enum class HubTab(val key: String, val label: String, val icon: ImageVec
     LYRICS(StudioHubActivity.TAB_LYRICS, "Lyrics", Icons.Rounded.Lyrics),
     AUDIO(StudioHubActivity.TAB_AUDIO, "Audio", Icons.Rounded.GraphicEq),
     HEALTH(StudioHubActivity.TAB_HEALTH, "Health", Icons.Rounded.HealthAndSafety),
-    FAQ(StudioHubActivity.TAB_FAQ, "FAQ", Icons.Rounded.HelpOutline);
+    FAQ(StudioHubActivity.TAB_FAQ, "FAQ", Icons.AutoMirrored.Rounded.HelpOutline);
 
     companion object {
         fun fromKey(key: String?): HubTab = entries.firstOrNull { it.key == key } ?: QUEUE
@@ -1399,7 +1399,7 @@ private fun SupportFaqTab(
     ) {
         item {
             FlagshipHeroCard(
-                icon = Icons.Rounded.HelpOutline,
+                icon = Icons.AutoMirrored.Rounded.HelpOutline,
                 title = "Support & Quick Fixes",
                 subtitle = "Instant answers and 1-tap fixes for YouTube downloads, audio routing, Ad Shield, privacy vault, lyrics, and launcher icons.",
                 accentStart = HubColors.primary,

@@ -485,7 +485,7 @@ class DjMasterBusProcessor(private var sampleRateHz: Double = 48_000.0) {
 
     private fun configureAdaptiveLoudness(sr: Double, vol: Float) {
         val factor = ((0.48f - vol) / 0.48f).coerceIn(0f, 1f)
-        adaptiveBass.configureLowShelf(sr, 95.0, (factor * 4.5).toDouble(), 0.75)
-        adaptiveVoice.configurePeaking(sr, 2200.0, (factor * 2.2).toDouble(), 1.0)
+        adaptiveBass.configureLowShelf(sr, 95.0, factor * 4.5, 0.75)
+        adaptiveVoice.configurePeaking(sr, 2200.0, factor * 2.2, 1.0)
     }
 }

@@ -41,6 +41,17 @@ class YouTubeDownloaderAuditTest {
     }
 
     @Test
+    fun `MediaLink strips playlist and index parameters from watch URLs while rejecting pure playlists`() {
+        val expected = "https://www.youtube.com/watch?v=17mREHkkHTI"
+        assertEquals(expected, MediaLink.canonical("https://www.youtube.com/watch?v=17mREHkkHTI&list=RDMM17mREHkkHTI&index=1"))
+        assertEquals(expected, MediaLink.canonicalOrDirectMedia("https://www.youtube.com/watch?v=17mREHkkHTI&list=RDMM17mREHkkHTI&index=1"))
+        assertEquals(expected, MediaLink.canonical("https://www.youtube.com/watch?v=17mREHkkHTI&list=RDMM17mREHkkHTI&index=1."))
+        assertEquals(expected, MediaLink.canonical("https://www.youtube.com/watch?list=RDMM17mREHkkHTI&v=17mREHkkHTI&index=1"))
+        assertEquals(expected, MediaLink.canonical("https://www.youtube.com/watch/?v=17mREHkkHTI&list=RDMM17mREHkkHTI"))
+        assertNull(MediaLink.canonical("https://www.youtube.com/playlist?list=PL123456"))
+    }
+
+    @Test
     fun `parseInnerTubePlayerResponse skips ciphered formats zero and selects highest bitrate playable entry`() {
         val json = """
             {

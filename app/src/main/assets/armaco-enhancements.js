@@ -535,7 +535,8 @@
       if (synthCtx.state === 'suspended') synthCtx.resume();
 
       const master = synthCtx.createGain();
-      master.gain.value = 0.85;
+      master.gain.setValueAtTime(0.0, synthCtx.currentTime);
+      master.gain.setTargetAtTime(0.85, synthCtx.currentTime, 0.015);
       const compNode = synthCtx.createDynamicsCompressor();
       compNode.threshold.value = -10;
       compNode.ratio.value = 4;
@@ -546,7 +547,9 @@
       convolver.buffer = createStudioReverbImpulse(synthCtx, synthSlowedMode ? 2.6 : 1.5, synthSlowedMode ? 2.2 : 3.0);
       const revGain = synthCtx.createGain();
       const baseRev = Number(currentComp.reverbAmount) || 0.35;
-      revGain.gain.value = synthSlowedMode ? Math.min(0.85, baseRev + 0.25) : baseRev;
+      const targetRev = synthSlowedMode ? Math.min(0.85, baseRev + 0.25) : baseRev;
+      revGain.gain.setValueAtTime(0.0, synthCtx.currentTime);
+      revGain.gain.setTargetAtTime(targetRev, synthCtx.currentTime, 0.015);
       convolver.connect(revGain);
       revGain.connect(compNode);
 
@@ -582,7 +585,7 @@
         const off = new OfflineCtx(2, Math.ceil(totalSec * sampleRate), sampleRate);
 
         const master = off.createGain();
-        master.gain.value = 0.86;
+        master.gain.setValueAtTime(0.86, 0);
         const compNode = off.createDynamicsCompressor();
         compNode.threshold.value = -9;
         compNode.ratio.value = 4;
@@ -592,7 +595,7 @@
         const conv = off.createConvolver();
         conv.buffer = createStudioReverbImpulse(off, synthSlowedMode ? 2.6 : 1.5, synthSlowedMode ? 2.2 : 3.0);
         const revGain = off.createGain();
-        revGain.gain.value = synthSlowedMode ? 0.58 : (Number(currentComp.reverbAmount) || 0.32);
+        revGain.gain.setValueAtTime(synthSlowedMode ? 0.58 : (Number(currentComp.reverbAmount) || 0.32), 0);
         conv.connect(revGain);
         revGain.connect(compNode);
 
