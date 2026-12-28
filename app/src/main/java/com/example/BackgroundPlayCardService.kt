@@ -332,12 +332,12 @@ class BackgroundPlayCardService : Service() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
         createChannel()
         val filter = IntentFilter(ArmacoPlaybackService.ACTION_STATE)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(stateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(stateReceiver, filter)
-        }
+        ContextCompat.registerReceiver(
+            this,
+            stateReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

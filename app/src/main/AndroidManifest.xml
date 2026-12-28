@@ -285,6 +285,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name="com.example.ThemeStudioActivity"
+            android:exported="false"
+            android:label="Theme Studio"
+            android:theme="@style/Theme.TigerBeatsStudio" />
+
         <service
             android:name="com.tigerbeats.armaco.MgArmacoTileService"
             android:exported="true"

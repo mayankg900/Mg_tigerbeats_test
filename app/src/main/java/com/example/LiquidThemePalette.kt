@@ -63,7 +63,15 @@ object LiquidThemePalette {
         else -> "obsidian-fury-armaco"
     }
 
-    fun forContext(context: Context): Spec = forTheme(currentThemeId(context))
+    fun invalidateArtworkCache() {
+        fallbackArtworkCache.clear()
+    }
+
+    fun forContext(context: Context): Spec {
+        val base = forTheme(currentThemeId(context))
+        val custom = CustomThemeStore.loadActive(context) ?: return base
+        return CustomThemeStore.applyConfigToSpec(base, custom)
+    }
 
     fun forTheme(themeId: String?): Spec = when (normalizeThemeId(themeId)) {
         "light" -> Spec(

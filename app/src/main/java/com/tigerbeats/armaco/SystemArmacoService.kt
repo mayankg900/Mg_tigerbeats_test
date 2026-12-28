@@ -936,8 +936,8 @@ class SystemArmacoService : Service() {
                         flushBlock()
                     }
                     runCatching {
-                        if (!process.waitFor(2, TimeUnit.SECONDS)) {
-                            process.destroyForcibly()
+                        if (!awaitProcessWithTimeout(process, 2_000L)) {
+                            destroyProcessCompat(process)
                         }
                     }
 
@@ -952,10 +952,37 @@ class SystemArmacoService : Service() {
                         }
                     }
                 } catch (t: Throwable) {
-                    runCatching { process?.destroyForcibly() }
+                    runCatching { destroyProcessCompat(process) }
                     Log.d(TAG, "Optional DUMP session discovery skipped: ${t.message}")
                 }
             }
+        }
+    }
+
+    private fun awaitProcessWithTimeout(process: Process, timeoutMs: Long): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+        }
+        val finished = AtomicBoolean(false)
+        val waiter = Thread({
+            try {
+                process.waitFor()
+                finished.set(true)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }, "ArmacoDumpsysWaiter").apply { isDaemon = true }
+        waiter.start()
+        waiter.join(timeoutMs)
+        return finished.get()
+    }
+
+    private fun destroyProcessCompat(process: Process?) {
+        if (process == null) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            process.destroyForcibly()
+        } else {
+            process.destroy()
         }
     }
 

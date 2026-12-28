@@ -741,7 +741,7 @@ class MainActivity : AppCompatActivity() {
                 splashOverlay = null
             }
         }
-        if (force && !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+        if (force && !areAnimatorsEnabledCompat(this)) {
             cleanupOverlay()
             return
         }
@@ -846,7 +846,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applySystemBarContrast(themeMode: String) {
-        val spec = LiquidThemePalette.forTheme(themeMode)
+        val spec = LiquidThemePalette.forContext(this)
         val liquidBackdrop = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(spec.surfaceStartColor, spec.windowBgColor, spec.surfaceEndColor)
@@ -866,16 +866,19 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = spec.isLightSystemBars
         }
 
-        // Sync active Liquid 3D theme immediately to Home-Screen Widget & Media Notification
-        TigerBeatsStudioWidgetProvider.refreshAllWidgets(this)
-        if (ArmacoPlaybackService.playbackSnapshot() != null) {
-            try {
-                startService(
-                    Intent(this, ArmacoPlaybackService::class.java)
-                        .setAction(ArmacoPlaybackService.ACTION_REFRESH_THEME)
-                )
-            } catch (_: Exception) {}
+        // Sync active Liquid 3D theme immediately to Home-Screen Widgets, Floating Card & Media Notification
+        CustomThemeStore.refreshAllSurfaces(this)
+    }
+
+    private fun pushCustomThemeToWebView() {
+        val customJson = CustomThemeStore.loadActiveJsonString(this)
+        val js = if (customJson.isNotEmpty()) {
+            "if(window.applyCustomStudioTheme){window.applyCustomStudioTheme(${JSONObject.quote(customJson)});}"
+        } else {
+            val baseTheme = LiquidThemePalette.currentThemeId(this)
+            "if(window.applyCustomStudioTheme){window.applyCustomStudioTheme(null);}if(window.applyStudioTheme){window.applyStudioTheme(${JSONObject.quote(baseTheme)},false);}"
         }
+        webView?.post { webView?.evaluateJavascript(js, null) }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -1069,8 +1072,10 @@ class MainActivity : AppCompatActivity() {
         BackgroundPlayCardController.onAppForegrounded(this)
         if (playbackPageReady) {
             pushGoogleUserToWebView(showToast = false)
+            pushCustomThemeToWebView()
             webView?.evaluateJavascript("if(window.refreshBgPlayControls){window.refreshBgPlayControls();}", null)
         }
+        applySystemBarContrast(LiquidThemePalette.currentThemeId(this))
         val bgAllowed = BackgroundPlayCardController.isBackgroundPlayEnabled(this)
         updateWebViewRendererPriority(
             keepAliveInBackground = bgAllowed && (webAudioActive || (roundDiscYouTube?.isPlaying() == true))
@@ -1721,7 +1726,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setSavedStudioTheme(theme: String?) {
             val clean = LiquidThemePalette.normalizeThemeId(theme)
-            getSharedPreferences(THEME_PREFS, MODE_PRIVATE).edit().putString("studio_theme", clean).apply()
+            CustomThemeStore.clearActive(this@MainActivity, switchToPresetId = clean)
             runOnUiThread { applySystemBarContrast(clean) }
         }
 
@@ -1730,6 +1735,37 @@ class MainActivity : AppCompatActivity() {
             val clean = LiquidThemePalette.normalizeThemeId(theme)
             getSharedPreferences(THEME_PREFS, MODE_PRIVATE).edit().putString("studio_theme", clean).apply()
             runOnUiThread { applySystemBarContrast(clean) }
+        }
+
+        @JavascriptInterface
+        fun openThemeStudio() {
+            runOnUiThread {
+                if (!isFinishing && trustedPage(webView?.url)) {
+                    ThemeStudioActivity.launch(this@MainActivity)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun getCustomThemeConfigJson(): String = CustomThemeStore.loadActiveJsonString(this@MainActivity)
+
+        @JavascriptInterface
+        fun saveCustomThemeConfigJson(json: String?): Boolean {
+            val parsed = CustomThemeStore.parseJson(json) ?: return false
+            CustomThemeStore.saveAndApply(this@MainActivity, parsed, enable = true)
+            runOnUiThread {
+                applySystemBarContrast(parsed.basePresetId)
+                pushCustomThemeToWebView()
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun clearCustomThemeConfig() {
+            CustomThemeStore.clearActive(this@MainActivity)
+            runOnUiThread {
+                applySystemBarContrast(LiquidThemePalette.currentThemeId(this@MainActivity))
+            }
         }
 
         @JavascriptInterface

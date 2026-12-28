@@ -1,0 +1,161 @@
+/* ============================================================================
+   TIGERBEATS STUDIO — LIVE CUSTOM THEME STUDIO OVERRIDE LAYER
+   Activates ONLY when html.tb-custom-theme-active is set.
+   All 5 bespoke original themes remain 100% untouched when inactive.
+   ============================================================================ */
+
+html.tb-custom-theme-active {
+  --tbc-primary: #00F2FE;
+  --tbc-primary-rgb: 0, 242, 254;
+  --tbc-secondary: #A855F7;
+  --tbc-secondary-rgb: 168, 85, 247;
+  --tbc-bg0: #0A1429;
+  --tbc-bg1: #03060E;
+  --tbc-surface-rgb: 16, 30, 58;
+  --tbc-glass-alpha: 0.62;
+  --tbc-blur: 22px;
+  --tbc-glow: 0.9;
+  --tbc-radius: 20px;
+  --tbc-angle: 135deg;
+  --tbc-border-alpha: 0.45;
+  --tbc-text: #F8FAFC;
+  --tbc-subtext: #CBD5E1;
+  --tbc-on-accent: #07101A;
+  --tbc-font: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --tb-radius-dock: var(--tbc-radius);
+}
+
+html.tb-custom-theme-active body {
+  background:
+    radial-gradient(62% 48% at 18% 12%, rgba(var(--tbc-primary-rgb), calc(0.24 * var(--tbc-glow))), transparent 70%),
+    radial-gradient(58% 46% at 84% 82%, rgba(var(--tbc-secondary-rgb), calc(0.22 * var(--tbc-glow))), transparent 72%),
+    linear-gradient(var(--tbc-angle), var(--tbc-bg0) 0%, var(--tbc-bg1) 100%) !important;
+  color: var(--tbc-text) !important;
+  font-family: var(--tbc-font) !important;
+}
+
+html.tb-custom-theme-active.tb-custom-no-aurora .tb-aero-backdrop,
+html.tb-custom-theme-active.tb-custom-no-aurora::before,
+html.tb-custom-theme-active.tb-custom-no-aurora::after {
+  animation: none !important;
+}
+
+html.tb-custom-theme-active .studio-panel,
+html.tb-custom-theme-active .tb-settings-shell,
+html.tb-custom-theme-active .tb-settings-section,
+html.tb-custom-theme-active #armacoThemeDock,
+html.tb-custom-theme-active .v01-player-card,
+html.tb-custom-theme-active .v01-glass-card {
+  background: rgba(var(--tbc-surface-rgb), var(--tbc-glass-alpha)) !important;
+  backdrop-filter: blur(var(--tbc-blur)) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(var(--tbc-blur)) saturate(140%) !important;
+  border-color: rgba(var(--tbc-primary-rgb), var(--tbc-border-alpha)) !important;
+  border-radius: var(--tbc-radius) !important;
+  box-shadow:
+    0 12px 34px rgba(0, 0, 0, 0.34),
+    0 0 calc(28px * var(--tbc-glow)) rgba(var(--tbc-primary-rgb), calc(0.18 * var(--tbc-glow))),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+}
+
+html.tb-custom-theme-active h1,
+html.tb-custom-theme-active h2,
+html.tb-custom-theme-active h3,
+html.tb-custom-theme-active .tb-settings-sec-title,
+html.tb-custom-theme-active #v01TrackTitle {
+  font-family: var(--tbc-font) !important;
+  color: var(--tbc-text) !important;
+}
+
+html.tb-custom-theme-active #v01TrackArtist,
+html.tb-custom-theme-active .tb-settings-sec-pill {
+  color: var(--tbc-subtext) !important;
+}
+
+html.tb-custom-theme-active #v01PlayBtn,
+html.tb-custom-theme-active .v01-play-btn,
+html.tb-custom-theme-active .btn-primary {
+  background: linear-gradient(135deg, var(--tbc-primary) 0%, var(--tbc-secondary) 100%) !important;
+  color: var(--tbc-on-accent) !important;
+  box-shadow:
+    0 8px 24px rgba(var(--tbc-primary-rgb), calc(0.35 * var(--tbc-glow))),
+    0 0 calc(22px * var(--tbc-glow)) rgba(var(--tbc-secondary-rgb), calc(0.28 * var(--tbc-glow))) !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+}
+
+html.tb-custom-theme-active .armaco-theme-chip.active,
+html.tb-custom-theme-active .v01-nav-btn.active,
+html.tb-custom-theme-active [aria-selected="true"] {
+  border-color: rgba(var(--tbc-primary-rgb), 0.78) !important;
+  box-shadow: 0 0 calc(16px * var(--tbc-glow)) rgba(var(--tbc-primary-rgb), calc(0.30 * var(--tbc-glow))) !important;
+}
+
+html.tb-custom-theme-active .tb-custom-launch-btn {
+  width: 100%;
+  margin-top: 10px;
+  min-height: 46px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--tbc-on-accent);
+  background: linear-gradient(135deg, var(--tbc-primary) 0%, var(--tbc-secondary) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 6px 20px rgba(var(--tbc-primary-rgb), 0.28);
+  cursor: pointer;
+}
+
+/* Visible launcher pill even when pure original theme is active */
+.tb-custom-launch-btn {
+  width: 100%;
+  margin-top: 10px;
+  min-height: 46px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #F8FAFC;
+  background: linear-gradient(135deg, rgba(0, 242, 254, 0.20) 0%, rgba(168, 85, 247, 0.24) 100%);
+  border: 1px solid rgba(0, 242, 254, 0.48);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.2s ease;
+}
+
+.tb-custom-launch-btn:active {
+  transform: scale(0.98);
+}
+
+html.light-theme:not(.tb-custom-theme-active) .tb-custom-launch-btn {
+  color: #500724;
+  background: linear-gradient(135deg, rgba(225, 29, 116, 0.14) 0%, rgba(251, 113, 133, 0.22) 100%);
+  border-color: rgba(225, 29, 116, 0.42);
+}
+
+#tbCustomThemeBadge {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(var(--tbc-surface-rgb, 16, 30, 58), 0.72);
+  border: 1px solid rgba(var(--tbc-primary-rgb, 0, 242, 254), 0.45);
+  color: var(--tbc-text, #F8FAFC);
+}
+
+html.tb-custom-theme-active #tbCustomThemeBadge {
+  display: flex;
+}

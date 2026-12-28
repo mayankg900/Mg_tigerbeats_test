@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +32,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -49,6 +51,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
  */
 class SystemArmacoActivity : ComponentActivity() {
 
+    private val activeThemeState = mutableStateOf<com.example.LiquidThemePalette.Spec?>(null)
+
+    override fun onResume() {
+        super.onResume()
+        activeThemeState.value = com.example.LiquidThemePalette.forContext(this)
+    }
+
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,8 +68,9 @@ class SystemArmacoActivity : ComponentActivity() {
         MGarmacSoundEngine.initializeAll(this)
         MGarmacSystemOptimizer.initialize(this)
 
-        val themeSpec = com.example.LiquidThemePalette.forContext(this)
+        activeThemeState.value = com.example.LiquidThemePalette.forContext(this)
         setContent {
+            val themeSpec = activeThemeState.value ?: com.example.LiquidThemePalette.forContext(this)
             val context = LocalContext.current
             val deviceState by AudioDeviceManager.state.collectAsStateWithLifecycle()
             val telemetry by MGarmacSystemOptimizer.telemetry.collectAsStateWithLifecycle()
@@ -152,7 +162,17 @@ class SystemArmacoActivity : ComponentActivity() {
                                         color = Color(0xFF38BDF8),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(end = 14.dp)
+                                        modifier = Modifier.padding(end = 6.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { com.example.ThemeStudioActivity.launch(context) },
+                                    modifier = Modifier.testTag("mgarmaco_theme_studio_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Palette,
+                                        contentDescription = "Customize Theme Studio",
+                                        tint = accent
                                     )
                                 }
                             },

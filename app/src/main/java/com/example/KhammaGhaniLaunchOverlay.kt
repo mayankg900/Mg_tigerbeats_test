@@ -18,8 +18,10 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.TextPaint
 import android.util.TypedValue
 import android.view.Gravity
@@ -49,6 +51,22 @@ import kotlin.random.Random
  * - Safe WindowInsets padding on inner content so it never overlaps status bars, cutouts, or nav bars
  *   on either legacy Android (API 24–34) or enforced edge-to-edge Android (API 35–36+).
  */
+internal fun areAnimatorsEnabledCompat(context: Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        ValueAnimator.areAnimatorsEnabled()
+    } else {
+        try {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) > 0f
+        } catch (_: Throwable) {
+            true
+        }
+    }
+}
+
 @SuppressLint("ViewConstructor")
 class KhammaGhaniLaunchOverlay(
     context: Context,
@@ -558,7 +576,7 @@ class KhammaGhaniLaunchOverlay(
         }
         if (clamped <= currentProgress && clamped < 1f) return
         progressAnimator?.cancel()
-        if (!ValueAnimator.areAnimatorsEnabled()) {
+        if (!areAnimatorsEnabledCompat(context)) {
             setProgressImmediate(clamped)
             return
         }

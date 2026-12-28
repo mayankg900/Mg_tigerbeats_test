@@ -16,7 +16,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
-import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.Spatializer
@@ -36,6 +35,7 @@ import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
 import androidx.annotation.OptIn
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -133,7 +133,7 @@ class ArmacoPlaybackService : Service() {
     private var crossfadeGainMultiplier = 1f
     private var hasAudioFocus = false
     private var pausedByTransientFocus = false
-    private var audioFocusRequest: AudioFocusRequest? = null
+    private var audioFocusRequest: Any? = null
     private var volumeFadeRunnable: Runnable? = null
     private var duckFadeRunnable: Runnable? = null
     private var crossfadeRunnable: Runnable? = null
@@ -1349,19 +1349,11 @@ class ArmacoPlaybackService : Service() {
         val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
         return try {
             val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(
-                        android.media.AudioAttributes.Builder()
-                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
-                    .setAcceptsDelayedFocusGain(true)
-                    .setWillPauseWhenDucked(false)
-                    .setOnAudioFocusChangeListener(unifiedAudioFocusListener, mainHandler)
-                    .build()
-                    .also { audioFocusRequest = it }
-                am.requestAudioFocus(req)
+                val req = audioFocusRequest ?: AudioFocusApi26.buildRequest(
+                    unifiedAudioFocusListener,
+                    mainHandler
+                ).also { audioFocusRequest = it }
+                AudioFocusApi26.request(am, req)
             } else {
                 @Suppress("DEPRECATION")
                 am.requestAudioFocus(
@@ -1389,12 +1381,38 @@ class ArmacoPlaybackService : Service() {
         val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+                audioFocusRequest?.let { AudioFocusApi26.abandon(am, it) }
             } else {
                 @Suppress("DEPRECATION")
                 am.abandonAudioFocus(unifiedAudioFocusListener)
             }
         } catch (_: Throwable) {}
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private object AudioFocusApi26 {
+        fun buildRequest(
+            listener: AudioManager.OnAudioFocusChangeListener,
+            handler: Handler
+        ): android.media.AudioFocusRequest =
+            android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAcceptsDelayedFocusGain(true)
+                .setWillPauseWhenDucked(false)
+                .setOnAudioFocusChangeListener(listener, handler)
+                .build()
+
+        fun request(am: AudioManager, req: Any): Int =
+            am.requestAudioFocus(req as android.media.AudioFocusRequest)
+
+        fun abandon(am: AudioManager, req: Any) {
+            am.abandonAudioFocusRequest(req as android.media.AudioFocusRequest)
+        }
     }
 
     private fun cancelDuckFade() {
