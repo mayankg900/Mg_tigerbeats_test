@@ -11,8 +11,6 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -28,9 +26,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
-import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
@@ -39,17 +35,13 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
-import kotlin.random.Random
 
 /**
- * Full-bleed Game Booster-style cinematic action opening overlay featuring:
- * - Theme-matched dynamic energy backdrop, diagonal booster slashes, and rotating turbo rings
- * - Realistic brushed 24k royal gold Rajputana mustache blended seamlessly with PorterDuff SCREEN
- * - Bundled calligraphy rendering for Hindi ("खम्मा घणी") and English ("Khamma Ghani") in royal gold
- * - Safe WindowInsets padding on inner content so it never overlaps status bars, cutouts, or nav bars
- *   on either legacy Android (API 24–34) or enforced edge-to-edge Android (API 35–36+).
+ * Checks whether system animator transitions are enabled on API 24–36+ devices.
  */
 internal fun areAnimatorsEnabledCompat(context: Context): Boolean {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -67,6 +59,22 @@ internal fun areAnimatorsEnabledCompat(context: Context): Boolean {
     }
 }
 
+/**
+ * Single flagship theme-matched opening screen rendered at t = 0 ms directly inside MainActivity.
+ * Visual architecture:
+ * - Full-bleed dark obsidian stage tinted subtly (10%) with the active theme's window background
+ * - Subtle full-bleed active theme hero artwork (24–28% visibility) with 3-stop radial vignette
+ * - Stage 1 (0–900 ms): 2:1 isometric diamond grid, corner crosshairs, volumetric light prism beam,
+ *   and slowly rotating concentric radial audio-meter tick ring
+ * - Stage 2 (350–1250 ms): Circular brushed-chrome MG Crown emblem with 1.5dp chrome-accent rim,
+ *   dual-tone left/right outer aura, and sweeping metallic specular glint
+ * - Stage 3 (680–1600 ms): Metallic gradient "TIGERBEATS" wordmark & "MGarmac-o EDITION" subtitle
+ * - Stage 4 (450–2400 ms): Borderless 3-layer Hanning-windowed cubic-Bezier liquid acoustic wave
+ *   (zero dark card, zero rectangular border)
+ *
+ * Zero heap allocations occur inside onDraw() — all Paint, Path, Shader, Matrix, RectF, and sample
+ * buffers are pre-allocated in fields or onSizeChanged() for locked 60–120 FPS rendering.
+ */
 @SuppressLint("ViewConstructor")
 class KhammaGhaniLaunchOverlay(
     context: Context,
@@ -75,22 +83,23 @@ class KhammaGhaniLaunchOverlay(
     private val onRetryRequested: (() -> Unit)? = null
 ) : FrameLayout(context) {
 
-    private val isRoyalGold: Boolean = themeSpec.id == "gold"
-    private val primaryRimColor: Int = if (isRoyalGold) GOLD_MID else themeSpec.accentColor
-    private val brightTextColor: Int = if (isRoyalGold) Color.parseColor("#FFF0BE") else themeSpec.badgeTextColor
+    private val primaryColor: Int = themeSpec.accentColor
+    private val secondaryColor: Int = themeSpec.secondaryAccentColor
+    private val deepStageColor: Int = computeDeepStageColor(themeSpec)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val stageView: BoosterStageView
-    private var mustacheView: RoyalMustacheView? = null
-    private var metallicCrestView: MetallicCrestView? = null
-    private val innerContent: LinearLayout
+    private val stageView: FlagshipStageView
+    private val innerContent: FrameLayout
+    private val bottomArea: LinearLayout
     private val statusLabel: TextView
     private val percentLabel: TextView
-    private val waveformSheetView: AcousticWaveformSheetView
+    private val progressTrack: HairlineProgressView
     private val recoveryRow: LinearLayout
     private val reloadBtn: TextView
     private val openNowBtn: TextView
+
     private var currentProgress: Float = 0.04f
     private var progressAnimator: ValueAnimator? = null
+    private var introAnimator: ValueAnimator? = null
     private var ambientAnimator: ValueAnimator? = null
     private var released = false
     private var allowTapSkip = false
@@ -99,7 +108,7 @@ class KhammaGhaniLaunchOverlay(
     private val allowSkipRunnable = Runnable { allowTapSkip = true }
     private val slowLoadRecoveryRunnable = Runnable {
         if (!released && !errorShown && currentProgress < 0.99f) {
-            statusLabel.text = "Taking longer than usual — you can reload or enter now"
+            statusLabel.text = "Taking longer than usual — reload or enter now"
             statusLabel.setTextColor(Color.parseColor("#FDE68A"))
             showRecoveryControls()
         }
@@ -108,297 +117,67 @@ class KhammaGhaniLaunchOverlay(
     init {
         isClickable = true
         isFocusable = true
-        setBackgroundColor(computeDeepStageColor(themeSpec))
+        setBackgroundColor(deepStageColor)
 
-        // Full-bleed edge-to-edge backdrop canvas (no system bar gap on API 24–36)
-        stageView = BoosterStageView(context, themeSpec).apply {
+        val displayTypeface = loadFontSafe(R.font.space_grotesk, Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD))
+        val subtitleTypeface = loadFontSafe(R.font.space_grotesk, Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL))
+        val monoTypeface = loadFontSafe(R.font.jetbrains_mono, Typeface.MONOSPACE)
+
+        // Full-bleed edge-to-edge flagship canvas stage (behind status & navigation bars)
+        stageView = FlagshipStageView(
+            context = context,
+            spec = themeSpec,
+            deepStageColor = deepStageColor,
+            wordmarkTypeface = displayTypeface,
+            subtitleTypeface = subtitleTypeface
+        ).apply {
+            contentDescription = "TigerBeats Studio flagship opening stage"
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         }
         addView(stageView)
 
-        // Safe inner container receives system bar + cutout insets so nothing ever overlaps
-        innerContent = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+        // Safe inset-padded overlay chrome (SKIP button + minimal borderless bottom status/recovery)
+        innerContent = FrameLayout(context).apply {
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-            setPadding(dp(22), dp(24), dp(22), dp(22))
+            setPadding(dp(20), dp(14), dp(20), dp(20))
         }
 
-        val hindiTypeface = loadFontSafe(R.font.rozha_one, Typeface.SERIF)
-        val scriptTypeface = loadFontSafe(R.font.great_vibes, Typeface.create(Typeface.SERIF, Typeface.ITALIC))
-        val editorialTypeface = loadFontSafe(R.font.bebas_neue, Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD))
-        val displayTypeface = loadFontSafe(R.font.space_grotesk, Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD))
-        val monoTypeface = loadFontSafe(R.font.jetbrains_mono, Typeface.MONOSPACE)
-
-        // Top row: compact Game Booster badge + accessible 48dp SKIP control
-        val topRow = FrameLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        }
-
-        val boostPill = TextView(context).apply {
-            text = if (isRoyalGold) "MGarmac-o TURBO" else themeSpec.displayLabel.uppercase()
-            typeface = monoTypeface
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            letterSpacing = 0.16f
-            setTextColor(brightTextColor)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(99).toFloat()
-                setColor(ColorUtils.setAlphaComponent(themeSpec.accentColor, 52))
-                setStroke(dp(1), ColorUtils.setAlphaComponent(primaryRimColor, 175))
-            }
-            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL)
-        }
-
+        // Top-right accessible 48dp SKIP control (discreet glass pill matching active theme rim)
         val skipBtn = TextView(context).apply {
             text = "SKIP ›"
             typeface = displayTypeface
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             letterSpacing = 0.14f
             gravity = Gravity.CENTER
             contentDescription = "Skip launch intro"
             minimumHeight = dp(48)
             minimumWidth = dp(72)
-            setPadding(dp(14), 0, dp(14), 0)
-            setTextColor(if (isRoyalGold) Color.parseColor("#F8E7B9") else Color.parseColor("#F3F6FB"))
+            setPadding(dp(16), 0, dp(16), 0)
+            setTextColor(Color.argb(230, 241, 245, 249))
             background = GradientDrawable().apply {
                 cornerRadius = dp(99).toFloat()
-                setColor(Color.argb(110, 12, 14, 20))
-                setStroke(dp(1), ColorUtils.setAlphaComponent(primaryRimColor, 145))
+                setColor(Color.argb(92, 6, 8, 14))
+                setStroke(dp(1), ColorUtils.setAlphaComponent(primaryColor, 118))
             }
-            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, dp(48), Gravity.END or Gravity.CENTER_VERTICAL)
+            layoutParams = LayoutParams(
+                LayoutParams.WRAP_CONTENT,
+                dp(48),
+                Gravity.TOP or Gravity.END
+            )
             setOnClickListener { triggerSkip() }
         }
-        topRow.addView(boostPill)
-        topRow.addView(skipBtn)
-        innerContent.addView(topRow)
+        innerContent.addView(skipBtn)
 
-        // Top flexible spacer
-        innerContent.addView(View(context).apply {
-            layoutParams = LinearLayout.LayoutParams(1, 0, 1f)
-        })
-
-        // Brand kicker
-        val kicker = TextView(context).apply {
-            text = "TIGERBEATS STUDIO · MG EDITION"
-            typeface = displayTypeface
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            letterSpacing = 0.24f
-            gravity = Gravity.CENTER
-            setTextColor(if (isRoyalGold) Color.parseColor("#F5DF9D") else brightTextColor)
-            alpha = 0f
-            translationY = dp(-12).toFloat()
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
-        }
-        innerContent.addView(kicker)
-
-        val animatedHeroes = mutableListOf<View>()
-        if (isRoyalGold) {
-            // Realistic 24k Royal Gold Mustache hero emblem (Exclusive to Royal Gold)
-            val mView = RoyalMustacheView(context, themeSpec).apply {
-                alpha = 0f
-                scaleX = 0.72f
-                scaleY = 0.72f
-                contentDescription = "Royal gold mustache emblem"
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(168)
-                ).apply {
-                    topMargin = dp(2)
-                    bottomMargin = dp(4)
-                }
-            }
-            mustacheView = mView
-            innerContent.addView(mView)
-
-            // Royal ornamental gold divider with center diamond
-            val divider = RoyalDividerView(context, GOLD_MID, GOLD_BRIGHT).apply {
-                alpha = 0f
-                scaleX = 0.2f
-                layoutParams = LinearLayout.LayoutParams(dp(236), dp(20)).apply {
-                    bottomMargin = dp(8)
-                }
-            }
-            innerContent.addView(divider)
-
-            // Hindi Calligraphy: खम्मा घणी (Exclusive to Royal Gold)
-            val hindiGreeting = GoldCalligraphyTextView(
-                context = context,
-                label = "खम्मा घणी",
-                fontFace = hindiTypeface,
-                textSp = 44f,
-                letterGap = 0.03f,
-                gradientColors = intArrayOf(
-                    Color.parseColor("#FFF9DF"),
-                    Color.parseColor("#FFD86B"),
-                    Color.parseColor("#D9931B"),
-                    Color.parseColor("#FFE89A")
-                ),
-                glowColor = Color.parseColor("#B46B08")
-            ).apply {
-                alpha = 0f
-                translationY = dp(18).toFloat()
-                scaleX = 0.90f
-                scaleY = 0.90f
-                contentDescription = "खम्मा घणी"
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    topMargin = dp(2)
-                    bottomMargin = dp(2)
-                }
-            }
-            innerContent.addView(hindiGreeting)
-
-            // English Calligraphy: Khamma Ghani (Exclusive to Royal Gold)
-            val engGreeting = GoldCalligraphyTextView(
-                context = context,
-                label = "Khamma Ghani",
-                fontFace = scriptTypeface,
-                textSp = 38f,
-                letterGap = 0.02f,
-                gradientColors = intArrayOf(
-                    Color.parseColor("#FFFDF5"),
-                    Color.parseColor("#FBE3A1"),
-                    Color.parseColor("#E1AE41"),
-                    Color.parseColor("#FFF0C2")
-                ),
-                glowColor = themeSpec.accentColor
-            ).apply {
-                alpha = 0f
-                translationY = dp(14).toFloat()
-                contentDescription = "Khamma Ghani"
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = dp(10)
-                }
-            }
-            innerContent.addView(engGreeting)
-
-            val tagline = TextView(context).apply {
-                text = "ROYAL SOUND · FEEL EVERY BEAT"
-                typeface = monoTypeface
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                letterSpacing = 0.22f
-                gravity = Gravity.CENTER
-                setTextColor(ColorUtils.setAlphaComponent(Color.parseColor("#F3E1B2"), 205))
-                alpha = 0f
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            }
-            innerContent.addView(tagline)
-            animatedHeroes.addAll(listOf(mView, divider, hindiGreeting, engGreeting, tagline))
-        } else {
-            // Sculpted 3D metallic MG Tiger crest (full clarity, floating with no flat 2D border)
-            val crestSizeDp = (min(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels) / resources.displayMetrics.density * 0.56f)
-                .toInt()
-                .coerceIn(176, 232)
-            val crestView = MetallicCrestView(context, themeSpec).apply {
-                alpha = 0f
-                scaleX = 0.78f
-                scaleY = 0.78f
-                contentDescription = "TigerBeats MG 3D Metallic Logo"
-                layoutParams = LinearLayout.LayoutParams(dp(crestSizeDp), dp(crestSizeDp)).apply {
-                    topMargin = dp(4)
-                    bottomMargin = dp(10)
-                }
-            }
-            metallicCrestView = crestView
-            innerContent.addView(crestView)
-
-            val divider = RoyalDividerView(context, themeSpec.accentColor, themeSpec.secondaryAccentColor).apply {
-                alpha = 0f
-                scaleX = 0.2f
-                layoutParams = LinearLayout.LayoutParams(dp(220), dp(18)).apply {
-                    bottomMargin = dp(14)
-                }
-            }
-            innerContent.addView(divider)
-
-            val headline = TextView(context).apply {
-                text = "TIGERBEATS STUDIO"
-                typeface = displayTypeface
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
-                letterSpacing = 0.16f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                setShadowLayer(18f, 0f, 6f, ColorUtils.setAlphaComponent(Color.BLACK, 200))
-                alpha = 0f
-                translationY = dp(16).toFloat()
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(6) }
-            }
-            innerContent.addView(headline)
-
-            val editionTitle = TextView(context).apply {
-                text = themeSpec.displayLabel.uppercase()
-                typeface = monoTypeface
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                letterSpacing = 0.24f
-                gravity = Gravity.CENTER
-                setTextColor(themeSpec.accentColor)
-                setShadowLayer(14f, 0f, 2f, ColorUtils.setAlphaComponent(themeSpec.accentColor, 150))
-                alpha = 0f
-                translationY = dp(12).toFloat()
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(8) }
-            }
-            innerContent.addView(editionTitle)
-
-            val tagline = TextView(context).apply {
-                text = "MGarmac-o · 32-BIT SPATIAL AUDIO"
-                typeface = monoTypeface
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                letterSpacing = 0.20f
-                gravity = Gravity.CENTER
-                setTextColor(ColorUtils.setAlphaComponent(Color.parseColor("#F1F5F9"), 215))
-                alpha = 0f
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            }
-            innerContent.addView(tagline)
-            animatedHeroes.addAll(listOf(crestView, divider, headline, editionTitle, tagline))
-        }
-
-        // Bottom flexible spacer
-        innerContent.addView(View(context).apply {
-            layoutParams = LinearLayout.LayoutParams(1, 0, 1.05f)
-        })
-
-        // Game Booster bottom telemetry module
-        val telemetryBox = LinearLayout(context).apply {
+        // Minimal borderless bottom status area (NO card, NO box, NO heavy border)
+        bottomArea = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            alpha = 0f
-            translationY = dp(14).toFloat()
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.argb(158, 10, 11, 16))
-                setStroke(dp(1), ColorUtils.setAlphaComponent(primaryRimColor, 120))
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                bottomMargin = dp(8)
-            }
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LayoutParams(
+                LayoutParams.MATCH_PARENT,
+                LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            )
+            setPadding(dp(10), 0, dp(10), dp(6))
         }
 
         val statusRow = LinearLayout(context).apply {
@@ -407,39 +186,39 @@ class KhammaGhaniLaunchOverlay(
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
+            ).apply { bottomMargin = dp(6) }
         }
         statusLabel = TextView(context).apply {
             text = "Starting TigerBeats Studio…"
             typeface = monoTypeface
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             letterSpacing = 0.08f
-            setTextColor(if (isRoyalGold) Color.parseColor("#F8E8BA") else Color.parseColor("#E2E8F0"))
+            setTextColor(Color.argb(196, 226, 232, 240))
+            maxLines = 1
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         percentLabel = TextView(context).apply {
             text = "4%"
-            typeface = displayTypeface
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTextColor(if (isRoyalGold) GOLD_BRIGHT else themeSpec.secondaryAccentColor)
+            typeface = monoTypeface
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            letterSpacing = 0.06f
+            setTextColor(ColorUtils.setAlphaComponent(secondaryColor, 235))
         }
         statusRow.addView(statusLabel)
         statusRow.addView(percentLabel)
 
-        waveformSheetView = AcousticWaveformSheetView(
+        progressTrack = HairlineProgressView(
             context = context,
-            accentColor = if (isRoyalGold) GOLD_MID else themeSpec.accentColor,
-            secondaryColor = if (isRoyalGold) GOLD_BRIGHT else themeSpec.secondaryAccentColor,
-            highlightColor = if (isRoyalGold) Color.parseColor("#FFFDF0") else Color.WHITE
+            startColor = primaryColor,
+            endColor = secondaryColor
         ).apply {
-            contentDescription = "Audio waveform loading sheet"
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(68)
+                dp(3)
             )
         }
 
-        // Real recovery bar shown automatically if loading stalls (>5s) or hits a WebView error
+        // Real recovery bar shown automatically only if loading stalls (>5.5s) or hits a WebView error
         recoveryRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -448,7 +227,7 @@ class KhammaGhaniLaunchOverlay(
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
+            ).apply { topMargin = dp(12) }
         }
         reloadBtn = TextView(context).apply {
             text = "RELOAD STUDIO"
@@ -461,14 +240,14 @@ class KhammaGhaniLaunchOverlay(
             setTextColor(Color.parseColor("#04101F"))
             background = GradientDrawable().apply {
                 cornerRadius = dp(14).toFloat()
-                setColor(primaryRimColor)
+                setColor(primaryColor)
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(8) }
             setOnClickListener {
                 errorShown = false
                 hideRecoveryControls()
                 statusLabel.text = "Reloading Studio…"
-                statusLabel.setTextColor(if (isRoyalGold) Color.parseColor("#F8E8BA") else Color.parseColor("#E2E8F0"))
+                statusLabel.setTextColor(Color.argb(196, 226, 232, 240))
                 setProgressImmediate(0.10f)
                 onRetryRequested?.invoke()
                 mainHandler.removeCallbacks(slowLoadRecoveryRunnable)
@@ -486,8 +265,8 @@ class KhammaGhaniLaunchOverlay(
             setTextColor(Color.parseColor("#F8FAFC"))
             background = GradientDrawable().apply {
                 cornerRadius = dp(14).toFloat()
-                setColor(Color.argb(150, 20, 24, 34))
-                setStroke(dp(1), ColorUtils.setAlphaComponent(primaryRimColor, 155))
+                setColor(Color.argb(140, 14, 18, 28))
+                setStroke(dp(1), ColorUtils.setAlphaComponent(primaryColor, 150))
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
             setOnClickListener { triggerSkip() }
@@ -495,19 +274,20 @@ class KhammaGhaniLaunchOverlay(
         recoveryRow.addView(reloadBtn)
         recoveryRow.addView(openNowBtn)
 
-        telemetryBox.addView(statusRow)
-        telemetryBox.addView(waveformSheetView)
-        telemetryBox.addView(recoveryRow)
-        innerContent.addView(telemetryBox)
-
+        bottomArea.addView(statusRow)
+        bottomArea.addView(progressTrack)
+        bottomArea.addView(recoveryRow)
+        innerContent.addView(bottomArea)
         addView(innerContent)
 
-        // Apply safe insets only to innerContent so full-bleed stage fills behind bars on API 24–36
+        // Apply safe insets only to chrome so stage fills behind bars & cutouts on API 24–36+
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
-            val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val safe = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
             innerContent.setPadding(
                 safe.left + dp(20),
-                safe.top + dp(14),
+                safe.top + dp(12),
                 safe.right + dp(20),
                 safe.bottom + dp(18)
             )
@@ -517,58 +297,53 @@ class KhammaGhaniLaunchOverlay(
             if (allowTapSkip) triggerSkip()
         }
 
-        // Load photorealistic hero backdrop for non-Gold themes + crisp 3D metallic crest, or mustache for Royal Gold
-        if (isRoyalGold) {
-            decodeMustacheBitmapAsync()
-        } else {
-            decodeMetallicCrestAsync()
-            decodeHeroBackdropAsync()
-        }
+        // Decode active theme backdrop and circular brushed-chrome MG Crown emblem asynchronously
+        decodeHeroBackdropAsync()
+        decodeMetallicCrestAsync()
 
-        // Staggered Game Booster action entrance choreography
-        kicker.animate().alpha(1f).translationY(0f).setStartDelay(80L).setDuration(360L)
-            .setInterpolator(DecelerateInterpolator()).start()
-        animatedHeroes[0].animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(60L).setDuration(560L)
-            .setInterpolator(OvershootInterpolator(1.35f)).start()
-        animatedHeroes[1].animate().alpha(1f).scaleX(1f).setStartDelay(240L).setDuration(420L)
-            .setInterpolator(DecelerateInterpolator()).start()
-        animatedHeroes[2].animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setStartDelay(300L).setDuration(500L)
-            .setInterpolator(OvershootInterpolator(1.08f)).start()
-        animatedHeroes[3].animate().alpha(1f).translationY(0f).setStartDelay(440L).setDuration(480L)
-            .setInterpolator(DecelerateInterpolator()).start()
-        animatedHeroes[4].animate().alpha(1f).setStartDelay(580L).setDuration(380L).start()
-        telemetryBox.animate().alpha(1f).translationY(0f).setStartDelay(160L).setDuration(380L)
-            .setInterpolator(DecelerateInterpolator()).start()
-
-        startAnimations()
+        // Start 4-stage flagship choreography (or settle immediately under reduced motion)
+        startChoreography()
         setProgressImmediate(0.04f)
         mainHandler.postDelayed(allowSkipRunnable, 220L)
         mainHandler.postDelayed(slowLoadRecoveryRunnable, 5500L)
     }
 
-    private fun startAnimations() {
+    private fun startChoreography() {
+        if (!areAnimatorsEnabledCompat(context)) {
+            stageView.introMs = INTRO_TOTAL_MS
+            stageView.ambientPhase = 0.18f
+            stageView.invalidate()
+            return
+        }
+
+        introAnimator = ValueAnimator.ofFloat(0f, INTRO_TOTAL_MS).apply {
+            duration = INTRO_TOTAL_MS.toLong()
+            interpolator = LinearInterpolator()
+            addUpdateListener { anim ->
+                stageView.introMs = anim.animatedValue as Float
+            }
+            start()
+        }
+
         ambientAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 2800L
+            duration = 4600L
             repeatCount = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
             addUpdateListener { anim ->
-                val v = anim.animatedValue as Float
-                stageView.phase = v
-                mustacheView?.shimmerPhase = v
-                metallicCrestView?.shimmerPhase = v
-                waveformSheetView.phase = v
+                stageView.ambientPhase = anim.animatedValue as Float
+                stageView.invalidate()
             }
             start()
         }
     }
 
-    /** Updates the loading progress bar and stage label from REAL Chromium/Studio boot milestones. */
+    /** Updates the loading progress line and stage label from real Chromium/Studio boot milestones. */
     fun updateLoadProgress(percent: Int, stageText: String) {
         if (released) return
         val clamped = percent.coerceIn(0, 100) / 100f
         if (!errorShown) {
             statusLabel.text = stageText
-            statusLabel.setTextColor(if (isRoyalGold) Color.parseColor("#F8E8BA") else Color.parseColor("#E2E8F0"))
+            statusLabel.setTextColor(Color.argb(196, 226, 232, 240))
         }
         if (clamped >= 1f) {
             mainHandler.removeCallbacks(slowLoadRecoveryRunnable)
@@ -602,7 +377,7 @@ class KhammaGhaniLaunchOverlay(
 
     private fun setProgressImmediate(p: Float) {
         currentProgress = p.coerceIn(0f, 1f)
-        waveformSheetView.progress = currentProgress
+        progressTrack.progress = currentProgress
         stageView.bootProgress = currentProgress
         percentLabel.text = "${(currentProgress * 100f).toInt().coerceIn(0, 100)}%"
     }
@@ -610,34 +385,17 @@ class KhammaGhaniLaunchOverlay(
     private fun showRecoveryControls() {
         if (recoveryRow.visibility == View.VISIBLE) return
         recoveryRow.visibility = View.VISIBLE
-        recoveryRow.animate().alpha(1f).setDuration(200L).start()
+        if (areAnimatorsEnabledCompat(context)) {
+            recoveryRow.animate().alpha(1f).setDuration(200L).start()
+        } else {
+            recoveryRow.alpha = 1f
+        }
     }
 
     private fun hideRecoveryControls() {
         recoveryRow.animate().cancel()
         recoveryRow.alpha = 0f
         recoveryRow.visibility = View.GONE
-    }
-
-    private fun decodeMustacheBitmapAsync() {
-        Thread {
-            val bmp = try {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-                BitmapFactory.decodeResource(resources, R.drawable.img_royal_gold_mustache_1797678776702, opts)
-            } catch (_: Throwable) {
-                null
-            }
-            if (bmp != null) {
-                mainHandler.post {
-                    val mv = mustacheView
-                    if (!released && mv != null) {
-                        mv.setMustacheBitmap(bmp)
-                    } else {
-                        runCatching { bmp.recycle() }
-                    }
-                }
-            }
-        }.apply { isDaemon = true }.start()
     }
 
     private fun decodeMetallicCrestAsync() {
@@ -653,9 +411,8 @@ class KhammaGhaniLaunchOverlay(
             }
             if (bmp != null) {
                 mainHandler.post {
-                    val cv = metallicCrestView
-                    if (!released && cv != null) {
-                        cv.setCrestBitmap(bmp)
+                    if (!released) {
+                        stageView.setCrestBitmap(bmp)
                     } else {
                         runCatching { bmp.recycle() }
                     }
@@ -668,14 +425,17 @@ class KhammaGhaniLaunchOverlay(
         val resId = when (themeSpec.id) {
             "obsidian-fury-armaco" -> R.drawable.img_lambo_aurora_uhd_master_1797129485244
             "dark" -> R.drawable.img_bg_obsidian_studio_uhd_1797128053030
+            "gold" -> R.drawable.img_royal_gold_heritage_1796756535640
             "violet" -> R.drawable.img_bg_aurora_waterfall_uhd_1797128054177
             "light" -> R.drawable.creamy_pink_mix_1797838836859
-            else -> 0
+            else -> R.drawable.img_lambo_aurora_uhd_master_1797129485244
         }
-        if (resId == 0) return
         Thread {
             val bmp = try {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                val opts = BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                    inSampleSize = 2
+                }
                 BitmapFactory.decodeResource(resources, resId, opts)
             } catch (_: Throwable) {
                 null
@@ -703,17 +463,14 @@ class KhammaGhaniLaunchOverlay(
         mainHandler.removeCallbacksAndMessages(null)
         progressAnimator?.cancel()
         progressAnimator = null
+        introAnimator?.cancel()
+        introAnimator = null
         ambientAnimator?.cancel()
         ambientAnimator = null
         animate().cancel()
         recoveryRow.animate().cancel()
         innerContent.animate().cancel()
-        for (i in 0 until innerContent.childCount) {
-            innerContent.getChildAt(i)?.animate()?.cancel()
-        }
-        mustacheView?.releaseBitmap()
-        metallicCrestView?.releaseBitmap()
-        stageView.releaseBackdropBitmap()
+        stageView.releaseBitmaps()
     }
 
     override fun onDetachedFromWindow() {
@@ -732,590 +489,17 @@ class KhammaGhaniLaunchOverlay(
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun computeDeepStageColor(spec: LiquidThemePalette.Spec): Int {
-        // Keep the opening action scene richly dark so royal 24k gold gleams in every theme
-        return if (spec.isLightSystemBars) Color.parseColor("#180A12") else spec.windowBgColor
+        val tintBase = if (spec.isLightSystemBars) Color.parseColor("#1D0812") else spec.windowBgColor
+        return ColorUtils.blendARGB(Color.BLACK, tintBase, 0.10f)
     }
 
     /**
-     * Full-bleed Game Booster arena backdrop: radial power glow, diagonal speed slashes,
-     * counter-rotating turbo telemetry arcs, shockwave pulse, and rising golden embers.
+     * Minimalist borderless hairline progress bar tinted with the active theme gradient.
      */
-    private class BoosterStageView(
+    private class HairlineProgressView(
         context: Context,
-        private val spec: LiquidThemePalette.Spec
-    ) : View(context) {
-
-        var phase: Float = 0f
-            set(value) {
-                field = value
-                invalidate()
-            }
-
-        var bootProgress: Float = 0f
-
-        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val backdropPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            alpha = 185
-        }
-        private val backdropRect = RectF()
-        private var backdropBmp: Bitmap? = null
-        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-        }
-        private val slashPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val sparkPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val arcRect = RectF()
-        private val isGold = spec.id == "gold"
-        private val primaryGlow = if (isGold) GOLD_MID else spec.accentColor
-        private val brightGlow = if (isGold) GOLD_BRIGHT else spec.secondaryAccentColor
-        private val accentColor = if (spec.isLightSystemBars) Color.parseColor("#F43F85") else spec.accentColor
-        private val deepBg = if (spec.isLightSystemBars) Color.parseColor("#11172B") else spec.windowBgColor
-        private val midBg = if (spec.isLightSystemBars) Color.parseColor("#1E2846") else ColorUtils.blendARGB(spec.surfaceStartColor, Color.BLACK, 0.25f)
-
-        private val embers = Array(32) { i ->
-            val rng = Random(i * 97 + 13)
-            floatArrayOf(
-                rng.nextFloat(),                  // x norm
-                rng.nextFloat(),                  // y start norm
-                0.18f + rng.nextFloat() * 0.42f,  // speed
-                1.4f + rng.nextFloat() * 2.8f,    // radius dp
-                rng.nextFloat()                   // gold vs accent tint
-            )
-        }
-
-        private var slashGoldShader: LinearGradient? = null
-        private var slashAccentShader: LinearGradient? = null
-        private val slashMatrix = Matrix()
-        private var glowShader: RadialGradient? = null
-        private val glowMatrix = Matrix()
-        private var halfBandPx: Float = 0f
-
-        fun setBackdropBitmap(bmp: Bitmap) {
-            backdropBmp = bmp
-            invalidate()
-        }
-
-        fun releaseBackdropBitmap() {
-            val old = backdropBmp
-            backdropBmp = null
-            if (old != null && !old.isRecycled) runCatching { old.recycle() }
-        }
-
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            if (w <= 0 || h <= 0) return
-            val wf = w.toFloat()
-            val hf = h.toFloat()
-            val density = resources.displayMetrics.density
-            val minDim = min(wf, hf)
-            halfBandPx = 34f * density
-            bgPaint.shader = LinearGradient(
-                0f, 0f, wf, hf,
-                intArrayOf(deepBg, midBg, Color.parseColor("#0A0A0D")),
-                floatArrayOf(0f, 0.48f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            vignettePaint.shader = LinearGradient(
-                0f, 0f, 0f, hf,
-                intArrayOf(
-                    ColorUtils.setAlphaComponent(deepBg, 155),
-                    ColorUtils.setAlphaComponent(deepBg, 72),
-                    ColorUtils.setAlphaComponent(deepBg, 148),
-                    Color.parseColor("#0D0D0D")
-                ),
-                floatArrayOf(0f, 0.34f, 0.72f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            slashGoldShader = LinearGradient(
-                0f, -halfBandPx, 0f, halfBandPx,
-                intArrayOf(Color.TRANSPARENT, primaryGlow, Color.TRANSPARENT),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            slashAccentShader = LinearGradient(
-                0f, -halfBandPx, 0f, halfBandPx,
-                intArrayOf(Color.TRANSPARENT, accentColor, Color.TRANSPARENT),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            glowShader = RadialGradient(
-                0f, 0f, (minDim * 0.58f).coerceAtLeast(1f),
-                intArrayOf(
-                    ColorUtils.setAlphaComponent(primaryGlow, 90),
-                    ColorUtils.setAlphaComponent(accentColor, 44),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.48f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return
-            val cx = w * 0.5f
-            val cy = h * 0.40f
-            val density = resources.displayMetrics.density
-            val minDim = min(w, h)
-
-            canvas.drawRect(0f, 0f, w, h, bgPaint)
-
-            val bmp = backdropBmp
-            if (bmp != null && !bmp.isRecycled) {
-                val bmpRatio = bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat()
-                val viewRatio = w / h
-                val dstW: Float
-                val dstH: Float
-                if (bmpRatio > viewRatio) {
-                    dstH = h
-                    dstW = h * bmpRatio
-                } else {
-                    dstW = w
-                    dstH = w / bmpRatio
-                }
-                val left = (w - dstW) * 0.5f
-                val top = (h - dstH) * 0.25f
-                backdropRect.set(left, top, left + dstW, top + dstH)
-                canvas.drawBitmap(bmp, null, backdropRect, backdropPaint)
-                canvas.drawRect(0f, 0f, w, h, vignettePaint)
-            }
-
-            // Diagonal Game Booster speed slashes sweeping across the arena
-            val slashShift = (bootProgress * 0.55f + phase * 0.25f) % 1f
-            canvas.save()
-            canvas.rotate(-22f, cx, cy)
-            for (i in 0 until 3) {
-                val bandY = ((slashShift + i * 0.34f) % 1f) * (h * 1.4f) - h * 0.2f
-                val alpha = (28 + (1f - kotlin.math.abs(i - 1) * 0.45f) * 32).toInt().coerceIn(10, 62)
-                val activeShader = if (i % 2 == 0) slashGoldShader else slashAccentShader
-                if (activeShader != null) {
-                    slashMatrix.setTranslate(0f, bandY)
-                    activeShader.setLocalMatrix(slashMatrix)
-                    slashPaint.shader = activeShader
-                    slashPaint.alpha = alpha
-                    canvas.drawRect(-w * 0.5f, bandY - halfBandPx, w * 1.5f, bandY + halfBandPx, slashPaint)
-                }
-            }
-            slashPaint.alpha = 255
-            canvas.restore()
-
-            // Central aura behind emblem
-            val pulse = 0.90f + 0.14f * sin(phase * 2.0 * PI).toFloat()
-            glowShader?.let { shader ->
-                glowMatrix.setScale(pulse, pulse)
-                glowMatrix.postTranslate(cx, cy)
-                shader.setLocalMatrix(glowMatrix)
-                glowPaint.shader = shader
-                canvas.drawCircle(cx, cy, minDim * 0.58f * pulse, glowPaint)
-            }
-
-            // Expanding Game Booster shockwave pulse
-            val shockProg = (bootProgress * 1.6f).coerceAtMost(1f)
-            if (shockProg > 0.02f && shockProg < 0.98f) {
-                val shockR = minDim * (0.12f + 0.52f * shockProg)
-                ringPaint.strokeWidth = (3.5f * (1f - shockProg) + 0.8f) * density
-                ringPaint.color = ColorUtils.setAlphaComponent(brightGlow, ((1f - shockProg) * 165).toInt())
-                canvas.drawCircle(cx, cy, shockR, ringPaint)
-            }
-
-            // Counter-rotating turbo arc rings
-            val outerR = minDim * 0.42f
-            val innerR = minDim * 0.34f
-            arcRect.set(cx - outerR, cy - outerR, cx + outerR, cy + outerR)
-            ringPaint.strokeWidth = 2.0f * density
-            ringPaint.color = ColorUtils.setAlphaComponent(primaryGlow, 125)
-            val rotA = phase * 360f
-            for (s in 0 until 4) {
-                canvas.drawArc(arcRect, rotA + s * 90f, 44f, false, ringPaint)
-            }
-
-            arcRect.set(cx - innerR, cy - innerR, cx + innerR, cy + innerR)
-            ringPaint.strokeWidth = 1.4f * density
-            ringPaint.color = ColorUtils.setAlphaComponent(accentColor, 145)
-            val rotB = -phase * 360f * 1.35f
-            for (s in 0 until 6) {
-                canvas.drawArc(arcRect, rotB + s * 60f, 24f, false, ringPaint)
-            }
-
-            // Subtle corner HUD brackets for Game Booster framing
-            val br = 22f * density
-            val pad = 16f * density
-            ringPaint.strokeWidth = 1.6f * density
-            ringPaint.color = ColorUtils.setAlphaComponent(brightGlow, 95)
-            canvas.drawLine(pad, pad + br, pad, pad, ringPaint)
-            canvas.drawLine(pad, pad, pad + br, pad, ringPaint)
-            canvas.drawLine(w - pad - br, pad, w - pad, pad, ringPaint)
-            canvas.drawLine(w - pad, pad, w - pad, pad + br, ringPaint)
-            canvas.drawLine(pad, h - pad - br, pad, h - pad, ringPaint)
-            canvas.drawLine(pad, h - pad, pad + br, h - pad, ringPaint)
-            canvas.drawLine(w - pad - br, h - pad, w - pad, h - pad, ringPaint)
-            canvas.drawLine(w - pad, h - pad - br, w - pad, h - pad, ringPaint)
-
-            // Floating theme-matched ember dust
-            for (e in embers) {
-                val ex = (e[0] + 0.025f * sin((phase * 2.0 * PI + e[1] * 8.0)).toFloat()) * w
-                val ey = ((e[1] - phase * e[2] + 10f) % 1f) * h
-                val twinkle = 0.45f + 0.55f * sin((phase * 4.0 * PI + e[0] * 12.0)).toFloat()
-                sparkPaint.color = if (e[4] > 0.3f) {
-                    ColorUtils.setAlphaComponent(brightGlow, (140 * twinkle).toInt().coerceIn(25, 220))
-                } else {
-                    ColorUtils.setAlphaComponent(accentColor, (125 * twinkle).toInt().coerceIn(25, 190))
-                }
-                canvas.drawCircle(ex, ey, e[3] * density * (0.7f + 0.3f * twinkle), sparkPaint)
-            }
-        }
-    }
-
-    /**
-     * Renders the photorealistic 24k royal gold mustache image using SCREEN blend mode
-     * so its pure black backdrop melts completely into the glowing energy stage,
-     * topped with a smooth sweeping metallic specular glint.
-     */
-    private class RoyalMustacheView(
-        context: Context,
-        private val spec: LiquidThemePalette.Spec
-    ) : View(context) {
-
-        private var mustacheBmp: Bitmap? = null
-        private val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        private val screenPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
-        }
-        private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
-        }
-        private val drawRect = RectF()
-        private val fallbackPath = Path()
-        private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val drawMatrix = Matrix()
-        private var sheenShader: LinearGradient? = null
-
-        var shimmerPhase: Float = 0f
-            set(value) {
-                field = value
-                invalidate()
-            }
-
-        init {
-            // Enable isolated layer so PorterDuff SCREEN & SRC_ATOP blend cleanly
-            setLayerType(LAYER_TYPE_HARDWARE, null)
-        }
-
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            if (w <= 0 || h <= 0) return
-            val wf = w.toFloat()
-            val hf = h.toFloat()
-            sheenShader = LinearGradient(
-                -wf * 0.14f, 0f, wf * 0.14f, hf * 0.4f,
-                intArrayOf(
-                    Color.TRANSPARENT,
-                    Color.argb(68, 255, 248, 212),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            sheenPaint.shader = sheenShader
-            val cx = wf * 0.5f
-            val cy = hf * 0.56f
-            val s = min(wf / 260f, hf / 110f)
-            fallbackPaint.shader = LinearGradient(
-                cx - 115f * s, cy, cx + 115f * s, cy,
-                intArrayOf(GOLD_DEEP, GOLD_BRIGHT, GOLD_MID, GOLD_BRIGHT, GOLD_DEEP),
-                floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            fallbackPaint.setShadowLayer(12f, 0f, 4f, ColorUtils.setAlphaComponent(spec.accentColor, 140))
-        }
-
-        fun setMustacheBitmap(bmp: Bitmap) {
-            mustacheBmp = bmp
-            invalidate()
-        }
-
-        fun releaseBitmap() {
-            val old = mustacheBmp
-            mustacheBmp = null
-            if (old != null && !old.isRecycled) runCatching { old.recycle() }
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return
-
-            val bmp = mustacheBmp
-            if (bmp != null && !bmp.isRecycled) {
-                val bmpRatio = bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat()
-                val viewRatio = w / h
-                val dstW: Float
-                val dstH: Float
-                if (bmpRatio > viewRatio) {
-                    dstW = w * 1.02f
-                    dstH = dstW / bmpRatio
-                } else {
-                    dstH = h * 1.08f
-                    dstW = dstH * bmpRatio
-                }
-                val left = (w - dstW) * 0.5f
-                val top = (h - dstH) * 0.5f
-                drawRect.set(left, top, left + dstW, top + dstH)
-                val save = canvas.saveLayer(0f, 0f, w, h, null)
-                canvas.drawBitmap(bmp, null, drawRect, screenPaint)
-
-                // Soft moving metallic specular glint across the sculpted gold
-                val sheenX = ((shimmerPhase * 1.45f) % 1.45f - 0.22f) * w
-                sheenShader?.let { shader ->
-                    drawMatrix.setTranslate(sheenX, 0f)
-                    shader.setLocalMatrix(drawMatrix)
-                    canvas.drawRect(drawRect, sheenPaint)
-                }
-                canvas.restoreToCount(save)
-                // Keep subtle tint glow synced with active theme behind tips
-                imgPaint.alpha = 255
-                drawMatrix.reset()
-            } else {
-                // Crisp royal gold vector placeholder for the brief millisecond before bitmap decode finishes
-                val cx = w * 0.5f
-                val cy = h * 0.56f
-                val s = min(w / 260f, h / 110f)
-                fallbackPath.reset()
-                fallbackPath.moveTo(cx, cy - 8f * s)
-                fallbackPath.cubicTo(cx - 24f * s, cy - 30f * s, cx - 72f * s, cy - 26f * s, cx - 102f * s, cy + 4f * s)
-                fallbackPath.cubicTo(cx - 118f * s, cy + 16f * s, cx - 122f * s, cy - 8f * s, cx - 108f * s, cy - 16f * s)
-                fallbackPath.cubicTo(cx - 98f * s, cy - 12f * s, cx - 104f * s, cy + 2f * s, cx - 96f * s, cy + 2f * s)
-                fallbackPath.cubicTo(cx - 66f * s, cy - 6f * s, cx - 30f * s, cy - 2f * s, cx, cy + 12f * s)
-                fallbackPath.cubicTo(cx + 30f * s, cy - 2f * s, cx + 66f * s, cy - 6f * s, cx + 96f * s, cy + 2f * s)
-                fallbackPath.cubicTo(cx + 104f * s, cy + 2f * s, cx + 98f * s, cy - 12f * s, cx + 108f * s, cy - 16f * s)
-                fallbackPath.cubicTo(cx + 122f * s, cy - 8f * s, cx + 118f * s, cy + 16f * s, cx + 102f * s, cy + 4f * s)
-                fallbackPath.cubicTo(cx + 72f * s, cy - 26f * s, cx + 24f * s, cy - 30f * s, cx, cy - 8f * s)
-                fallbackPath.close()
-                canvas.drawPath(fallbackPath, fallbackPaint)
-            }
-        }
-    }
-
-    /** Ornamental filigree line with center diamond tinted to the active theme */
-    private class RoyalDividerView(
-        context: Context,
-        private val outerColor: Int,
-        private val centerColor: Int
-    ) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val diamond = Path()
-
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            if (w <= 0 || h <= 0) return
-            val cy = h * 0.5f
-            paint.shader = LinearGradient(
-                0f, cy, w.toFloat(), cy,
-                intArrayOf(Color.TRANSPARENT, outerColor, centerColor, outerColor, Color.TRANSPARENT),
-                floatArrayOf(0f, 0.28f, 0.5f, 0.72f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            val cy = h * 0.5f
-            val cx = w * 0.5f
-            val d = resources.displayMetrics.density
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 1.6f * d
-            canvas.drawLine(0f, cy, cx - 10f * d, cy, paint)
-            canvas.drawLine(cx + 10f * d, cy, w, cy, paint)
-
-            paint.style = Paint.Style.FILL
-            diamond.reset()
-            diamond.moveTo(cx, cy - 5.5f * d)
-            diamond.lineTo(cx + 5.5f * d, cy)
-            diamond.lineTo(cx, cy + 5.5f * d)
-            diamond.lineTo(cx - 5.5f * d, cy)
-            diamond.close()
-            canvas.drawPath(diamond, paint)
-        }
-    }
-
-    /**
-     * Renders Devanagari or Latin calligraphy with a rich multi-stop royal gold LinearGradient shader,
-     * warm ambient outer glow, and crisp antialiasing so matras/ligatures render flawlessly.
-     */
-    private class GoldCalligraphyTextView(
-        context: Context,
-        private val label: String,
-        fontFace: Typeface,
-        textSp: Float,
-        letterGap: Float,
-        private val gradientColors: IntArray,
-        private val glowColor: Int
-    ) : View(context) {
-
-        private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            typeface = fontFace
-            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textSp, resources.displayMetrics)
-            textAlign = Paint.Align.CENTER
-            letterSpacing = letterGap
-        }
-        private val glowPaint = TextPaint(textPaint)
-
-        init {
-            setLayerType(LAYER_TYPE_SOFTWARE, null)
-            glowPaint.color = ColorUtils.setAlphaComponent(glowColor, 185)
-            glowPaint.setShadowLayer(18f, 0f, 3f, ColorUtils.setAlphaComponent(glowColor, 200))
-        }
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val fm = textPaint.fontMetrics
-            val padY = (14f * resources.displayMetrics.density).toInt()
-            val desiredH = (fm.descent - fm.ascent).toInt() + padY * 2
-            val w = MeasureSpec.getSize(widthMeasureSpec)
-            setMeasuredDimension(w, desiredH)
-        }
-
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            if (w <= 0 || h <= 0) return
-            val fm = textPaint.fontMetrics
-            val baselineY = h * 0.5f - (fm.ascent + fm.descent) * 0.5f
-            val textW = textPaint.measureText(label).coerceAtLeast(100f)
-            val left = (w.toFloat() - textW) * 0.5f
-            textPaint.shader = LinearGradient(
-                left, baselineY + fm.ascent,
-                left + textW, baselineY + fm.descent,
-                gradientColors,
-                null,
-                Shader.TileMode.CLAMP
-            )
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            val fm = textPaint.fontMetrics
-            val baselineY = h * 0.5f - (fm.ascent + fm.descent) * 0.5f
-            // Soft outer halo first, then sharp metallic gold glyph fill
-            canvas.drawText(label, w * 0.5f, baselineY, glowPaint)
-            canvas.drawText(label, w * 0.5f, baselineY, textPaint)
-        }
-    }
-
-    /**
-     * Renders the sculpted 3D machined titanium & chrome MG Tiger crest at full clarity,
-     * floating directly over a soft ambient theme glow with a smooth hardware-accelerated
-     * diagonal metallic specular sheen clipped cleanly to the crest silhouette.
-     */
-    private class MetallicCrestView(
-        context: Context,
-        private val spec: LiquidThemePalette.Spec
-    ) : View(context) {
-
-        private var crestBmp: Bitmap? = null
-        private val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
-        }
-        private val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val drawRect = RectF()
-        private val drawMatrix = Matrix()
-        private var sheenShader: LinearGradient? = null
-
-        var shimmerPhase: Float = 0f
-            set(value) {
-                field = value
-                invalidate()
-            }
-
-        init {
-            setLayerType(LAYER_TYPE_HARDWARE, null)
-        }
-
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            if (w <= 0 || h <= 0) return
-            val wf = w.toFloat()
-            val hf = h.toFloat()
-            auraPaint.shader = RadialGradient(
-                wf * 0.5f, hf * 0.50f, min(wf, hf) * 0.48f,
-                intArrayOf(
-                    ColorUtils.setAlphaComponent(spec.accentColor, 95),
-                    ColorUtils.setAlphaComponent(spec.secondaryAccentColor, 34),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.52f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            sheenShader = LinearGradient(
-                -wf * 0.16f, 0f, wf * 0.16f, hf * 0.36f,
-                intArrayOf(
-                    Color.TRANSPARENT,
-                    Color.argb(105, 255, 255, 255),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            sheenPaint.shader = sheenShader
-        }
-
-        fun setCrestBitmap(bmp: Bitmap) {
-            crestBmp = bmp
-            invalidate()
-        }
-
-        fun releaseBitmap() {
-            val old = crestBmp
-            crestBmp = null
-            if (old != null && !old.isRecycled) runCatching { old.recycle() }
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return
-
-            val cx = w * 0.5f
-            val cy = h * 0.5f
-            val pulse = 0.92f + 0.08f * sin(shimmerPhase * 2.0 * PI).toFloat()
-            canvas.drawCircle(cx, cy, min(w, h) * 0.48f * pulse, auraPaint)
-
-            val bmp = crestBmp ?: return
-            if (bmp.isRecycled) return
-
-            val floatOffset = sin(shimmerPhase * 2.0 * PI).toFloat() * (3.0f * resources.displayMetrics.density)
-            val pad = min(w, h) * 0.02f
-            drawRect.set(pad, pad + floatOffset, w - pad, h - pad + floatOffset)
-
-            val save = canvas.saveLayer(0f, 0f, w, h, null)
-            canvas.drawBitmap(bmp, null, drawRect, imgPaint)
-
-            val sheenX = ((shimmerPhase * 1.45f) % 1.45f - 0.22f) * w
-            sheenShader?.let { shader ->
-                drawMatrix.setTranslate(sheenX, 0f)
-                shader.setLocalMatrix(drawMatrix)
-                canvas.drawRect(drawRect, sheenPaint)
-            }
-            canvas.restoreToCount(save)
-        }
-    }
-
-    /**
-     * Glassmorphic Acoustic Waveform Sheet: translucent beveled rounded card containing
-     * a crisp center axis, studio grid ticks, dual layered silk harmonic wave ribbons,
-     * 36 mirror-symmetrical audio bars with live wave animation, and a luminous playhead
-     * sweeping seamlessly from 0% to 100% with boot progress.
-     */
-    private class AcousticWaveformSheetView(
-        context: Context,
-        private val accentColor: Int,
-        private val secondaryColor: Int,
-        private val highlightColor: Int
+        private val startColor: Int,
+        private val endColor: Int
     ) : View(context) {
 
         var progress: Float = 0f
@@ -1324,206 +508,850 @@ class KhammaGhaniLaunchOverlay(
                 invalidate()
             }
 
-        var phase: Float = 0f
-            set(value) {
-                field = value
-                invalidate()
-            }
-
-        private val barCount = 36
-        private val barEnvelope = FloatArray(barCount) { i ->
-            val norm = i.toFloat() / (barCount - 1).coerceAtLeast(1)
-            val arch = sin(norm * PI).toFloat().let { it * it * 0.65f + it * 0.35f }
-            val harmonic = 0.56f + 0.44f * kotlin.math.abs(sin(norm * PI * 4.5 + 0.4)).toFloat()
-            (0.18f + arch * harmonic * 0.82f).coerceIn(0.16f, 0.96f)
+        private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(46, 255, 255, 255)
         }
-
-        private val sheetBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val sheetRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-        }
-        private val topHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-        }
-        private val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-        }
-        private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-        }
-        private val ribbonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        private val barActivePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val barIdlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val headLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-        }
-        private val headGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-        private val sheetRect = RectF()
-        private val barRect = RectF()
-        private val clipPath = Path()
-        private val wavePathA = Path()
-        private val wavePathB = Path()
-        private var headGlowShader: RadialGradient? = null
-        private val headGlowMatrix = Matrix()
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val trackRect = RectF()
+        private val fillRect = RectF()
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
             if (w <= 0 || h <= 0) return
             val wf = w.toFloat()
             val hf = h.toFloat()
-            val d = resources.displayMetrics.density
-            val r = 14f * d
-            sheetRect.set(0.5f * d, 0.5f * d, wf - 0.5f * d, hf - 0.5f * d)
-            clipPath.reset()
-            clipPath.addRoundRect(sheetRect, r, r, Path.Direction.CW)
-
-            sheetBgPaint.shader = LinearGradient(
-                0f, 0f, 0f, hf,
-                intArrayOf(
-                    Color.argb(145, 22, 28, 42),
-                    Color.argb(175, 10, 14, 22),
-                    Color.argb(190, 7, 10, 16)
-                ),
+            trackRect.set(0f, 0f, wf, hf)
+            fillPaint.shader = LinearGradient(
+                0f, 0f, wf, 0f,
+                intArrayOf(startColor, Color.WHITE, endColor),
                 floatArrayOf(0f, 0.5f, 1f),
                 Shader.TileMode.CLAMP
             )
-            sheetRimPaint.strokeWidth = 1.0f * d
-            sheetRimPaint.shader = LinearGradient(
-                0f, 0f, wf, hf,
-                intArrayOf(
-                    ColorUtils.setAlphaComponent(highlightColor, 72),
-                    ColorUtils.setAlphaComponent(accentColor, 118),
-                    ColorUtils.setAlphaComponent(secondaryColor, 84)
-                ),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            topHighlightPaint.strokeWidth = 1.0f * d
-            topHighlightPaint.color = Color.argb(56, 255, 255, 255)
-            axisPaint.strokeWidth = 1.0f * d
-            axisPaint.color = ColorUtils.setAlphaComponent(highlightColor, 46)
-            gridPaint.strokeWidth = 0.8f * d
-            gridPaint.color = ColorUtils.setAlphaComponent(highlightColor, 22)
-
-            barActivePaint.shader = LinearGradient(
-                0f, hf * 0.14f, wf, hf * 0.86f,
-                intArrayOf(accentColor, secondaryColor, highlightColor),
-                floatArrayOf(0f, 0.62f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            barIdlePaint.color = ColorUtils.setAlphaComponent(accentColor, 58)
-
-            headLinePaint.strokeWidth = 1.8f * d
-            headLinePaint.color = highlightColor
-
-            val glowR = (hf * 0.42f).coerceAtLeast(1f)
-            headGlowShader = RadialGradient(
-                0f, hf * 0.5f, glowR,
-                intArrayOf(
-                    ColorUtils.setAlphaComponent(highlightColor, 130),
-                    ColorUtils.setAlphaComponent(accentColor, 70),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.4f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            headGlowPaint.shader = headGlowShader
         }
 
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
-            val d = resources.displayMetrics.density
-            val r = 14f * d
-            val cy = h * 0.5f
-            val padX = 12f * d
-            val usableW = (w - padX * 2f).coerceAtLeast(1f)
-            val maxHalfH = h * 0.37f
+            val r = h * 0.5f
+            canvas.drawRoundRect(trackRect, r, r, trackPaint)
+            val fillW = (w * progress).coerceAtLeast(if (progress > 0f) h else 0f)
+            if (fillW > 0f) {
+                fillRect.set(0f, 0f, fillW, h)
+                canvas.drawRoundRect(fillRect, r, r, fillPaint)
+            }
+        }
+    }
 
-            // Glass sheet surface & clip
-            canvas.drawRoundRect(sheetRect, r, r, sheetBgPaint)
-            val save = canvas.save()
-            canvas.clipPath(clipPath)
+    /**
+     * Unified GPU-accelerated flagship opening canvas with ZERO object allocations in onDraw().
+     */
+    private class FlagshipStageView(
+        context: Context,
+        spec: LiquidThemePalette.Spec,
+        private val deepStageColor: Int,
+        wordmarkTypeface: Typeface,
+        subtitleTypeface: Typeface
+    ) : View(context) {
 
-            // Studio horizontal axis and vertical grid ticks
-            canvas.drawLine(0f, cy, w, cy, axisPaint)
-            val gridSteps = 8
-            for (g in 1 until gridSteps) {
-                val gx = padX + (usableW * g / gridSteps.toFloat())
-                canvas.drawLine(gx, h * 0.16f, gx, h * 0.84f, gridPaint)
+        var introMs: Float = 0f
+        var ambientPhase: Float = 0f
+        var bootProgress: Float = 0f
+
+        private val accentColor: Int = spec.accentColor
+        private val secondaryColor: Int = spec.secondaryAccentColor
+        private val midBlendColor: Int = ColorUtils.blendARGB(accentColor, secondaryColor, 0.5f)
+        private val density: Float = resources.displayMetrics.density
+
+        // Bitmaps (decoded off the UI thread, recycled in releaseBitmaps)
+        private var backdropBmp: Bitmap? = null
+        private var crestBmp: Bitmap? = null
+
+        // Pre-allocated Paints
+        private val backdropPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val isoGridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 0.85f * density
+        }
+        private val crosshairPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = 1.1f * density
+        }
+        private val beamAuraPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val beamCorePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val floorGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val orbitRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.0f * density
+        }
+        private val minorTickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = 0.9f * density
+            color = Color.argb(145, 226, 232, 240)
+        }
+        private val majorTickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = 1.6f * density
+            color = Color.argb(215, 248, 250, 252)
+        }
+        private val auraLeftPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val auraRightPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val crestPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val crestRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.5f * density
+        }
+        private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val wordmarkHaloPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            typeface = wordmarkTypeface
+            textAlign = Paint.Align.CENTER
+            letterSpacing = 0.20f
+            color = Color.argb(190, 0, 0, 0)
+            style = Paint.Style.STROKE
+            strokeWidth = 6f * density
+        }
+        private val wordmarkPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            typeface = wordmarkTypeface
+            textAlign = Paint.Align.CENTER
+            letterSpacing = 0.20f
+        }
+        private val subtitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            typeface = subtitleTypeface
+            textAlign = Paint.Align.CENTER
+            letterSpacing = 0.22f
+            color = Color.argb(218, 214, 223, 235)
+        }
+
+        // Borderless 3-layer liquid acoustic wave paints
+        private val waveFillAPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val waveFillBPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val waveGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = 3.8f * density
+        }
+        private val wavePrimaryStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = 1.6f * density
+        }
+        private val waveSecondaryStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = 1.0f * density
+        }
+        private val waveAxisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.0f * density
+        }
+
+        // Pre-allocated geometry & coordinate buffers (zero allocations in onDraw)
+        private val backdropDstRect = RectF()
+        private val emblemRect = RectF()
+        private val beamAuraRect = RectF()
+        private val beamCoreRect = RectF()
+        private val floorGlowRect = RectF()
+        private val emblemClipPath = Path()
+        private val isoGridPath = Path()
+        private val crosshairPath = Path()
+        private val waveFillPathA = Path()
+        private val waveFillPathB = Path()
+        private val waveStrokeUpperA = Path()
+        private val waveStrokeLowerA = Path()
+        private val waveStrokeUpperB = Path()
+        private val waveStrokeLowerB = Path()
+        private val sheenMatrix = Matrix()
+        private var sheenShader: LinearGradient? = null
+
+        private val minorTicksPts = FloatArray(MINOR_TICK_COUNT * 4)
+        private val majorTicksPts = FloatArray(MAJOR_TICK_COUNT * 4)
+
+        // Pre-allocated acoustic wave sample arrays
+        private val waveSampleCount = WAVE_SAMPLES
+        private val waveX = FloatArray(WAVE_SAMPLES)
+        private val waveT = FloatArray(WAVE_SAMPLES)
+        private val waveHanning = FloatArray(WAVE_SAMPLES)
+        private val waveUpperYA = FloatArray(WAVE_SAMPLES)
+        private val waveLowerYA = FloatArray(WAVE_SAMPLES)
+        private val waveUpperYB = FloatArray(WAVE_SAMPLES)
+        private val waveLowerYB = FloatArray(WAVE_SAMPLES)
+
+        // Cached layout metrics updated strictly in onSizeChanged()
+        private var viewW: Float = 0f
+        private var viewH: Float = 0f
+        private var stageCx: Float = 0f
+        private var stageCy: Float = 0f
+        private var emblemR: Float = 0f
+        private var tickRingR: Float = 0f
+        private var wordmarkY: Float = 0f
+        private var subtitleY: Float = 0f
+        private var waveCenterY: Float = 0f
+        private var waveLeft: Float = 0f
+        private var waveRight: Float = 0f
+        private var waveMaxAmp: Float = 0f
+        private var sheenTravelW: Float = 0f
+        private var backdropBaseDstW: Float = 0f
+        private var backdropBaseDstH: Float = 0f
+        private var hasBackdropMetrics: Boolean = false
+
+        fun setBackdropBitmap(bmp: Bitmap) {
+            backdropBmp = bmp
+            updateBackdropBaseMetrics()
+            invalidate()
+        }
+
+        fun setCrestBitmap(bmp: Bitmap) {
+            crestBmp = bmp
+            invalidate()
+        }
+
+        fun releaseBitmaps() {
+            val oldBg = backdropBmp
+            backdropBmp = null
+            if (oldBg != null && !oldBg.isRecycled) runCatching { oldBg.recycle() }
+            val oldCrest = crestBmp
+            crestBmp = null
+            if (oldCrest != null && !oldCrest.isRecycled) runCatching { oldCrest.recycle() }
+            hasBackdropMetrics = false
+        }
+
+        private fun updateBackdropBaseMetrics() {
+            val bmp = backdropBmp
+            if (bmp == null || bmp.isRecycled || viewW <= 0f || viewH <= 0f) {
+                hasBackdropMetrics = false
+                return
+            }
+            val bmpRatio = bmp.width.toFloat() / max(1, bmp.height).toFloat()
+            val viewRatio = viewW / viewH
+            if (bmpRatio > viewRatio) {
+                backdropBaseDstH = viewH
+                backdropBaseDstW = viewH * bmpRatio
+            } else {
+                backdropBaseDstW = viewW
+                backdropBaseDstH = viewW / bmpRatio
+            }
+            hasBackdropMetrics = true
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w <= 0 || h <= 0) return
+
+            viewW = w.toFloat()
+            viewH = h.toFloat()
+            val minDim = min(viewW, viewH)
+            stageCx = viewW * 0.5f
+            stageCy = viewH * 0.445f
+
+            // Circular emblem sizing balanced to match the specimen across phones, foldables, and tablets
+            emblemR = min(minDim * 0.255f, 118f * density).coerceAtLeast(72f * density)
+            tickRingR = emblemR * 1.44f
+            emblemRect.set(stageCx - emblemR, stageCy - emblemR, stageCx + emblemR, stageCy + emblemR)
+            emblemClipPath.reset()
+            emblemClipPath.addCircle(stageCx, stageCy, emblemR, Path.Direction.CW)
+
+            // Wordmark & subtitle placement cleanly underneath the circular emblem
+            val wordmarkSizePx = (minDim * 0.088f).coerceIn(26f * density, 40f * density)
+            wordmarkPaint.textSize = wordmarkSizePx
+            wordmarkHaloPaint.textSize = wordmarkSizePx
+            subtitlePaint.textSize = (wordmarkSizePx * 0.34f).coerceIn(10.5f * density, 14f * density)
+
+            val wordmarkGap = max(emblemR * 0.34f, 34f * density)
+            wordmarkY = stageCy + emblemR + wordmarkGap - (wordmarkPaint.ascent() * 0.5f)
+            subtitleY = wordmarkY + (subtitlePaint.textSize * 1.85f)
+
+            // Borderless 3-layer liquid acoustic wave placement below subtitle
+            val waveAvailH = (viewH - subtitleY - 46f * density).coerceAtLeast(64f * density)
+            waveCenterY = subtitleY + waveAvailH * 0.44f
+            val waveSpan = min(viewW * 0.88f, 440f * density)
+            waveLeft = stageCx - waveSpan * 0.5f
+            waveRight = stageCx + waveSpan * 0.5f
+            waveMaxAmp = (min(waveAvailH * 0.30f, 36f * density)).coerceAtLeast(22f * density)
+
+            // Precompute wave horizontal coordinates and Hanning window envelope (exact 0 at edges)
+            val denom = (waveSampleCount - 1).toFloat()
+            for (i in 0 until waveSampleCount) {
+                val t = i.toFloat() / denom
+                waveT[i] = t
+                waveX[i] = waveLeft + t * waveSpan
+                val hann = 0.5 - 0.5 * cos(2.0 * PI * t)
+                // Taper slightly sharper near outer tips so tails glide smoothly into zero
+                waveHanning[i] = hann.pow(1.35).toFloat()
             }
 
-            // Dual layered silk harmonic wave ribbons
-            wavePathA.reset()
-            wavePathB.reset()
-            val sampleSteps = 44
-            for (s in 0..sampleSteps) {
-                val t = s.toFloat() / sampleSteps.toFloat()
-                val x = padX + t * usableW
-                val env = sin(t * PI).toFloat()
-                val yA = cy + sin((t * 10.5f - phase * 4.0f) * PI).toFloat() * maxHalfH * 0.70f * env
-                val yB = cy - sin((t * 7.8f + phase * 3.0f) * PI).toFloat() * maxHalfH * 0.48f * env
-                if (s == 0) {
-                    wavePathA.moveTo(x, yA)
-                    wavePathB.moveTo(x, yB)
-                } else {
-                    wavePathA.lineTo(x, yA)
-                    wavePathB.lineTo(x, yB)
+            // 3-stop radial vignette over active theme backdrop
+            vignettePaint.shader = RadialGradient(
+                stageCx, stageCy * 0.90f, max(viewW, viewH) * 0.66f,
+                intArrayOf(
+                    Color.argb(72, 0, 0, 0),
+                    Color.argb(214, 0, 0, 0),
+                    Color.BLACK
+                ),
+                floatArrayOf(0f, 0.58f, 1f),
+                Shader.TileMode.CLAMP
+            )
+
+            // 2:1 isometric 3D diamond grid centered around emblem stage
+            buildIsometricGrid(stageCx, stageCy, minDim)
+            isoGridPaint.shader = LinearGradient(
+                stageCx - minDim * 0.52f, stageCy,
+                stageCx + minDim * 0.52f, stageCy,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    ColorUtils.setAlphaComponent(accentColor, 155),
+                    ColorUtils.setAlphaComponent(midBlendColor, 95),
+                    ColorUtils.setAlphaComponent(secondaryColor, 155),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.24f, 0.5f, 0.76f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            crosshairPaint.shader = LinearGradient(
+                stageCx - tickRingR * 1.15f, stageCy,
+                stageCx + tickRingR * 1.15f, stageCy,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(accentColor, 165),
+                    Color.argb(140, 255, 255, 255),
+                    ColorUtils.setAlphaComponent(secondaryColor, 165)
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+
+            // Rising volumetric vertical light prism beam passing cleanly through center axis
+            val beamHalfAura = emblemR * 0.72f
+            val beamHalfCore = emblemR * 0.08f
+            val beamTop = (stageCy - tickRingR * 1.48f).coerceAtLeast(0f)
+            val beamBot = (stageCy + emblemR * 1.38f).coerceAtMost(viewH)
+            beamAuraRect.set(stageCx - beamHalfAura, beamTop, stageCx + beamHalfAura, beamBot)
+            beamCoreRect.set(stageCx - beamHalfCore, beamTop, stageCx + beamHalfCore, beamBot)
+            beamAuraPaint.shader = LinearGradient(
+                stageCx - beamHalfAura, stageCy,
+                stageCx + beamHalfAura, stageCy,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    ColorUtils.setAlphaComponent(accentColor, 86),
+                    Color.argb(115, 255, 255, 255),
+                    ColorUtils.setAlphaComponent(secondaryColor, 86),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.30f, 0.5f, 0.70f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            beamCorePaint.shader = LinearGradient(
+                stageCx, beamTop,
+                stageCx, beamBot,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    Color.argb(175, 255, 255, 255),
+                    Color.argb(235, 255, 255, 255),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.35f, 0.58f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            floorGlowRect.set(-emblemR * 1.45f, -emblemR * 0.32f, emblemR * 1.45f, emblemR * 0.32f)
+            floorGlowPaint.shader = RadialGradient(
+                0f, 0f, emblemR * 1.45f,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(midBlendColor, 120),
+                    ColorUtils.setAlphaComponent(accentColor, 44),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+
+            // Concentric radial audio-meter tick ring geometry (centered around origin for zero-alloc rotate)
+            buildRadialTicks(tickRingR)
+            orbitRingPaint.shader = LinearGradient(
+                -tickRingR, 0f, tickRingR, 0f,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(accentColor, 155),
+                    Color.argb(120, 255, 255, 255),
+                    ColorUtils.setAlphaComponent(secondaryColor, 155)
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+
+            // Dual-tone outer aura around circular MG Crown emblem (left = accent, right = secondary)
+            val auraR = emblemR * 1.46f
+            auraLeftPaint.shader = RadialGradient(
+                stageCx - emblemR * 0.48f, stageCy + emblemR * 0.06f, auraR,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(accentColor, 138),
+                    ColorUtils.setAlphaComponent(accentColor, 44),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.46f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            auraRightPaint.shader = RadialGradient(
+                stageCx + emblemR * 0.48f, stageCy + emblemR * 0.06f, auraR,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(secondaryColor, 138),
+                    ColorUtils.setAlphaComponent(secondaryColor, 44),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.46f, 1f),
+                Shader.TileMode.CLAMP
+            )
+
+            // Crisp 1.5dp chrome-accent rim around circular emblem
+            crestRimPaint.shader = LinearGradient(
+                stageCx - emblemR, stageCy - emblemR * 0.3f,
+                stageCx + emblemR, stageCy + emblemR * 0.3f,
+                intArrayOf(
+                    accentColor,
+                    Color.argb(245, 240, 248, 255),
+                    secondaryColor
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+
+            // Diagonal metallic sheen sweeping across emblem circle
+            sheenTravelW = emblemR * 3.4f
+            sheenShader = LinearGradient(
+                -emblemR * 0.42f, -emblemR * 0.4f,
+                emblemR * 0.42f, emblemR * 0.4f,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    Color.argb(86, 255, 255, 255),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            sheenPaint.shader = sheenShader
+
+            // Metallic horizontal wordmark gradient: accent -> white -> secondary
+            val wordHalfW = max(wordmarkPaint.measureText(WORDMARK) * 0.52f, 96f * density)
+            wordmarkPaint.shader = LinearGradient(
+                stageCx - wordHalfW, wordmarkY,
+                stageCx + wordHalfW, wordmarkY,
+                intArrayOf(
+                    ColorUtils.blendARGB(accentColor, Color.WHITE, 0.34f),
+                    Color.WHITE,
+                    ColorUtils.blendARGB(secondaryColor, Color.WHITE, 0.34f)
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+
+            // Borderless 3-layer liquid acoustic wave horizontal theme gradients
+            waveFillAPaint.shader = LinearGradient(
+                waveLeft, waveCenterY, waveRight, waveCenterY,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(accentColor, 0),
+                    ColorUtils.setAlphaComponent(accentColor, 118),
+                    ColorUtils.setAlphaComponent(ColorUtils.blendARGB(accentColor, Color.WHITE, 0.42f), 112),
+                    ColorUtils.setAlphaComponent(ColorUtils.blendARGB(secondaryColor, Color.WHITE, 0.38f), 108),
+                    ColorUtils.setAlphaComponent(secondaryColor, 116),
+                    ColorUtils.setAlphaComponent(secondaryColor, 0)
+                ),
+                floatArrayOf(0f, 0.22f, 0.44f, 0.58f, 0.78f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            waveFillBPaint.shader = LinearGradient(
+                waveLeft, waveCenterY, waveRight, waveCenterY,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(secondaryColor, 0),
+                    ColorUtils.setAlphaComponent(accentColor, 82),
+                    ColorUtils.setAlphaComponent(Color.WHITE, 78),
+                    ColorUtils.setAlphaComponent(secondaryColor, 82),
+                    ColorUtils.setAlphaComponent(accentColor, 0)
+                ),
+                floatArrayOf(0f, 0.28f, 0.5f, 0.72f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            waveGlowPaint.shader = LinearGradient(
+                waveLeft, waveCenterY, waveRight, waveCenterY,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(accentColor, 0),
+                    ColorUtils.setAlphaComponent(accentColor, 95),
+                    ColorUtils.setAlphaComponent(midBlendColor, 90),
+                    ColorUtils.setAlphaComponent(secondaryColor, 95),
+                    ColorUtils.setAlphaComponent(secondaryColor, 0)
+                ),
+                floatArrayOf(0f, 0.2f, 0.5f, 0.8f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            wavePrimaryStrokePaint.shader = LinearGradient(
+                waveLeft, waveCenterY, waveRight, waveCenterY,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(accentColor, 0),
+                    ColorUtils.blendARGB(accentColor, Color.WHITE, 0.28f),
+                    Color.WHITE,
+                    ColorUtils.blendARGB(secondaryColor, Color.WHITE, 0.28f),
+                    ColorUtils.setAlphaComponent(secondaryColor, 0)
+                ),
+                floatArrayOf(0f, 0.18f, 0.5f, 0.82f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            waveSecondaryStrokePaint.shader = LinearGradient(
+                waveLeft, waveCenterY, waveRight, waveCenterY,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(accentColor, 0),
+                    ColorUtils.setAlphaComponent(accentColor, 185),
+                    Color.argb(215, 255, 255, 255),
+                    ColorUtils.setAlphaComponent(secondaryColor, 185),
+                    ColorUtils.setAlphaComponent(secondaryColor, 0)
+                ),
+                floatArrayOf(0f, 0.24f, 0.5f, 0.76f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            waveAxisPaint.shader = LinearGradient(
+                waveLeft, waveCenterY, waveRight, waveCenterY,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    ColorUtils.setAlphaComponent(accentColor, 130),
+                    Color.argb(165, 255, 255, 255),
+                    ColorUtils.setAlphaComponent(secondaryColor, 130),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.2f, 0.5f, 0.8f, 1f),
+                Shader.TileMode.CLAMP
+            )
+
+            updateBackdropBaseMetrics()
+        }
+
+        private fun buildIsometricGrid(cx: Float, cy: Float, minDim: Float) {
+            isoGridPath.reset()
+            // 2:1 isometric diamond lattice around emblem stage
+            val halfW = minDim * 0.56f
+            val halfH = halfW * 0.5f
+            val steps = 8
+            val dx = (halfW * 2f) / steps
+            val dy = (halfH * 2f) / steps
+            for (i in 0..steps) {
+                val u = i - steps * 0.5f
+                // SE-trending lines (slope +0.5)
+                val x0 = cx - halfW * 0.5f + u * dx * 0.5f
+                val y0 = cy - halfH * 0.5f - u * dy * 0.5f
+                isoGridPath.moveTo(x0, y0)
+                isoGridPath.lineTo(x0 + halfW, y0 + halfH)
+
+                // NE-trending lines (slope -0.5)
+                val x1 = cx - halfW * 0.5f + u * dx * 0.5f
+                val y1 = cy + halfH * 0.5f + u * dy * 0.5f
+                isoGridPath.moveTo(x1, y1)
+                isoGridPath.lineTo(x1 + halfW, y1 - halfH)
+            }
+
+            // Geometric corner crosshair ticks around outer tick ring
+            crosshairPath.reset()
+            val cr = tickRingR * 1.12f
+            val tickLen = 14f * density
+            val corners = 4
+            for (c in 0 until corners) {
+                val angle = (c * 90.0 + 45.0) * PI / 180.0
+                val ax = cx + cos(angle).toFloat() * cr
+                val ay = cy + sin(angle).toFloat() * cr
+                crosshairPath.moveTo(ax - tickLen * 0.5f, ay)
+                crosshairPath.lineTo(ax + tickLen * 0.5f, ay)
+                crosshairPath.moveTo(ax, ay - tickLen * 0.5f)
+                crosshairPath.lineTo(ax, ay + tickLen * 0.5f)
+            }
+        }
+
+        private fun buildRadialTicks(radius: Float) {
+            val minorIn = radius - 3.5f * density
+            val minorOut = radius + 4.5f * density
+            for (i in 0 until MINOR_TICK_COUNT) {
+                val angle = (i.toDouble() / MINOR_TICK_COUNT.toDouble()) * 2.0 * PI
+                val ca = cos(angle).toFloat()
+                val sa = sin(angle).toFloat()
+                val idx = i * 4
+                minorTicksPts[idx] = ca * minorIn
+                minorTicksPts[idx + 1] = sa * minorIn
+                minorTicksPts[idx + 2] = ca * minorOut
+                minorTicksPts[idx + 3] = sa * minorOut
+            }
+
+            val majorIn = radius - 9.5f * density
+            val majorOut = radius + 12.5f * density
+            for (i in 0 until MAJOR_TICK_COUNT) {
+                val angle = (i.toDouble() / MAJOR_TICK_COUNT.toDouble()) * 2.0 * PI
+                val ca = cos(angle).toFloat()
+                val sa = sin(angle).toFloat()
+                val idx = i * 4
+                majorTicksPts[idx] = ca * majorIn
+                majorTicksPts[idx + 1] = sa * majorIn
+                majorTicksPts[idx + 2] = ca * majorOut
+                majorTicksPts[idx + 3] = sa * majorOut
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (viewW <= 0f || viewH <= 0f) return
+
+            // Pure obsidian deep stage base tinted subtly with active theme
+            canvas.drawColor(deepStageColor)
+
+            // Normalized choreography progress values (4-stage timeline)
+            val t = introMs
+            val bgReveal = easeOutCubic(norm(t, 0f, 600f))
+            val stageReveal = easeOutCubic(norm(t, 0f, 900f))
+            val prismReveal = easeOutCubic(norm(t, 120f, 880f))
+            val emblemReveal = easeOutBack(norm(t, 350f, 1200f))
+            val emblemAlpha = easeOutCubic(norm(t, 350f, 920f))
+            val textReveal = easeOutCubic(norm(t, 680f, 1520f))
+            val waveReveal = easeOutCubic(norm(t, 450f, 1450f))
+            val impulse = (1f - easeOutCubic(norm(t, 450f, 1650f))) * sin(norm(t, 450f, 1650f) * PI).toFloat()
+            val continuousPhase = ambientPhase * (2.0 * PI).toFloat()
+
+            // 1. Subtle active theme backdrop (~26% peak visibility, 1.05 -> 1.00 slow breathe) + 3-stop radial vignette
+            val bgBmp = backdropBmp
+            if (bgBmp != null && !bgBmp.isRecycled && hasBackdropMetrics) {
+                val breathe = 1.0f + 0.05f * (1f - bgReveal) + 0.008f * sin(continuousPhase)
+                val dstW = backdropBaseDstW * breathe
+                val dstH = backdropBaseDstH * breathe
+                val left = (viewW - dstW) * 0.5f
+                val top = (viewH - dstH) * 0.24f
+                backdropDstRect.set(left, top, left + dstW, top + dstH)
+                backdropPaint.alpha = (66f * bgReveal).toInt().coerceIn(0, 72)
+                canvas.drawBitmap(bgBmp, null, backdropDstRect, backdropPaint)
+                canvas.drawRect(0f, 0f, viewW, viewH, vignettePaint)
+            }
+
+            // 2. Stage 1: 2:1 Isometric 3D diamond grid + corner crosshairs
+            if (stageReveal > 0.01f) {
+                isoGridPaint.alpha = (112f * stageReveal).toInt().coerceIn(0, 255)
+                crosshairPaint.alpha = (128f * stageReveal).toInt().coerceIn(0, 255)
+                val gridScale = 0.92f + 0.08f * stageReveal
+                canvas.save()
+                canvas.scale(gridScale, gridScale, stageCx, stageCy)
+                canvas.drawPath(isoGridPath, isoGridPaint)
+                canvas.drawPath(crosshairPath, crosshairPaint)
+                canvas.restore()
+            }
+
+            // 3. Stage 1: Rising volumetric vertical light prism beam & floor reflection
+            if (prismReveal > 0.01f) {
+                val pulse = 0.90f + 0.10f * sin(continuousPhase)
+                beamAuraPaint.alpha = (178f * prismReveal * pulse).toInt().coerceIn(0, 255)
+                beamCorePaint.alpha = (192f * prismReveal * pulse).toInt().coerceIn(0, 255)
+                canvas.drawRect(beamAuraRect, beamAuraPaint)
+                canvas.drawRect(beamCoreRect, beamCorePaint)
+
+                floorGlowPaint.alpha = (156f * prismReveal).toInt().coerceIn(0, 255)
+                canvas.save()
+                canvas.translate(stageCx, stageCy + emblemR * 0.96f)
+                canvas.drawOval(floorGlowRect, floorGlowPaint)
+                canvas.restore()
+            }
+
+            // 4. Stage 1: Precision concentric radial audio-meter tick ring (slowly rotating)
+            if (stageReveal > 0.01f) {
+                val ringScale = 0.86f + 0.14f * stageReveal
+                val rotationDeg = ambientPhase * 22f + (1f - stageReveal) * -14f
+                canvas.save()
+                canvas.translate(stageCx, stageCy)
+                canvas.rotate(rotationDeg)
+                canvas.scale(ringScale, ringScale)
+                orbitRingPaint.alpha = (118f * stageReveal).toInt().coerceIn(0, 255)
+                canvas.drawCircle(0f, 0f, tickRingR, orbitRingPaint)
+                minorTickPaint.alpha = (145f * stageReveal).toInt().coerceIn(0, 255)
+                majorTickPaint.alpha = (212f * stageReveal).toInt().coerceIn(0, 255)
+                canvas.drawLines(minorTicksPts, minorTickPaint)
+                canvas.drawLines(majorTicksPts, majorTickPaint)
+                canvas.restore()
+            }
+
+            // 5. Stage 2: Circular MG Crown emblem with dual-tone outer aura & crisp 1.5dp chrome rim
+            if (emblemAlpha > 0.01f) {
+                val auraPulse = 0.92f + 0.08f * sin(continuousPhase)
+                val auraAlpha = (182f * emblemAlpha * auraPulse).toInt().coerceIn(0, 255)
+                auraLeftPaint.alpha = auraAlpha
+                auraRightPaint.alpha = auraAlpha
+                canvas.drawCircle(stageCx - emblemR * 0.30f, stageCy, emblemR * 1.48f, auraLeftPaint)
+                canvas.drawCircle(stageCx + emblemR * 0.30f, stageCy, emblemR * 1.48f, auraRightPaint)
+
+                val logoBmp = crestBmp
+                val floatY = sin(continuousPhase) * (2.2f * density)
+                val eScale = emblemReveal.coerceIn(0.6f, 1.08f)
+                canvas.save()
+                canvas.translate(0f, floatY)
+                canvas.scale(eScale, eScale, stageCx, stageCy)
+
+                if (logoBmp != null && !logoBmp.isRecycled) {
+                    crestPaint.alpha = (255f * emblemAlpha).toInt().coerceIn(0, 255)
+                    canvas.save()
+                    canvas.clipPath(emblemClipPath)
+                    canvas.drawBitmap(logoBmp, null, emblemRect, crestPaint)
+
+                    // Subtle diagonal metallic sheen gliding across the brushed chrome emblem
+                    val sheenOffset = ((ambientPhase * 1.45f) % 1.45f - 0.22f) * sheenTravelW - sheenTravelW * 0.5f
+                    val ss = sheenShader
+                    if (ss != null) {
+                        sheenMatrix.setTranslate(stageCx + sheenOffset, stageCy)
+                        ss.setLocalMatrix(sheenMatrix)
+                        sheenPaint.alpha = (185f * emblemAlpha).toInt().coerceIn(0, 255)
+                        canvas.drawRect(emblemRect, sheenPaint)
+                    }
+                    canvas.restore()
                 }
-            }
-            ribbonPaint.strokeWidth = 1.6f * d
-            ribbonPaint.color = ColorUtils.setAlphaComponent(accentColor, 82)
-            canvas.drawPath(wavePathA, ribbonPaint)
-            ribbonPaint.strokeWidth = 1.2f * d
-            ribbonPaint.color = ColorUtils.setAlphaComponent(secondaryColor, 95)
-            canvas.drawPath(wavePathB, ribbonPaint)
 
-            // 36 mirror-symmetrical audio waveform bars
-            val slotW = usableW / barCount.toFloat()
-            val barW = (slotW * 0.56f).coerceIn(1.8f * d, 4.4f * d)
-            val activeLimitX = padX + usableW * progress
-
-            for (i in 0 until barCount) {
-                val t = i.toFloat() / (barCount - 1).coerceAtLeast(1)
-                val cxBar = padX + (i + 0.5f) * slotW
-                val liveWave = 0.72f + 0.28f * sin((phase * 2.0 * PI) + i * 0.52).toFloat()
-                val halfH = (barEnvelope[i] * liveWave * maxHalfH).coerceAtLeast(2.2f * d)
-                barRect.set(cxBar - barW * 0.5f, cy - halfH, cxBar + barW * 0.5f, cy + halfH)
-                val isLit = cxBar <= activeLimitX || progress >= 0.995f
-                val corner = barW * 0.5f
-                canvas.drawRoundRect(barRect, corner, corner, if (isLit) barActivePaint else barIdlePaint)
+                // Crisp 1.5dp theme-matched chrome-accent circular rim
+                crestRimPaint.alpha = (242f * emblemAlpha).toInt().coerceIn(0, 255)
+                canvas.drawCircle(stageCx, stageCy, emblemR - 0.75f * density, crestRimPaint)
+                canvas.restore()
             }
 
-            // Luminous vertical playhead scan-line tracking progress
-            if (progress > 0.01f && progress < 0.999f) {
-                val px = activeLimitX
-                headGlowShader?.let { shader ->
-                    headGlowMatrix.setTranslate(px, 0f)
-                    shader.setLocalMatrix(headGlowMatrix)
-                }
-                canvas.drawCircle(px, cy, h * 0.42f, headGlowPaint)
-                canvas.drawLine(px, h * 0.11f, px, h * 0.89f, headLinePaint)
+            // 6. Stage 3: Metallic "TIGERBEATS" wordmark & "MGarmac-o EDITION" subtitle
+            if (textReveal > 0.01f) {
+                val slideY = (1f - textReveal) * (10f * density)
+                val wmAlpha = (255f * textReveal).toInt().coerceIn(0, 255)
+                wordmarkHaloPaint.alpha = (168f * textReveal).toInt().coerceIn(0, 255)
+                wordmarkPaint.alpha = wmAlpha
+                subtitlePaint.alpha = (218f * textReveal).toInt().coerceIn(0, 255)
+
+                canvas.drawText(WORDMARK, stageCx, wordmarkY + slideY, wordmarkHaloPaint)
+                canvas.drawText(WORDMARK, stageCx, wordmarkY + slideY, wordmarkPaint)
+                canvas.drawText(SUBTITLE, stageCx, subtitleY + slideY * 0.8f, subtitlePaint)
             }
 
-            // Crisp top glass specular sheen line
-            canvas.drawLine(r, 1.4f * d, w - r, 1.4f * d, topHighlightPaint)
-            canvas.restoreToCount(save)
+            // 7. Stage 4: Borderless 3-layer liquid acoustic wave (zero card, zero border box)
+            if (waveReveal > 0.01f) {
+                drawLiquidAcousticWave(canvas, waveReveal, impulse, continuousPhase)
+            }
+        }
 
-            // Crisp outer glass bevel border
-            canvas.drawRoundRect(sheetRect, r, r, sheetRimPaint)
+        private fun drawLiquidAcousticWave(
+            canvas: Canvas,
+            reveal: Float,
+            impulse: Float,
+            continuousPhase: Float
+        ) {
+            val energy = (0.72f + 0.52f * impulse + 0.14f * bootProgress) * reveal
+            val cy = waveCenterY
+            val maxAmp = waveMaxAmp
+
+            // Populate harmonic sample arrays (two phase-shifted layers for liquid silk interference)
+            for (i in 0 until waveSampleCount) {
+                val nt = waveT[i]
+                val hann = waveHanning[i]
+                val hA = (
+                    0.50f * sin((nt * 6.0f * PI - continuousPhase * 2.0f).toDouble()).toFloat() +
+                        0.32f * sin((nt * 12.0f * PI + continuousPhase * 3.0f).toDouble()).toFloat() +
+                        0.18f * cos((nt * 18.0f * PI - continuousPhase * 1.0f).toDouble()).toFloat()
+                    )
+                val hB = (
+                    0.46f * sin((nt * 5.0f * PI + continuousPhase * 2.0f + 1.1f).toDouble()).toFloat() +
+                        0.36f * cos((nt * 10.0f * PI - continuousPhase * 2.0f + 0.6f).toDouble()).toFloat() +
+                        0.18f * sin((nt * 16.0f * PI + continuousPhase * 4.0f).toDouble()).toFloat()
+                    )
+                val absA = (0.28f + 0.72f * kotlin.math.abs(hA)) * hann * maxAmp * energy
+                val absB = (0.22f + 0.66f * kotlin.math.abs(hB)) * hann * maxAmp * energy * 0.88f
+
+                waveUpperYA[i] = cy - absA
+                waveLowerYA[i] = cy + absA
+                waveUpperYB[i] = cy - absB
+                waveLowerYB[i] = cy + absB
+            }
+
+            // Build smooth cubic-Bezier paths with zero allocations
+            buildSmoothMirroredPaths(
+                waveUpperYA, waveLowerYA, waveFillPathA, waveStrokeUpperA, waveStrokeLowerA
+            )
+            buildSmoothMirroredPaths(
+                waveUpperYB, waveLowerYB, waveFillPathB, waveStrokeUpperB, waveStrokeLowerB
+            )
+
+            // Subtle fading center filament anchor
+            waveAxisPaint.alpha = (118f * reveal).toInt().coerceIn(0, 255)
+            canvas.drawLine(waveLeft, cy, waveRight, cy, waveAxisPaint)
+
+            // Layer 1 & 2: Translucent mirrored silk fills (Hanning-tapered cleanly to zero at both tails)
+            waveFillBPaint.alpha = (155f * reveal).toInt().coerceIn(0, 255)
+            canvas.drawPath(waveFillPathB, waveFillBPaint)
+
+            waveFillAPaint.alpha = (205f * reveal).toInt().coerceIn(0, 255)
+            canvas.drawPath(waveFillPathA, waveFillAPaint)
+
+            // Layer 3: GPU-accelerated luminous glow + 1.6dp primary stroke + 1.0dp counter-phase shimmer stroke
+            waveGlowPaint.alpha = (112f * reveal).toInt().coerceIn(0, 255)
+            canvas.drawPath(waveStrokeUpperA, waveGlowPaint)
+            canvas.drawPath(waveStrokeLowerA, waveGlowPaint)
+
+            waveSecondaryStrokePaint.alpha = (176f * reveal).toInt().coerceIn(0, 255)
+            canvas.drawPath(waveStrokeUpperB, waveSecondaryStrokePaint)
+            canvas.drawPath(waveStrokeLowerB, waveSecondaryStrokePaint)
+
+            wavePrimaryStrokePaint.alpha = (242f * reveal).toInt().coerceIn(0, 255)
+            canvas.drawPath(waveStrokeUpperA, wavePrimaryStrokePaint)
+            canvas.drawPath(waveStrokeLowerA, wavePrimaryStrokePaint)
+        }
+
+        private fun buildSmoothMirroredPaths(
+            upperY: FloatArray,
+            lowerY: FloatArray,
+            fillOut: Path,
+            upperStrokeOut: Path,
+            lowerStrokeOut: Path
+        ) {
+            val n = waveSampleCount
+            fillOut.reset()
+            upperStrokeOut.reset()
+            lowerStrokeOut.reset()
+
+            fillOut.moveTo(waveX[0], upperY[0])
+            upperStrokeOut.moveTo(waveX[0], upperY[0])
+            lowerStrokeOut.moveTo(waveX[0], lowerY[0])
+
+            for (i in 0 until n - 1) {
+                val x0 = waveX[i]
+                val x1 = waveX[i + 1]
+                val midX = (x0 + x1) * 0.5f
+                fillOut.cubicTo(midX, upperY[i], midX, upperY[i + 1], x1, upperY[i + 1])
+                upperStrokeOut.cubicTo(midX, upperY[i], midX, upperY[i + 1], x1, upperY[i + 1])
+                lowerStrokeOut.cubicTo(midX, lowerY[i], midX, lowerY[i + 1], x1, lowerY[i + 1])
+            }
+
+            // Close mirrored bottom contour smoothly back to left tip
+            for (i in n - 1 downTo 1) {
+                val x0 = waveX[i]
+                val x1 = waveX[i - 1]
+                val midX = (x0 + x1) * 0.5f
+                fillOut.cubicTo(midX, lowerY[i], midX, lowerY[i - 1], x1, lowerY[i - 1])
+            }
+            fillOut.close()
+        }
+
+        private fun norm(t: Float, startMs: Float, endMs: Float): Float {
+            if (endMs <= startMs) return 1f
+            return ((t - startMs) / (endMs - startMs)).coerceIn(0f, 1f)
+        }
+
+        private fun easeOutCubic(x: Float): Float {
+            val inv = 1f - x
+            return 1f - inv * inv * inv
+        }
+
+        private fun easeOutBack(x: Float): Float {
+            val c1 = 1.45f
+            val c3 = c1 + 1f
+            val xm1 = x - 1f
+            return 1f + c3 * xm1 * xm1 * xm1 + c1 * xm1 * xm1
         }
     }
 
     companion object {
-        private val GOLD_DEEP = Color.parseColor("#9E6814")
-        private val GOLD_MID = Color.parseColor("#E5B84B")
-        private val GOLD_BRIGHT = Color.parseColor("#FFF2BE")
+        private const val INTRO_TOTAL_MS = 2400f
+        private const val MINOR_TICK_COUNT = 168
+        private const val MAJOR_TICK_COUNT = 12
+        private const val WAVE_SAMPLES = 46
+        private const val WORDMARK = "TIGERBEATS"
+        private const val SUBTITLE = "MGarmac-o EDITION"
     }
 }

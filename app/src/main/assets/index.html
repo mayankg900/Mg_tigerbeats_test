@@ -905,7 +905,7 @@ html.low-ram-guard *::after {
 <script src="youtube-browser.js" defer></script>
 <script src="armaco-enhancements.js" defer></script>
 </head>
-<body class="min-h-screen flex flex-col selection:bg-cyan-500 selection:text-slate-950">
+<body class="v01-splash-closed min-h-screen flex flex-col selection:bg-cyan-500 selection:text-slate-950">
 
 <!-- Shared Flagship 3D Sub-Logo Sprite: Sculpted Liquid-Glass, Anodized Chrome & Volumetric Neon System -->
 <svg id="tbSublogoSprite" aria-hidden="true" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none">
@@ -1434,7 +1434,7 @@ html.low-ram-guard *::after {
 
 
 <!-- Cinematic Anamorphic Letterbox Overlay -->
-<div id="cinematicCurtains" aria-hidden="true">
+<div id="cinematicCurtains" class="opened" aria-hidden="true">
   <div class="letterbox-bar letterbox-top"></div>
   <div class="letterbox-bar letterbox-bot"></div>
 </div>
@@ -3943,64 +3943,7 @@ html.low-ram-guard *::after {
 <!-- Toast Container (Solo Leveling Transparent Holographic System Stack) -->
 <div id="toasts" aria-live="assertive" class="fixed bottom-14 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2.5 pointer-events-none w-full max-w-md px-3"></div>
 
-<!-- Futuristic Opening Studio Launchpad (#splash) -->
-<div id="splash" role="dialog" aria-label="TigerBeats Studio opening" class="fixed inset-0 z-50 flex flex-col items-center justify-center p-4 transition-opacity duration-500">
-  <!-- Lightweight orbital VFX behind the visual-only opening screen -->
-  <canvas id="splashCanvas" class="absolute inset-0 w-full h-full pointer-events-none opacity-80" aria-hidden="true"></canvas>
-
-  <div class="relative z-10 splash-glass-card w-full max-w-xl rounded-2xl p-7 sm:p-10 flex flex-col items-center text-center gap-6">
-    <!-- Emblem & Title -->
-    <div class="flex flex-col items-center gap-2 relative">
-      <div class="obsidian-rose-hero" aria-hidden="true">
-        <img src="crimson-rose.jpg" alt="" loading="eager" decoding="async" />
-      </div>
-      <!-- Royal Gold Imperial Heritage Crest + Royal Moustache Frame (Exclusive to Royal Gold Theme) -->
-      <div class="tb-splash-royal-crest" aria-hidden="true">
-        <img src="/res/drawable/img_royal_gold_heritage_1796756535640.jpg" alt="" loading="eager" decoding="async" />
-      </div>
-      <div class="splash-brand-kicker mono text-[9px] sm:text-[10px] font-bold tracking-[0.35em]">MGarmac-o</div>
-      <div class="splash-mark-stage">
-        <div id="sonicRingHost" class="absolute inset-0 flex items-center justify-center pointer-events-none"></div>
-        <img id="splashLogo" src="ic_metallic_mg_crest.png" alt="TigerBeats MG metallic emblem" class="w-44 h-44 sm:w-52 sm:h-52 object-contain cinema-logo-glow transition-transform duration-500 hover:scale-105 select-none" loading="eager" decoding="async" />
-      </div>
-      <!-- Realistic Royal Gold Handlebar Mustache -->
-      <div class="tb-royal-gold-only w-56 sm:w-64 h-24 flex items-center justify-center overflow-hidden rounded-xl" aria-hidden="true">
-        <img src="/res/drawable/img_royal_gold_mustache_1797678776702.jpg" alt="" class="w-full h-full object-contain kg-mustache-blend" loading="eager" decoding="async" />
-      </div>
-      <!-- Ornamental Royal Gold Divider -->
-      <div class="tb-royal-gold-only flex items-center justify-center gap-2 w-40 opacity-90" aria-hidden="true">
-        <span class="h-[1px] flex-1 bg-gradient-to-r from-transparent via-amber-300/80 to-amber-200"></span>
-        <span class="w-2 h-2 rotate-45 bg-amber-300 shadow-[0_0_8px_#FFD54F]"></span>
-        <span class="h-[1px] flex-1 bg-gradient-to-l from-transparent via-amber-300/80 to-amber-200"></span>
-      </div>
-      <div class="tb-royal-gold-only kg-calligraphy-hi text-3xl sm:text-4xl font-bold select-none">खम्मा घणी</div>
-      <div class="tb-royal-gold-only kg-calligraphy-en text-2xl sm:text-3xl -mt-1 select-none">Khamma Ghani</div>
-      <h1 id="splashTitle" class="font-display text-xl sm:text-2xl tracking-[0.18em] bg-gradient-to-r from-cyan-300 via-emerald-300 to-amber-300 bg-clip-text text-transparent font-black">
-        TIGERBEATS STUDIO
-      </h1>
-      <p id="splashSub" class="text-[10px] sm:text-[11px] tracking-[0.2em] text-slate-400 uppercase">
-        PLAYER · CREATIVE STUDIO · ON-DEVICE TOOLS
-      </p>
-    </div>
-
-    <div id="splashFeatureRow" class="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[9px] mono tracking-[0.16em] text-slate-400">
-      <span><i class="text-cyan-300 not-italic">●</i> PLAYER</span>
-      <span><i class="text-emerald-300 not-italic">●</i> STUDIO</span>
-      <span><i class="text-amber-300 not-italic">●</i> ON-DEVICE CONVERSION</span>
-    </div>
-
-    <div id="v01SplashWaveCard" class="w-full max-w-lg rounded-2xl p-3 bg-slate-950/90 border border-cyan-400/40 shadow-[inset_0_1.5px_2px_rgba(255,255,255,0.22),0_18px_40px_rgba(0,0,0,0.78)]">
-      <div class="relative w-full h-20 rounded-xl bg-slate-950/95 border border-cyan-500/25 overflow-hidden">
-        <canvas id="v01SplashWaveCanvas" width="520" height="80" class="w-full h-full block"></canvas>
-      </div>
-    </div>
-
-    <button id="splashCta" type="button" aria-label="Open TigerBeats Studio" class="daw-btn daw-btn-emerald obsidian-liquid-red-btn px-10 py-3.5 text-xs sm:text-sm font-black tracking-[0.22em]">
-      <span id="splashCtaLabel" class="relative z-10 pointer-events-none">OPEN STUDIO</span>
-      <span id="splashAutoBar" aria-hidden="true"></span>
-    </button>
-  </div>
-</div>
+<!-- Single opening screen is rendered natively by KhammaGhaniLaunchOverlay.kt at t = 0 ms -->
 
 <script>
 "use strict";
@@ -16991,154 +16934,26 @@ function wireV01FullStackConverterFeatures() {
 }
 
 async function boot() {
-  let spAnimId = 0;
-  let _splashDismissTimer = 0;
-  let _splashAutoTimer = 0;
-  let _splashAutoInterval = 0;
-
-  const cancelSplashAutoCountdown = () => {
-    if (_splashAutoTimer) { clearTimeout(_splashAutoTimer); _splashAutoTimer = 0; }
-    if (_splashAutoInterval) { clearInterval(_splashAutoInterval); _splashAutoInterval = 0; }
-  };
+  const cancelSplashAutoCountdown = () => {};
   window.__cancelSplashAutoCountdown = cancelSplashAutoCountdown;
 
   const dismissSplash = (targetTab = null) => {
-    cancelSplashAutoCountdown();
-    const sp = $('splash');
-    if (spAnimId) {
-      cancelAnimationFrame(spAnimId);
-      spAnimId = 0;
-    }
-    if (_splashDismissTimer) {
-      clearTimeout(_splashDismissTimer);
-      _splashDismissTimer = 0;
-    }
-    if (!sp || (sp.style.display === 'none' && document.body.classList.contains('v01-splash-closed'))) {
-      if (targetTab && typeof switchV01Screen === 'function') switchV01Screen(targetTab);
-      return;
-    }
-    if (sp.dataset.dismissing === '1') {
-      // Force immediate completion if tapped again during fade
-      sp.style.display = 'none';
-      sp.style.opacity = '0';
-      sp.style.pointerEvents = 'none';
-      document.body.classList.remove('v01-splash-fading');
-      document.body.classList.add('v01-splash-closed');
-      delete sp.dataset.dismissing;
-      if (targetTab && typeof switchV01Screen === 'function') switchV01Screen(targetTab);
-      return;
-    }
-    sp.dataset.dismissing = '1';
-
-    // Immediately make underlying Studio UI interactive
-    sp.style.pointerEvents = 'none';
-    document.body.classList.add('v01-splash-fading');
-
-    // Retract cinematic 21:9 letterbox curtains
+    document.body.classList.remove('v01-splash-fading');
+    document.body.classList.add('v01-splash-closed');
     const curtains = $('cinematicCurtains');
     if (curtains) curtains.classList.add('opened');
-
-    // Ultra-fast 115ms GPU-composited exit into Studio
-    sp.style.willChange = 'opacity, transform';
-    sp.style.transition = 'opacity 0.115s cubic-bezier(0.22, 1, 0.36, 1), transform 0.115s cubic-bezier(0.22, 1, 0.36, 1)';
-    sp.style.opacity = '0';
-    sp.style.transform = 'scale(1.015)';
-    try { if (S.ctx && S.ctx.state === 'suspended') S.ctx.resume(); } catch (_) {}
     try { window.__markSplashClosedPersist?.(); } catch (_) {}
-    if (!S.nativeDevicePlayback && !compactVisuals()) {
-      setTimeout(() => { try { playCinematicOpeningSweep(); } catch (_) {} }, 25);
-    }
     if (targetTab && typeof switchV01Screen === 'function') {
       try { switchV01Screen(targetTab); } catch (_) {}
     }
-    _splashDismissTimer = setTimeout(() => {
-      _splashDismissTimer = 0;
-      sp.style.display = 'none';
-      sp.style.willChange = 'auto';
-      delete sp.dataset.dismissing;
-      document.body.classList.remove('v01-splash-fading');
-      document.body.classList.add('v01-splash-closed');
-      if (v01ActiveTab === 'studio') {
-        requestAnimationFrame(() => { try { onResize(); drawWave(); } catch (_) {} });
-      }
-      try { scheduleFirstRunTour(); } catch (_) {}
-    }, 125);
+    try { scheduleFirstRunTour(); } catch (_) {}
   };
   window.dismissSplash = dismissSplash;
-
-  const startSplashAutoOpen = (durationMs = 1400) => {
-    cancelSplashAutoCountdown();
-    const sp = $('splash');
-    if (!sp || sp.style.display === 'none' || document.body.classList.contains('v01-splash-closed')) return;
-    const lbl = $('splashCtaLabel');
-    const bar = $('splashAutoBar');
-    const startTs = performance.now();
-    const tick = () => {
-      if (!sp || sp.style.display === 'none' || sp.dataset.dismissing === '1' || document.body.classList.contains('v01-splash-closed')) {
-        cancelSplashAutoCountdown();
-        return;
-      }
-      const elapsed = performance.now() - startTs;
-      const pct = Math.max(0, Math.min(100, (elapsed / durationMs) * 100));
-      const remSec = Math.max(1, Math.ceil((durationMs - elapsed) / 1000));
-      if (bar) bar.style.width = pct.toFixed(1) + '%';
-      if (lbl) lbl.textContent = `OPEN STUDIO · ${remSec}s`;
-    };
-    tick();
-    _splashAutoInterval = setInterval(tick, 60);
-    _splashAutoTimer = setTimeout(() => {
-      cancelSplashAutoCountdown();
-      if (bar) bar.style.width = '100%';
-      dismissSplash();
-    }, durationMs);
-  };
-  window.__startSplashAutoOpen = startSplashAutoOpen;
-
-  // Wire OPEN STUDIO button & splash backdrop FIRST before any heavy boot work so it is ALWAYS instant!
-  const splashCtaBtn = $('splashCta');
-  if (splashCtaBtn && splashCtaBtn.dataset.ctaWired !== '1') {
-    splashCtaBtn.dataset.ctaWired = '1';
-    let downX = 0, downY = 0, downTime = 0, lastFire = 0;
-    const fireOpenStudio = (e) => {
-      const now = Date.now();
-      if (now - lastFire < 350) return;
-      lastFire = now;
-      if (e && typeof e.preventDefault === 'function') e.preventDefault();
-      if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-      dismissSplash();
-    };
-    splashCtaBtn.addEventListener('pointerdown', e => {
-      downX = e.clientX || 0;
-      downY = e.clientY || 0;
-      downTime = Date.now();
-    }, { passive: true });
-    splashCtaBtn.addEventListener('pointerup', e => {
-      const dx = Math.abs((e.clientX || 0) - downX);
-      const dy = Math.abs((e.clientY || 0) - downY);
-      if (dx <= 22 && dy <= 22 && (Date.now() - downTime) < 1200) {
-        fireOpenStudio(e);
-      }
-    });
-    splashCtaBtn.addEventListener('click', fireOpenStudio);
-    splashCtaBtn.addEventListener('keydown', e => {
-      if (e.key === 'Enter' || e.key === ' ') fireOpenStudio(e);
-    });
-  }
-  const splashBackdrop = $('splash');
-  if (splashBackdrop && splashBackdrop.dataset.bgWired !== '1') {
-    splashBackdrop.dataset.bgWired = '1';
-    splashBackdrop.addEventListener('click', e => {
-      if (e.target === splashBackdrop) dismissSplash();
-    });
-  }
+  window.__startSplashAutoOpen = () => {};
 
   const _isNativeAndroidApp = !!(window.AndroidBridge && typeof window.AndroidBridge.isAndroidApp === 'function' && window.AndroidBridge.isAndroidApp());
-  if (_isNativeAndroidApp) {
-    // Native loader already tracks real WebView progress — skip the redundant second HTML countdown splash
-    try { dismissSplash(); } catch (_) {}
-  } else {
-    startSplashAutoOpen(1400);
-  }
+  document.body.classList.add('v01-splash-closed');
+  try { window.__markSplashClosedPersist?.(); } catch (_) {}
 
   // Isolate every boot subsystem so no single failure can ever block UI or navigation
   try { onResize(); } catch (e) { console.warn('onResize boot:', e); }
@@ -17176,110 +16991,9 @@ async function boot() {
   // Preload 518KB LAME MP3 encoder quietly during idle so offline MP3 export is instant without slowing startup
   setTimeout(() => { ensureLameJsLoaded(); }, 2800);
 
-  // Animate Lightweight Orbital Ring on #splashCanvas while Launchpad is open
-  const spCanvas = $('splashCanvas');
-  let resumeSplashHudLoop = null;
-  if (spCanvas) {
-    const spCtx = spCanvas.getContext('2d');
-    const reducedSplashMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    let spPhase = 0, spLastDraw = 0, spCssWidth = 0, spCssHeight = 0;
-    const resizeSplashCanvas = () => {
-      const rect = spCanvas.getBoundingClientRect();
-      spCssWidth = Math.max(1, Math.round(rect.width || window.innerWidth));
-      spCssHeight = Math.max(1, Math.round(rect.height || window.innerHeight));
-      const dpr = Math.min(1.25, Math.max(1, window.devicePixelRatio || 1));
-      const pixelWidth = Math.round(spCssWidth * dpr), pixelHeight = Math.round(spCssHeight * dpr);
-      if (spCanvas.width !== pixelWidth || spCanvas.height !== pixelHeight) {
-        spCanvas.width = pixelWidth;
-        spCanvas.height = pixelHeight;
-        spCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      }
-    };
-    const renderSplashHud = timestamp => {
-      const spEl = $('splash');
-      if (!spEl || spEl.style.display === 'none' || document.body.classList.contains('v01-splash-closed') || document.visibilityState === 'hidden') {
-        spAnimId = 0;
-        return;
-      }
-      if (!reducedSplashMotion) spAnimId = requestAnimationFrame(renderSplashHud);
-      if (!reducedSplashMotion && timestamp - spLastDraw < 1000 / 28) return;
-      const elapsed = spLastDraw ? Math.min(0.05, (timestamp - spLastDraw) / 1000) : 1 / 28;
-      spLastDraw = timestamp;
-      spPhase += elapsed * 0.92;
-      const w = spCssWidth, h = spCssHeight;
-      spCtx.clearRect(0, 0, w, h);
-      const rootCls = document.documentElement.classList;
-      const isFurySplash = rootCls.contains('obsidian-fury-armaco');
-      const isGoldSplash = rootCls.contains('armaco-gold-theme');
-      const isVioletSplash = rootCls.contains('armaco-violet-theme');
-      const isLightSplash = rootCls.contains('light-theme');
-      const cx = w * 0.5, cy = h * 0.46;
-      const baseR = Math.min(w, h) * 0.34;
-      for (let ring = 0; ring < 3; ring++) {
-        const r = baseR * (0.78 + ring * 0.16);
-        spCtx.save();
-        spCtx.translate(cx, cy);
-        spCtx.rotate(spPhase * (ring % 2 === 0 ? 0.36 : -0.26) + ring);
-        spCtx.strokeStyle = isFurySplash
-          ? (ring === 0 ? 'rgba(229, 29, 54, 0.30)' : (ring === 1 ? 'rgba(255, 83, 109, 0.18)' : 'rgba(56, 189, 248, 0.18)'))
-          : isGoldSplash
-            ? (ring === 0 ? 'rgba(229, 184, 75, 0.32)' : (ring === 1 ? 'rgba(255, 240, 190, 0.20)' : 'rgba(180, 107, 8, 0.18)'))
-            : isVioletSplash
-              ? (ring === 0 ? 'rgba(168, 85, 247, 0.30)' : (ring === 1 ? 'rgba(255, 92, 154, 0.20)' : 'rgba(56, 189, 248, 0.18)'))
-              : isLightSplash
-                ? (ring === 0 ? 'rgba(251, 113, 133, 0.30)' : (ring === 1 ? 'rgba(225, 29, 116, 0.20)' : 'rgba(196, 224, 255, 0.20)'))
-                : (ring === 0 ? 'rgba(0, 242, 254, 0.26)' : (ring === 1 ? 'rgba(16, 185, 129, 0.20)' : 'rgba(67, 232, 210, 0.16)'));
-        spCtx.lineWidth = 1.5;
-        spCtx.setLineDash([10 + ring * 6, 8 + ring * 4]);
-        spCtx.beginPath();
-        spCtx.arc(0, 0, r, 0, Math.PI * 2);
-        spCtx.stroke();
-        spCtx.restore();
-      }
-      // Soft radial soundwave around the MG emblem
-      const bars = 48;
-      const waveRadius = baseR * 0.82;
-      for (let i = 0; i < bars; i++) {
-        const angle = (i / bars) * Math.PI * 2;
-        const pulse = 0.5 + 0.5 * Math.sin(spPhase * 2.1 + i * 0.52);
-        const inner = waveRadius + Math.sin(spPhase + i * 0.24) * baseR * 0.018;
-        const outer = inner + baseR * (0.032 + pulse * 0.085);
-        const x0 = cx + Math.cos(angle) * inner;
-        const y0 = cy + Math.sin(angle) * inner;
-        const x1 = cx + Math.cos(angle) * outer;
-        const y1 = cy + Math.sin(angle) * outer;
-        const color = isFurySplash
-          ? (i % 3 === 0 ? '229, 29, 54' : (i % 3 === 1 ? '255, 83, 109' : '125, 211, 252'))
-          : isGoldSplash
-            ? (i % 3 === 0 ? '229, 184, 75' : (i % 3 === 1 ? '255, 232, 154' : '212, 154, 42'))
-            : isVioletSplash
-              ? (i % 3 === 0 ? '168, 85, 247' : (i % 3 === 1 ? '255, 92, 154' : '125, 211, 252'))
-              : isLightSplash
-                ? (i % 3 === 0 ? '251, 113, 133' : (i % 3 === 1 ? '225, 29, 116' : '253, 228, 236'))
-                : (i % 3 === 0 ? '0, 242, 254' : (i % 3 === 1 ? '16, 185, 129' : '67, 232, 210'));
-        spCtx.strokeStyle = `rgba(${color}, ${0.22 + pulse * 0.28})`;
-        spCtx.lineWidth = 1.5;
-        spCtx.beginPath();
-        spCtx.moveTo(x0, y0);
-        spCtx.lineTo(x1, y1);
-        spCtx.stroke();
-      }
-    };
-    resizeSplashCanvas();
-    window.addEventListener('resize', resizeSplashCanvas, { passive: true });
-    resumeSplashHudLoop = () => {
-      const splash = $('splash');
-      if (document.visibilityState !== 'hidden' && splash && splash.style.display !== 'none' && !document.body.classList.contains('v01-splash-closed') && !spAnimId) {
-        resizeSplashCanvas();
-        spAnimId = requestAnimationFrame(renderSplashHud);
-      }
-    };
-    window.__resumeSplashHudLoop = resumeSplashHudLoop;
-    document.addEventListener('visibilitychange', resumeSplashHudLoop);
-    if ($('splash') && $('splash').style.display !== 'none' && !document.body.classList.contains('v01-splash-closed')) {
-      spAnimId = requestAnimationFrame(renderSplashHud);
-    }
-  }
+  // Duplicate HTML #splashCanvas loop removed — single native opening runs in KhammaGhaniLaunchOverlay.kt.
+  let resumeSplashHudLoop = () => {};
+  window.__resumeSplashHudLoop = resumeSplashHudLoop;
 
   // Play Cinematic THX-Style Sub-Bass Opening Sweep on Launch
   const playCinematicOpeningSweep = () => {
@@ -19151,31 +18865,12 @@ else boot();
   }
 
   function initFirstRunGate() {
-    const sp = byId('splash');
-    const isNativeAndroid = Boolean(
-      window.AndroidBridge &&
-      typeof window.AndroidBridge.isAndroidApp === 'function' &&
-      window.AndroidBridge.isAndroidApp()
-    );
-    if (isNativeAndroid || hasSeenFirstRunSplash()) {
-      // Native Android runs the Game Booster "Khamma Ghani" launch overlay; never stack a duplicate HTML splash/curtain layer on top.
-      recordFirstRunCompleted();
-      document.body.classList.add('v01-splash-closed');
-      if (sp) {
-        sp.style.display = 'none';
-        sp.style.opacity = '0';
-        sp.style.pointerEvents = 'none';
-      }
-      const curtains = byId('cinematicCurtains');
-      if (curtains) curtains.classList.add('opened');
-    } else if (sp) {
-      // Failsafe 3-second auto-open if Script Block 1 countdown wasn't started yet
-      setTimeout(() => {
-        if (sp.style.display !== 'none' && !document.body.classList.contains('v01-splash-closed') && sp.dataset.dismissing !== '1') {
-          markSplashDismissed();
-        }
-      }, 3150);
-    }
+    // Native Android runs the single flagship opening screen (KhammaGhaniLaunchOverlay.kt); never show a duplicate HTML splash or curtain layer.
+    recordFirstRunCompleted();
+    document.body.classList.remove('v01-splash-fading');
+    document.body.classList.add('v01-splash-closed');
+    const curtains = byId('cinematicCurtains');
+    if (curtains) curtains.classList.add('opened');
   }
   initFirstRunGate();
 
