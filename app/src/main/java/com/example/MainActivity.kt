@@ -1754,6 +1754,30 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun replayNativeOpening() {
+            if (!isTrustedBridgeCall()) return
+            runOnUiThread {
+                if (splashOverlay != null || isFinishing || isDestroyed) return@runOnUiThread
+                val parent = rootContainer ?: return@runOnUiThread
+                val spec = LiquidThemePalette.forContext(this@MainActivity)
+                val overlay = buildLaunchSplashOverlay(spec)
+                splashDismissed = false
+                splashOverlay = overlay
+                parent.removeCallbacks(splashPostLoadSettleRunnable)
+                parent.removeCallbacks(splashFailsafeRunnable)
+                parent.addView(overlay)
+                ViewCompat.requestApplyInsets(parent)
+                overlay.updateLoadProgress(100, "Studio ready")
+                val autoDismissDelayMs = if (areAnimatorsEnabledCompat(this@MainActivity)) 2750L else 1200L
+                parent.postDelayed({
+                    if (splashOverlay === overlay && !splashDismissed) {
+                        dismissSplashOverlay(force = false)
+                    }
+                }, autoDismissDelayMs)
+            }
+        }
+
+        @JavascriptInterface
         fun getSavedStudioTheme(): String =
             if (isTrustedBridgeCall()) {
                 getSharedPreferences(THEME_PREFS, MODE_PRIVATE).getString("studio_theme", "obsidian-fury-armaco") ?: "obsidian-fury-armaco"
