@@ -277,7 +277,10 @@ object PersistentDownloadQueue {
                 lastError = if (finalStatus == PersistentJobStatus.FAILED) message else "",
                 isBotCheckError = finalStatus == PersistentJobStatus.FAILED && isBotCheckError
             )
-            if (finalStatus == PersistentJobStatus.COMPLETED) {
+            if (finalStatus == PersistentJobStatus.COMPLETED ||
+                finalStatus == PersistentJobStatus.FAILED ||
+                finalStatus == PersistentJobStatus.CANCELLED
+            ) {
                 val next = repo.getNextQueued()
                 if (next != null) {
                     scheduleWork(appCtx, next.id)

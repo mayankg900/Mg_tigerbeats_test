@@ -1364,7 +1364,6 @@ class MainActivity : AppCompatActivity() {
             intent.removeExtra("stream_yt_id")
             val js = buildString {
                 append("if(typeof window.dismissSplash==='function'){try{window.dismissSplash();}catch(_){}}")
-                append("var sp=document.getElementById('splash');if(sp)sp.style.display='none';")
                 if (!streamTitle.isNullOrBlank()) {
                     append("if(typeof window.__tbRevealPlayingScreenDeckBox==='function'){")
                     append("window.__tbRevealPlayingScreenDeckBox(${JSONObject.quote(streamTitle)},${JSONObject.quote(streamArtist.orEmpty())},${JSONObject.quote(streamYtId.orEmpty())});")
@@ -1386,7 +1385,6 @@ class MainActivity : AppCompatActivity() {
                 sendAudioUriToPage(uri, "openExternalAudioInStudio", displayName(uri))
             } else {
                 webView?.evaluateJavascript(
-                    "var sp=document.getElementById('splash');if(sp)sp.style.display='none';" +
                         "if(typeof switchV7Screen==='function')switchV7Screen('studio');",
                     null
                 )

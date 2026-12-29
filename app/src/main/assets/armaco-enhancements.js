@@ -1,6 +1,18 @@
 (() => {
   'use strict';
 
+  const escapeHtml = (typeof window.escapeHtml === 'function')
+    ? window.escapeHtml
+    : function escapeHtml(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      };
+  if (typeof window.escapeHtml !== 'function') window.escapeHtml = escapeHtml;
+
   // Apply adaptive low-RAM guard class automatically on constrained audio devices
   try {
     if (window.AndroidBridge && window.AndroidBridge.isLowRamAudioDevice && window.AndroidBridge.isLowRamAudioDevice()) {

@@ -719,6 +719,7 @@ object YouTubeGatewayClient {
         // Fast direct InnerTube clients first, automatically prioritizing the last-working client on this device
         val defaultProfiles = if (wantVideo) {
             listOf(
+                InnerTubeClientProfile.VISIONOS,
                 InnerTubeClientProfile.ANDROID_VR,
                 InnerTubeClientProfile.IOS,
                 InnerTubeClientProfile.WEB_EMBEDDED,
@@ -728,6 +729,7 @@ object YouTubeGatewayClient {
             )
         } else {
             listOf(
+                InnerTubeClientProfile.VISIONOS,
                 InnerTubeClientProfile.ANDROID_VR,
                 InnerTubeClientProfile.IOS,
                 InnerTubeClientProfile.WEB_EMBEDDED,
@@ -783,9 +785,8 @@ object YouTubeGatewayClient {
             }
         }
 
-        // Wave 1: First-responder parallel race across top 3 InnerTube clients (~0.4-1.5s).
-        // Returns immediately as soon as a valid stream resolves instead of stalling on slower nodes.
-        val wave1 = profiles.take(3)
+        // Wave 1: First-responder parallel race across top 2 InnerTube clients (~0.4-1.5s) to avoid mobile IP rate-limiting.
+        val wave1 = profiles.take(2)
         val wave1Ecs = ExecutorCompletionService<ResolvedStream?>(racePool)
         val wave1Futures = wave1.map { profile ->
             wave1Ecs.submit(Callable {
@@ -816,7 +817,7 @@ object YouTubeGatewayClient {
         if (out.isEmpty()) {
             val wave2Ecs = ExecutorCompletionService<List<ResolvedStream>>(racePool)
             val wave2Tasks = ArrayList<java.util.concurrent.Future<List<ResolvedStream>>>()
-            for (profile in profiles.drop(3)) {
+            for (profile in profiles.drop(2)) {
                 wave2Tasks.add(wave2Ecs.submit(Callable {
                     listOfNotNull(resolveViaInnerTubeClient(client, videoId, profile, wantVideo, maxHeight))
                 }))
@@ -842,6 +843,23 @@ object YouTubeGatewayClient {
                 if (out.size >= 2) break
             }
             wave2Tasks.forEach { if (!it.isDone) it.cancel(true) }
+        }
+
+        // Wave 3 (Final Zero-Login Fallback): Real Chromium WebView stream interception with normal browser fingerprint.
+        if (out.isEmpty()) {
+            appContext?.let { ctx ->
+                val wvStream = try {
+                    PoTokenManager.resolveStreamViaWebViewBlocking(
+                        context = ctx,
+                        videoId = videoId,
+                        wantVideo = wantVideo,
+                        timeoutMs = 13_500L
+                    )
+                } catch (_: Throwable) {
+                    null
+                }
+                appendFoundStream(wvStream)
+            }
         }
 
         return out
@@ -938,6 +956,7 @@ object YouTubeGatewayClient {
             appContext,
             ConversionPriorityMemory.BUCKET_INNERTUBE_AUDIO,
             listOf(
+                InnerTubeClientProfile.VISIONOS,
                 InnerTubeClientProfile.ANDROID_VR,
                 InnerTubeClientProfile.IOS,
                 InnerTubeClientProfile.WEB_EMBEDDED,
@@ -948,9 +967,9 @@ object YouTubeGatewayClient {
             )
         ) { it.name }
 
-        // Tier 1: Instant first-responder race across top 3 InnerTube clients (~0.5-1.5s)
+        // Tier 1: Instant first-responder race across top 2 InnerTube clients (~0.5-1.5s) to avoid mobile IP rate-limiting
         val wave1Ecs = ExecutorCompletionService<Triple<InnerTubeClientProfile, ResolvedStream, Boolean>?>(racePool)
-        val wave1Futures = orderedAudioProfiles.take(3).map { profile ->
+        val wave1Futures = orderedAudioProfiles.take(2).map { profile ->
             wave1Ecs.submit(Callable {
                 val found = resolveViaInnerTubeClient(client, videoId, profile, wantVideo = false, maxHeight = 0)
                     ?: return@Callable null
@@ -994,7 +1013,7 @@ object YouTubeGatewayClient {
         if (results.isEmpty()) {
             val wave2Ecs = ExecutorCompletionService<Pair<String?, List<ResolvedStream>>>(racePool)
             val wave2Futures = ArrayList<java.util.concurrent.Future<Pair<String?, List<ResolvedStream>>>>()
-            for (profile in orderedAudioProfiles.drop(3)) {
+            for (profile in orderedAudioProfiles.drop(2)) {
                 wave2Futures.add(wave2Ecs.submit(Callable {
                     val found = resolveViaInnerTubeClient(client, videoId, profile, wantVideo = false, maxHeight = 0)
                         ?: return@Callable (profile.name to emptyList())
@@ -1514,6 +1533,14 @@ object YouTubeGatewayClient {
         val userAgent: String,
         val acceptsWebPoToken: Boolean
     ) {
+        VISIONOS(
+            label = "InnerTube VisionOS",
+            clientName = "VISIONOS",
+            clientIdHeader = "101",
+            clientVersion = "1.02",
+            userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+            acceptsWebPoToken = false
+        ),
         ANDROID_VR(
             label = "InnerTube VR",
             clientName = "ANDROID_VR",
@@ -1606,6 +1633,12 @@ object YouTubeGatewayClient {
                 .put("gl", "US")
 
             when (profile) {
+                InnerTubeClientProfile.VISIONOS -> {
+                    clientObj.put("deviceMake", "Apple")
+                        .put("deviceModel", "RealityDevice14,1")
+                        .put("osName", "visionOS")
+                        .put("osVersion", "2.0")
+                }
                 InnerTubeClientProfile.IOS -> {
                     clientObj.put("deviceMake", "Apple")
                         .put("deviceModel", "iPhone17,1")

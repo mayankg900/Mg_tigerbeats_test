@@ -1445,41 +1445,6 @@ html:not(.light-theme) #v01NativeConverter {
   box-shadow: 0 14px 32px -16px rgba(0, 0, 0, 0.82), inset 0 1px 0 var(--liquid-specular) !important;
 }
 
-/* Splash Screen Cohesion — Lambo Aurora */
-html.obsidian-fury-armaco #splash {
-  background:
-    radial-gradient(ellipse at 26% 18%, rgba(215, 25, 53, 0.28), transparent 54%),
-    radial-gradient(ellipse at 82% 24%, rgba(37, 143, 255, 0.20), transparent 50%),
-    radial-gradient(ellipse at 52% 52%, rgba(168, 85, 247, 0.14), transparent 52%),
-    radial-gradient(ellipse at 20% 78%, rgba(255, 92, 154, 0.14), transparent 50%),
-    #07080D !important;
-}
-
-html.obsidian-fury-armaco #splash .splash-glass-card {
-  background: linear-gradient(165deg, rgba(18, 20, 32, 0.90) 0%, rgba(11, 12, 20, 0.95) 58%, rgba(6, 7, 12, 0.98) 100%) !important;
-  border: 1px solid rgba(212, 220, 232, 0.24) !important;
-  border-top: 2px solid #FF5C9A !important;
-  box-shadow:
-    inset 0 1px 0 rgba(212, 220, 232, 0.24),
-    0 28px 64px rgba(0, 0, 0, 0.94),
-    0 0 36px rgba(215, 25, 53, 0.20),
-    0 0 34px rgba(37, 143, 255, 0.16) !important;
-}
-
-html.obsidian-fury-armaco #splashTitle {
-  background: linear-gradient(95deg, #F3F6FB 0%, #D4DCE8 42%, #FF5C9A 74%, #D71935 100%) !important;
-  -webkit-background-clip: text !important;
-  background-clip: text !important;
-  color: transparent !important;
-}
-
-html.obsidian-fury-armaco #splashCta {
-  background: var(--tb-play-bg) !important;
-  border: 1px solid rgba(255, 182, 206, 0.56) !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 10px 28px rgba(215, 25, 53, 0.42), 0 0 20px rgba(37, 143, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.34) !important;
-}
-
 /* ----------------------------------------------------------------------------
    10. LIBRARY SCREEN & PLAYLIST MODAL (#v01ScreenLibrary)
    ---------------------------------------------------------------------------- */
@@ -1901,7 +1866,6 @@ html.gpu-blur-safe #v01MiniPlayer {
 
 /* 1. Royal Gold Heritage Artwork (Visible EXCLUSIVELY in html.armaco-gold-theme) */
 .tb-royal-gold-heritage-bg,
-.tb-splash-royal-crest,
 .tb-royal-moustache-ornament {
   display: none;
 }
@@ -1925,28 +1889,6 @@ html.armaco-gold-theme .tb-royal-gold-heritage-bg img {
   filter: contrast(1.08) saturate(1.12);
 }
 
-html.armaco-gold-theme .tb-splash-royal-crest {
-  display: block;
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 310px;
-  height: 310px;
-  transform: translate(-50%, -56%);
-  border-radius: 50%;
-  overflow: hidden;
-  opacity: 0.34;
-  mix-blend-mode: screen;
-  pointer-events: none;
-  z-index: -1;
-  -webkit-mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.96) 28%, rgba(0, 0, 0, 0.4) 68%, transparent 100%);
-  mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.96) 28%, rgba(0, 0, 0, 0.4) 68%, transparent 100%);
-}
-html.armaco-gold-theme .tb-splash-royal-crest img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
 html.armaco-gold-theme .tb-royal-moustache-ornament {
   display: block;
   margin-top: -2px;
@@ -4078,6 +4020,454 @@ html.light-theme .vibe-version-btn .tb-sublogo {
     drop-shadow(0 2px 3px rgba(15, 23, 42, 0.34))
     drop-shadow(0 0 4px rgba(56, 189, 248, 0.20));
 }
+
+/* ============================================================================
+ * PHASE B — FLAGSHIP LIQUID GLASS SETTINGS STUDIO (#settingsModal)
+ * Mobile bottom-sheet / centered frosted glass dialog, sticky header,
+ * 4 compact category pill tabs, 2-col tool tiles, >=44px touch targets & RTL.
+ * ============================================================================ */
+@keyframes tbSettingsSlideUp {
+  0% { opacity: 0; transform: translate3d(0, 38px, 0) scale(0.985); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+#settingsModal {
+  padding: 0 !important;
+  align-items: flex-end !important;
+  justify-content: center !important;
+  background: rgba(3, 6, 14, 0.72) !important;
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+@media (min-width: 640px) {
+  #settingsModal {
+    padding: 20px !important;
+    align-items: center !important;
+  }
+}
+
+#settingsModal > .tb-settings-shell.studio-panel {
+  max-height: 90dvh !important;
+  max-height: 90vh;
+  width: 100% !important;
+  max-width: 640px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+  border-radius: 26px 26px 0 0 !important;
+  background:
+    radial-gradient(ellipse 85% 32% at 50% 0%, rgba(var(--tb-accent-rgb, 56, 189, 248), 0.20), transparent 68%),
+    linear-gradient(170deg, rgba(12, 18, 32, 0.90) 0%, rgba(7, 11, 22, 0.94) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-top: 1px solid rgba(var(--tb-accent-rgb, 56, 189, 248), 0.72) !important;
+  box-shadow:
+    0 -12px 48px rgba(0, 0, 0, 0.68),
+    0 24px 64px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+  animation: tbSettingsSlideUp 280ms cubic-bezier(0.2, 0.0, 0.0, 1.0) both;
+}
+@media (min-width: 640px) {
+  #settingsModal > .tb-settings-shell.studio-panel {
+    border-radius: 26px !important;
+  }
+}
+
+/* Sticky Frosted Header */
+#settingsModal .tb-settings-header {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  background: rgba(10, 16, 28, 0.78);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(22px) saturate(140%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+#settingsModal .tb-settings-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+#settingsModal .tb-settings-logo {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  border: 1px solid rgba(var(--tb-accent-rgb, 56, 189, 248), 0.56);
+  box-shadow: 0 0 14px rgba(var(--tb-accent-rgb, 56, 189, 248), 0.28);
+}
+#settingsModal .tb-settings-kicker {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(226, 232, 240, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#settingsModal .tb-settings-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  color: #F8FAFC;
+}
+#settingsModal .tb-settings-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+#settingsModal .tb-settings-status-pills {
+  display: none;
+  align-items: center;
+  gap: 5px;
+}
+@media (min-width: 400px) {
+  #settingsModal .tb-settings-status-pills {
+    display: inline-flex;
+  }
+}
+#settingsModal .tb-settings-hdr-pill {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 4px 8px;
+  border-radius: 999px;
+  color: var(--tb-accent-2, #7DD3FC);
+  background: rgba(var(--tb-accent-rgb, 56, 189, 248), 0.14);
+  border: 1px solid rgba(var(--tb-accent-rgb, 56, 189, 248), 0.36);
+  white-space: nowrap;
+}
+#settingsModal .tb-settings-hdr-pill.is-ram {
+  color: #6EE7B7;
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.36);
+}
+#settingsModal .tb-settings-close-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 800;
+  color: #F1F5F9;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+  transition: transform 160ms ease, background 180ms ease, border-color 180ms ease;
+}
+#settingsModal .tb-settings-close-btn:active {
+  transform: scale(0.94);
+}
+#settingsModal .tb-settings-close-btn:hover {
+  background: rgba(var(--tb-accent-rgb, 56, 189, 248), 0.20);
+  border-color: rgba(var(--tb-accent-rgb, 56, 189, 248), 0.55);
+}
+
+/* 4 Compact Category Filter Pills */
+#settingsModal .tb-settings-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: rgba(8, 13, 24, 0.62);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+#settingsModal .tb-settings-tabs::-webkit-scrollbar {
+  display: none;
+}
+#settingsModal .tb-settings-tab {
+  min-height: 40px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  flex: 1 0 auto;
+  color: rgba(226, 232, 240, 0.78);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  cursor: pointer;
+  transition: all 180ms cubic-bezier(0.2, 0.0, 0.0, 1.0);
+}
+#settingsModal .tb-settings-tab.is-active {
+  color: #FFFFFF;
+  background: linear-gradient(135deg, rgba(var(--tb-accent-rgb, 56, 189, 248), 0.42), rgba(var(--tb-accent-2-rgb, 37, 143, 255), 0.24));
+  border-color: rgba(var(--tb-accent-rgb, 56, 189, 248), 0.72);
+  box-shadow: 0 4px 16px rgba(var(--tb-accent-rgb, 56, 189, 248), 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+/* Scrollable Pane Container */
+#settingsModal .tb-settings-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px;
+  padding-bottom: max(18px, env(safe-area-inset-bottom));
+}
+#settingsModal .tb-settings-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#settingsModal .tb-settings-pane.hidden {
+  display: none !important;
+}
+
+/* Frosted Glass Cards (12–14px padding, hairline dividers) */
+#settingsModal .tb-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 18px;
+  background: rgba(10, 16, 28, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-top: 1px solid rgba(var(--tb-accent-rgb, 56, 189, 248), 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.32);
+}
+#settingsModal .tb-settings-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+#settingsModal .tb-settings-sec-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--tb-accent, #38BDF8);
+}
+#settingsModal .tb-settings-sec-pill {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: #E2E8F0;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  white-space: nowrap;
+}
+#settingsModal .tb-settings-subcard {
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+#settingsModal .tb-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 0 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+#settingsModal .tb-settings-row:first-of-type {
+  padding-top: 2px;
+  border-top: 0;
+}
+#settingsModal .tb-settings-row-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: #F1F5F9;
+  line-height: 1.25;
+}
+#settingsModal .tb-settings-row-sub {
+  font-size: 11px;
+  color: rgba(203, 213, 225, 0.78);
+  line-height: 1.35;
+  margin-top: 2px;
+}
+#settingsModal .tb-settings-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 48px;
+  min-height: 44px;
+  justify-content: flex-end;
+  cursor: pointer;
+}
+#settingsModal .tb-settings-select,
+#settingsModal .tb-settings-input {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #F8FAFC;
+  background: rgba(6, 10, 20, 0.86);
+  border: 1px solid rgba(var(--tb-accent-rgb, 56, 189, 248), 0.34);
+  outline: none;
+  max-width: 100%;
+}
+#settingsModal .tb-settings-select {
+  min-width: 156px;
+}
+#settingsModal .daw-btn,
+#settingsModal .tb-seg-btn,
+#settingsModal .tb-custom-launch-btn,
+#settingsModal #armacoThemeDock .armaco-theme-chip {
+  min-height: 44px !important;
+  padding: 9px 12px !important;
+  border-radius: 12px !important;
+  font-size: 11.5px !important;
+}
+
+/* 2-Column Icon-Tile Action Grid (Tools & About) */
+#settingsModal .tb-settings-tile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+#settingsModal .tb-settings-tile {
+  min-height: 92px;
+  padding: 13px 12px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  text-align: start;
+  color: #F8FAFC;
+  background: rgba(15, 23, 42, 0.66);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  cursor: pointer;
+  transition: transform 160ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+#settingsModal .tb-settings-tile:active {
+  transform: scale(0.97);
+}
+#settingsModal .tb-settings-tile.is-blue { border-color: rgba(56, 189, 248, 0.36); }
+#settingsModal .tb-settings-tile.is-emerald { border-color: rgba(52, 211, 153, 0.36); }
+#settingsModal .tb-settings-tile.is-gold { border-color: rgba(251, 191, 36, 0.36); }
+#settingsModal .tb-settings-tile.is-violet { border-color: rgba(192, 132, 252, 0.36); }
+#settingsModal .tb-settings-tile-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+#settingsModal .tb-settings-tile-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+#settingsModal .tb-settings-tile-sub {
+  font-size: 10.5px;
+  color: rgba(203, 213, 225, 0.78);
+  line-height: 1.25;
+}
+
+#settingsModal .tb-settings-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  color: #CBD5E1;
+}
+
+/* Theme Harmony Overrides for New Settings Studio */
+html.obsidian-fury-armaco #settingsModal > .tb-settings-shell.studio-panel {
+  border-top-color: rgba(232, 36, 75, 0.85) !important;
+}
+html.armaco-violet-theme #settingsModal > .tb-settings-shell.studio-panel {
+  border-top-color: rgba(192, 132, 252, 0.82) !important;
+}
+html.armaco-gold-theme #settingsModal > .tb-settings-shell.studio-panel {
+  border-top-color: rgba(247, 215, 116, 0.88) !important;
+  background:
+    radial-gradient(ellipse 86% 28% at 50% 0%, rgba(255, 244, 204, 0.18), rgba(229, 184, 75, 0.05) 50%, transparent 74%),
+    linear-gradient(166deg, rgba(16, 17, 24, 0.94) 0%, rgba(5, 6, 9, 0.97) 100%) !important;
+}
+html.armaco-gold-theme #settingsModal .tb-settings-header,
+html.armaco-gold-theme #settingsModal .tb-settings-tabs {
+  background: rgba(8, 9, 13, 0.84);
+  border-bottom-color: rgba(235, 194, 88, 0.22);
+}
+html.armaco-gold-theme #settingsModal .tb-settings-section {
+  background: rgba(12, 13, 19, 0.78);
+  border-color: rgba(235, 194, 88, 0.28);
+  border-top-color: rgba(247, 215, 116, 0.62);
+}
+html.armaco-gold-theme #settingsModal .tb-settings-tab.is-active {
+  color: #141005;
+  background: linear-gradient(135deg, #FFF4CC 0%, #E5B84B 72%, #C9911E 100%);
+  border-color: #FFF9E2;
+}
+
+/* Creamy Rose × Blue-Silver Space Frosted Glass Harmony */
+html.light-theme #settingsModal > .tb-settings-shell.studio-panel {
+  border-top-color: rgba(255, 114, 182, 0.88) !important;
+  background:
+    radial-gradient(ellipse 84% 34% at 20% 0%, rgba(196, 224, 255, 0.22), transparent 56%),
+    radial-gradient(ellipse 72% 34% at 88% 96%, rgba(255, 92, 154, 0.20), transparent 56%),
+    linear-gradient(168deg, rgba(18, 30, 62, 0.92) 0%, rgba(12, 22, 46, 0.95) 100%) !important;
+}
+html.light-theme #settingsModal .tb-settings-header,
+html.light-theme #settingsModal .tb-settings-tabs {
+  background: rgba(18, 32, 64, 0.82);
+  border-bottom-color: rgba(255, 114, 182, 0.28);
+}
+html.light-theme #settingsModal .tb-settings-section {
+  background: rgba(22, 36, 72, 0.74);
+  border-color: rgba(196, 224, 255, 0.26);
+  border-top-color: rgba(255, 114, 182, 0.64);
+}
+html.light-theme #settingsModal .tb-settings-subcard,
+html.light-theme #settingsModal .tb-settings-tile {
+  background: rgba(28, 46, 88, 0.68);
+  border-color: rgba(196, 224, 255, 0.24);
+}
+html.light-theme #settingsModal .tb-settings-tab.is-active {
+  background: linear-gradient(135deg, #FF5C9A, #E11D74);
+  border-color: #FF92C6;
+  color: #FFFFFF;
+}
+
+/* RTL Layout Polish for Arabic */
+html[dir="rtl"] #settingsModal .tb-settings-head-left,
+html[dir="rtl"] #settingsModal .tb-settings-row,
+html[dir="rtl"] #settingsModal .tb-settings-sec-head {
+  text-align: right;
+}
+html[dir="rtl"] #settingsModal .tb-settings-tile {
+  align-items: flex-start;
+  text-align: right;
+}
+html[dir="rtl"] #settingsModal .tb-settings-switch .peer:checked::after {
+  transform: translateX(-100%);
+}
+
 
 
 

@@ -33,11 +33,26 @@ class DownloadQueueWorker(
             return Result.success()
         }
 
-        // If another conversion is currently active, ask WorkManager to retry with exponential backoff.
+        // If another conversion is currently active, retry with exponential backoff; if still busy
+        // at the retry cap, reset back to QUEUED so PersistentDownloadQueue dispatches it automatically
+        // once ConversionService finishes instead of silently dropping the job.
         if (ConversionService.isConversionRunning()) {
-            val msg = "Waiting for active conversion to finish…"
-            setProgress(workDataOf(KEY_JOB_ID to job.id, KEY_PROGRESS to job.progress, KEY_MESSAGE to msg))
-            return if (runAttemptCount < MAX_BUSY_RETRIES) Result.retry() else Result.success()
+            if (runAttemptCount < MAX_BUSY_RETRIES) {
+                val msg = "Waiting for active conversion to finish…"
+                setProgress(workDataOf(KEY_JOB_ID to job.id, KEY_PROGRESS to job.progress, KEY_MESSAGE to msg))
+                return Result.retry()
+            }
+            val queuedMsg = "Queued — waiting for current download"
+            repo.updateState(
+                id = job.id,
+                status = PersistentJobStatus.QUEUED,
+                progress = job.progress,
+                message = queuedMsg,
+                savedUri = job.savedUri,
+                lastError = ""
+            )
+            setProgress(workDataOf(KEY_JOB_ID to job.id, KEY_PROGRESS to job.progress, KEY_MESSAGE to queuedMsg))
+            return Result.success()
         }
 
         val intent = Intent(applicationContext, ConversionService::class.java).apply {
@@ -106,7 +121,7 @@ class DownloadQueueWorker(
         const val KEY_PROGRESS = "queue_progress"
         const val KEY_MESSAGE = "queue_message"
         private const val TAG = "DownloadQueueWorker"
-        private const val MAX_BUSY_RETRIES = 6
+        private const val MAX_BUSY_RETRIES = 24
         private const val MAX_START_RETRIES = 3
     }
 }
