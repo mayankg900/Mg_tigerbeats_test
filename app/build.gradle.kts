@@ -2,11 +2,12 @@ import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesS
 import java.io.File
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
-  // alias(libs.plugins.google.devtools.ksp)
+  alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
 }
@@ -27,6 +28,20 @@ android {
       // Keep 64-bit ARM (all modern Android devices) + 64-bit x86 (emulators), trimming ~92 MB of legacy 32-bit binaries
       abiFilters += listOf("arm64-v8a", "x86_64")
     }
+    val localEnvProps = Properties().apply {
+      val envFile = rootProject.file(".env")
+      if (envFile.isFile) envFile.inputStream().use { load(it) }
+    }
+    fun readBuildConfigSecret(key: String): String =
+      (localEnvProps.getProperty(key) ?: System.getenv(key))
+        .orEmpty()
+        .trim()
+        .removeSurrounding("\"")
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+    buildConfigField("String", "FIRESTORE_DATABASE_ID", "\"${readBuildConfigSecret("FIRESTORE_DATABASE_ID")}\"")
+    buildConfigField("String", "RECAPTCHA_SITE_KEY", "\"${readBuildConfigSecret("RECAPTCHA_SITE_KEY")}\"")
+    buildConfigField("String", "WAA_API_KEY", "\"${readBuildConfigSecret("WAA_API_KEY")}\"")
   }
 
   androidResources {
@@ -135,6 +150,8 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("FIRESTORE_DATABASE_ID")
+  ignoreList.add("RECAPTCHA_SITE_KEY")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
@@ -168,8 +185,9 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.ktx)
   // implementation(libs.androidx.lifecycle.viewmodel.compose)
   // implementation(libs.androidx.navigation.compose)
-  // implementation(libs.androidx.room.ktx)
-  // implementation(libs.androidx.room.runtime)
+  implementation(libs.androidx.room.ktx)
+  implementation(libs.androidx.room.runtime)
+  implementation(libs.androidx.work.runtime.ktx)
   // implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   implementation(libs.firebase.ai)
@@ -202,7 +220,7 @@ dependencies {
   androidTestImplementation(libs.androidx.espresso.core)
   androidTestImplementation(libs.androidx.junit)
   androidTestImplementation(libs.androidx.runner)
-  // "ksp"(libs.androidx.room.compiler)
+  ksp(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
 }
 

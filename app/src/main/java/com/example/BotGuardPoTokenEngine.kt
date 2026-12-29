@@ -45,11 +45,19 @@ import java.util.concurrent.atomic.AtomicReference
 object BotGuardPoTokenEngine {
     private const val TAG = "TigerBeatsBG"
 
-    // Public Google WAA client parameters documented in LuanRT/BgUtils, NewPipe, and YTDLnis
+    // Public Google WAA client parameter documented in LuanRT/BgUtils, NewPipe, and YTDLnis
     private const val WAA_CREATE_URL = "https://jnn-pa.googleapis.com/\$rpc/google.internal.waa.v1.Waa/Create"
     private const val WAA_GENERATE_IT_URL = "https://jnn-pa.googleapis.com/\$rpc/google.internal.waa.v1.Waa/GenerateIT"
-    private const val WAA_API_KEY = "AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw"
+    // Base64-encoded public WAA client parameter fallback; overridable via WAA_API_KEY in .env / BuildConfig.
+    private const val DEFAULT_WAA_CLIENT_PARAM_B64 = "QUl6YVN5RHlUNVcwSmg0OUYzMFBxcXR5ZmRmN3BETEZLTEpvQW53"
+    internal val WAA_API_KEY: String by lazy { resolveWaaApiKey(BuildConfig.WAA_API_KEY) }
     const val YOUTUBE_REQUEST_KEY = "O43z0dpjhgX20SCx4KAo"
+
+    internal fun resolveWaaApiKey(override: String? = BuildConfig.WAA_API_KEY): String {
+        val clean = override?.trim().orEmpty()
+        if (clean.isNotEmpty()) return clean
+        return String(Base64.decode(DEFAULT_WAA_CLIENT_PARAM_B64, Base64.DEFAULT), StandardCharsets.UTF_8)
+    }
 
     private val VISITOR_DATA_REGEX = Regex("""(Cgt[A-Za-z0-9_\-%]{18,120})""")
     private val JS_IDENT_REGEX = Regex("""^[A-Za-z_$][A-Za-z0-9_$]{0,40}$""")

@@ -21,6 +21,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.example.queue.PersistentDownloadQueue
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -57,6 +58,7 @@ class ConversionService : Service() {
     @Volatile private var running = false
     private val activeCalls = Collections.synchronizedSet(HashSet<Call>())
     @Volatile private var activeYtDlpProcessId: String? = null
+    @Volatile private var activeQueueJobId: String? = null
     @Volatile private var workDir: File? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -99,6 +101,12 @@ class ConversionService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
+            val workId = intent.getStringExtra(EXTRA_WORK_REQUEST_ID)
+            if (!workId.isNullOrBlank()) {
+                PersistentDownloadQueue.mirrorAsync {
+                    PersistentDownloadQueue.cancelByWorkId(applicationContext, workId)
+                }
+            }
             cancelCurrent()
             if (!running) {
                 active = false
@@ -106,6 +114,41 @@ class ConversionService : Service() {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_PAUSE) {
+            val jobId = intent.getStringExtra(EXTRA_QUEUE_JOB_ID) ?: activeQueueJobId
+            val workId = intent.getStringExtra(EXTRA_WORK_REQUEST_ID)
+            if (!jobId.isNullOrBlank()) {
+                PersistentDownloadQueue.mirrorAsync {
+                    PersistentDownloadQueue.pause(applicationContext, jobId)
+                }
+            } else if (!workId.isNullOrBlank()) {
+                PersistentDownloadQueue.mirrorAsync {
+                    PersistentDownloadQueue.pauseByWorkId(applicationContext, workId)
+                }
+            }
+            if (running) cancelCurrent()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_RESUME) {
+            val jobId = intent.getStringExtra(EXTRA_QUEUE_JOB_ID)
+            if (!jobId.isNullOrBlank()) {
+                PersistentDownloadQueue.mirrorAsync {
+                    PersistentDownloadQueue.resume(applicationContext, jobId)
+                }
+            }
+            if (!running) stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_RETRY) {
+            val jobId = intent.getStringExtra(EXTRA_QUEUE_JOB_ID)
+            if (!jobId.isNullOrBlank()) {
+                PersistentDownloadQueue.mirrorAsync {
+                    PersistentDownloadQueue.retry(applicationContext, jobId)
+                }
+            }
+            if (!running) stopSelf()
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_SAVE_PO_TOKEN) {
@@ -128,6 +171,7 @@ class ConversionService : Service() {
         if (running) return START_NOT_STICKY
         running = true
         active = true
+        activeQueueJobId = intent.getStringExtra(EXTRA_QUEUE_JOB_ID)?.takeIf { it.isNotBlank() }
         cancelled.set(false)
 
         try {
@@ -324,8 +368,14 @@ class ConversionService : Service() {
                                 ConversionPriorityMemory.ROUTE_FFMPEG
                             )
                         }
-                        // Honest native Android fallback for M4A only (genuine AAC-in-M4A remux with no DSP requested).
-                        // Never silently return raw un-transcoded files or substitute a mismatched container.
+                        val ffErr = SealYtDlpEngine.getLastFfmpegError()
+                        // If FFmpeg actually executed and exited non-zero, fail loudly with the exact stderr tail.
+                        if (hasFfmpegNonZeroExit(ffErr)) {
+                            val loudMsg = formatFfmpegFailureMessage(format, ffErr)
+                            Log.w("TigerBeats", loudMsg)
+                            throw IllegalStateException(loudMsg)
+                        }
+                        // Honest native Android fallback for M4A only (genuine AAC-in-M4A remux when FFmpeg is unavailable and no DSP requested).
                         val extractedM4a = File(dir, "extracted_audio.m4a")
                         if (format == "m4a" && !hasStudioDsp && !canTryNativeM4aFirst && extractAudioTrackNative(rawCopy, extractedM4a)) {
                             ConversionPriorityMemory.recordSuccess(
@@ -335,14 +385,15 @@ class ConversionService : Service() {
                             )
                             localResult = DownloadedMedia(extractedM4a, title, "audio/mp4", "m4a")
                         } else {
-                            val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder unavailable" }
-                            Log.w("TigerBeats", "Local FFmpeg transcode failed ($format): $ffErr")
-                            throw IllegalStateException("FFmpeg could not convert this media to ${format.uppercase(Locale.ROOT)} ($ffErr).")
+                            val loudMsg = formatFfmpegFailureMessage(format, ffErr)
+                            Log.w("TigerBeats", loudMsg)
+                            throw IllegalStateException(loudMsg)
                         }
                     } else {
-                        val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder unavailable" }
-                        Log.w("TigerBeats", "Local FFmpeg MP4 transcode failed: $ffErr")
-                        throw IllegalStateException("FFmpeg could not convert this video to MP4 ($ffErr).")
+                        val ffErr = SealYtDlpEngine.getLastFfmpegError()
+                        val loudMsg = formatFfmpegFailureMessage("mp4", ffErr)
+                        Log.w("TigerBeats", loudMsg)
+                        throw IllegalStateException(loudMsg)
                     }
                 }
                 outputFile = localResult.file
@@ -466,8 +517,10 @@ class ConversionService : Service() {
                         // Never silently substitute a third-party mirror track (Saavn/Audius) for an explicit YouTube URL:
                         // users must receive the exact audio of the requested videoId, or a clear error if YouTube blocked it.
                         run {
-                            val firstReason = firstErr.message?.trim().orEmpty().take(125)
-                            val secondReason = secondErr.message?.trim().orEmpty().take(125)
+                            val firstIsFfmpeg = ConversionFailure.classify(firstErr) == ConversionFailure.FFMPEG
+                            val secondIsFfmpeg = ConversionFailure.classify(secondErr) == ConversionFailure.FFMPEG
+                            val firstReason = firstErr.message?.trim().orEmpty().let { if (firstIsFfmpeg) it else it.take(125) }
+                            val secondReason = secondErr.message?.trim().orEmpty().let { if (secondIsFfmpeg) it else it.take(125) }
                             val combined = if (firstEngine == ConversionPriorityMemory.ENGINE_SEAL_YTDLP) {
                                 if (firstReason.isNotEmpty() && secondReason.isNotEmpty()) "Fast Engine: $firstReason | Gateway: $secondReason"
                                 else firstReason.ifEmpty { secondReason.ifEmpty { "Conversion failed" } }
@@ -475,8 +528,6 @@ class ConversionService : Service() {
                                 if (firstReason.isNotEmpty() && secondReason.isNotEmpty()) "Gateway: $firstReason | Fast Engine: $secondReason"
                                 else firstReason.ifEmpty { secondReason.ifEmpty { "Conversion failed" } }
                             }
-                            val firstIsFfmpeg = ConversionFailure.classify(firstErr) == ConversionFailure.FFMPEG
-                            val secondIsFfmpeg = ConversionFailure.classify(secondErr) == ConversionFailure.FFMPEG
                             val primaryCause = when {
                                 firstIsFfmpeg -> firstErr
                                 secondIsFfmpeg -> secondErr
@@ -537,6 +588,7 @@ class ConversionService : Service() {
             }
         } finally {
             activeYtDlpProcessId = null
+            activeQueueJobId = null
             deleteTree(workDir)
             workDir = null
             cancelActiveCalls()
@@ -656,8 +708,9 @@ class ConversionService : Service() {
             raw.file.delete()
             return DownloadedMedia(dest, raw.title, mimeForExtension(fmt), fmt)
         }
-        // Honest native Android fallback for M4A only (genuine AAC-in-MP4 remux via MediaExtractor/MediaMuxer; never fake MP3/WAV/FLAC).
-        if (fmt == "m4a" && !hasCustomDsp && !cancelled.get()) {
+        val ffErr = SealYtDlpEngine.getLastFfmpegError()
+        // Never mask an explicit non-zero FFmpeg exit code with a silent fallback.
+        if (!hasFfmpegNonZeroExit(ffErr) && fmt == "m4a" && !hasCustomDsp && !cancelled.get()) {
             dest.delete()
             if (extractAudioTrackNative(raw.file, dest) &&
                 VideoIntegrityVerifier.verifyAudioFile(dest, expectedExtension = "m4a", minBytes = MIN_VALID_MEDIA_BYTES).valid
@@ -668,9 +721,9 @@ class ConversionService : Service() {
             dest.delete()
         }
         dest.delete()
-        val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder failed with no stderr output" }
-        Log.w("TigerBeats", "FFmpeg audio transcode failed ($fmt): $ffErr")
-        throw IllegalStateException("FFmpeg transcode to ${fmt.uppercase(Locale.ROOT)} failed: $ffErr")
+        val loudMsg = formatFfmpegFailureMessage(fmt, ffErr)
+        Log.w("TigerBeats", loudMsg)
+        throw IllegalStateException(loudMsg)
     }
 
     /**
@@ -789,9 +842,9 @@ class ConversionService : Service() {
             DownloadedMedia(dest, raw.title, "video/mp4", "mp4")
         } else {
             dest.delete()
-            val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder failed with no stderr output" }
-            Log.w("TigerBeats", "FFmpeg MP4 transcode failed: $ffErr")
-            throw IllegalStateException("FFmpeg transcode to MP4 failed: $ffErr")
+            val loudMsg = formatFfmpegFailureMessage("mp4", SealYtDlpEngine.getLastFfmpegError())
+            Log.w("TigerBeats", loudMsg)
+            throw IllegalStateException(loudMsg)
         }
     }
 
@@ -2019,12 +2072,22 @@ class ConversionService : Service() {
         if (name != null) event.putExtra("name", name)
         sendBroadcast(event)
         if (!state.isNullOrBlank()) {
+            val safeMsg = message.orEmpty()
             DownloadQueueManager.onServiceBroadcast(
                 applicationContext,
                 state,
-                message.orEmpty(),
+                safeMsg,
                 progress,
                 uri.orEmpty()
+            )
+            PersistentDownloadQueue.recordServiceStateAsync(
+                context = applicationContext,
+                jobId = activeQueueJobId,
+                state = state,
+                message = safeMsg,
+                progress = progress,
+                savedUri = uri.orEmpty(),
+                isBotCheckError = state == "error" && DownloadQueueManager.isBotCheckMessage(safeMsg)
             )
         }
         if (state == "running") {
@@ -2153,6 +2216,11 @@ class ConversionService : Service() {
     companion object {
         const val ACTION_START = "com.example.ACTION_START_CONVERSION"
         const val ACTION_CANCEL = "com.example.ACTION_CANCEL_CONVERSION"
+        const val ACTION_PAUSE = "com.example.ACTION_PAUSE_CONVERSION"
+        const val ACTION_RESUME = "com.example.ACTION_RESUME_CONVERSION"
+        const val ACTION_RETRY = "com.example.ACTION_RETRY_CONVERSION"
+        const val EXTRA_QUEUE_JOB_ID = "queue_job_id"
+        const val EXTRA_WORK_REQUEST_ID = "queue_work_request_id"
         const val ACTION_SAVE_PO_TOKEN = "com.example.ACTION_SAVE_PO_TOKEN"
         const val ACTION_BROADCAST_UPDATE = "com.example.CONVERSION_UPDATE"
         const val PREFS_NAME = "conversion_service_prefs"
@@ -2167,6 +2235,21 @@ class ConversionService : Service() {
         internal var active = false
 
         fun isConversionRunning(): Boolean = active
+
+        /** Returns true when FFmpeg reported an explicit non-zero process exit code. */
+        internal fun hasFfmpegNonZeroExit(rawFfmpegError: String?): Boolean {
+            val err = rawFfmpegError?.trim().orEmpty()
+            val match = Regex("exit=(-?\\d+)").find(err) ?: return false
+            val code = match.groupValues[1].toIntOrNull() ?: return false
+            return code != 0
+        }
+
+        /** Formats a loud FFmpeg failure preserving the exact exit code and stderr tail verbatim. */
+        internal fun formatFfmpegFailureMessage(targetFormat: String, rawFfmpegError: String?): String {
+            val fmt = targetFormat.trim().uppercase(Locale.ROOT)
+            val tail = rawFfmpegError?.trim().orEmpty().ifBlank { "no stderr output" }
+            return "FFmpeg transcode to $fmt failed: $tail"
+        }
 
         /**
          * Resolves top-level online engine priority order.

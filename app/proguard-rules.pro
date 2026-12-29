@@ -15,8 +15,8 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 
-# Explicit anchors for the 5 verified bridge hosts (140 + 4 + 5 + 4 + 1 = 154 methods):
-#   1. com.example.MainActivity$AndroidDawBridge (140 methods, "AndroidBridge")
+# Explicit anchors for the 5 verified bridge hosts (141 + 4 + 5 + 4 + 1 = 155 methods):
+#   1. com.example.MainActivity$AndroidDawBridge (141 methods, "AndroidBridge")
 #   2. com.example.YouTubeActivity$ReadOnlySnifferBridge (4 methods, "TbStreamSniffer")
 #   3. com.example.PoTokenManager anonymous bridges (5 methods, "TbPotMint" / stream sniffer)
 #   4. com.example.BotGuardPoTokenEngine anonymous bridges (4 methods, BotGuard harness)

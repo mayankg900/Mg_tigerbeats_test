@@ -1135,10 +1135,60 @@ object SealYtDlpEngine {
     }
 
     /**
-     * Updates the pure-Python `yt-dlp` script zipapp via `youtubedl-android`'s built-in updater
-     * (matching Seal & YTDLnis on GitHub/F-Droid). Tries STABLE first, then NIGHTLY fallback;
-     * when [escalateToNightlyIfUpToDate] is true (e.g. after a YouTube extractor break), if
-     * STABLE is already up-to-date it automatically escalates to NIGHTLY for the latest hotfix.
+     * Explicit in-app updater for the bundled `yt-dlp` zipapp with clear status reporting so
+     * yt-dlp can be refreshed at runtime without rebuilding the APK.
+     * Defaults to [YoutubeDL.UpdateChannel._STABLE].
+     */
+    @Synchronized
+    fun updateYoutubeDL(
+        context: Context,
+        channel: YoutubeDL.UpdateChannel = YoutubeDL.UpdateChannel._STABLE
+    ): UpdateResult {
+        val appCtx = context.applicationContext
+        val channelName = when (channel) {
+            YoutubeDL.UpdateChannel._NIGHTLY -> "nightly"
+            YoutubeDL.UpdateChannel._MASTER -> "master"
+            else -> "stable"
+        }
+        if (!ensureInitialized(appCtx)) {
+            val msg = "yt-dlp not initialized (${lastInitError ?: "unavailable"})"
+            lastUpdateNote = msg
+            return UpdateResult(updated = false, upToDate = false, version = ytDlpVersion, message = msg)
+        }
+        return try {
+            val prevVer = refreshYtDlpVersion(appCtx).ifBlank { "unknown" }
+            val status = YoutubeDL.getInstance().updateYoutubeDL(appCtx, channel)
+            val ver = refreshYtDlpVersion(appCtx).ifBlank { "latest" }
+            appCtx.getSharedPreferences(ENGINE_PREFS, Context.MODE_PRIVATE).edit()
+                .putLong(KEY_LAST_UPDATE_CHECK_MS, System.currentTimeMillis())
+                .apply()
+            sessionUpdateAttempted.set(true)
+            lastUpdateChannel = channelName
+            if (status == YoutubeDL.UpdateStatus.DONE) {
+                Log.i(TAG, "yt-dlp updated on $channelName channel: $prevVer -> $ver")
+                val msg = "yt-dlp updated ($channelName · $prevVer -> $ver)"
+                lastUpdateNote = msg
+                UpdateResult(updated = true, upToDate = true, version = ver, message = msg)
+            } else {
+                val msg = "yt-dlp up to date ($channelName · $ver)"
+                lastUpdateNote = msg
+                UpdateResult(updated = false, upToDate = true, version = ver, message = msg)
+            }
+        } catch (e: Exception) {
+            val errMsg = e.message ?: e.javaClass.simpleName
+            Log.w(TAG, "yt-dlp $channelName update failed: $errMsg")
+            val ver = refreshYtDlpVersion(appCtx)
+            val msg = "yt-dlp update failed ($channelName · ${errMsg.take(120)})"
+            lastUpdateNote = msg
+            UpdateResult(updated = false, upToDate = false, version = ver, message = msg)
+        }
+    }
+
+    /**
+     * Updates the pure-Python `yt-dlp` script zipapp via [updateYoutubeDL] (matching Seal & YTDLnis).
+     * Tries STABLE first, then NIGHTLY fallback; when [escalateToNightlyIfUpToDate] is true (e.g.
+     * after a YouTube extractor break), if STABLE is already up-to-date it automatically escalates
+     * to NIGHTLY for the latest hotfix.
      */
     @Synchronized
     fun updateYtDlp(
@@ -1163,47 +1213,32 @@ object SealYtDlpEngine {
                 "nightly" to YoutubeDL.UpdateChannel._NIGHTLY
             )
         }
-        var lastErr: String? = null
+        var lastFailedResult: UpdateResult? = null
         var sawUpToDateResult: UpdateResult? = null
         for ((name, channel) in channels) {
-            try {
-                val prevVer = refreshYtDlpVersion(appCtx).ifBlank { "unknown" }
-                val status = YoutubeDL.getInstance().updateYoutubeDL(appCtx, channel)
-                val ver = refreshYtDlpVersion(appCtx).ifBlank { "latest" }
-                appCtx.getSharedPreferences(ENGINE_PREFS, Context.MODE_PRIVATE).edit()
-                    .putLong(KEY_LAST_UPDATE_CHECK_MS, System.currentTimeMillis())
-                    .apply()
-                sessionUpdateAttempted.set(true)
-                if (status == YoutubeDL.UpdateStatus.DONE) {
-                    lastUpdateChannel = name
-                    Log.i(TAG, "yt-dlp updated on $name channel: $prevVer -> $ver")
-                    val msg = "yt-dlp updated ($name · $ver)"
-                    lastUpdateNote = msg
-                    return UpdateResult(updated = true, upToDate = true, version = ver, message = msg)
-                }
-                val msg = "yt-dlp up to date ($name · $ver)"
-                sawUpToDateResult = UpdateResult(updated = false, upToDate = true, version = ver, message = msg)
+            val res = updateYoutubeDL(appCtx, channel)
+            if (res.updated) return res
+            if (res.upToDate) {
+                sawUpToDateResult = res
                 // If YouTube broke extraction on the latest stable release, escalate to nightly automatically
                 if (escalateToNightlyIfUpToDate && name == "stable") {
-                    Log.i(TAG, "yt-dlp stable is up to date ($ver) but YouTube failed; escalating to nightly channel")
+                    Log.i(TAG, "yt-dlp stable is up to date (${res.version}) but YouTube failed; escalating to nightly channel")
                     continue
                 }
-                lastUpdateChannel = name
-                lastUpdateNote = msg
-                return sawUpToDateResult
-            } catch (e: Exception) {
-                lastErr = e.message ?: e.javaClass.simpleName
-                Log.w(TAG, "yt-dlp $name update failed: $lastErr")
+                return res
             }
+            lastFailedResult = res
         }
         if (sawUpToDateResult != null) {
             lastUpdateNote = sawUpToDateResult.message
             return sawUpToDateResult
         }
-        val ver = refreshYtDlpVersion(appCtx)
-        val msg = "yt-dlp update skipped (${lastErr?.take(120) ?: "offline"})"
-        lastUpdateNote = msg
-        return UpdateResult(updated = false, upToDate = false, version = ver, message = msg)
+        return lastFailedResult ?: UpdateResult(
+            updated = false,
+            upToDate = false,
+            version = refreshYtDlpVersion(appCtx),
+            message = "yt-dlp update skipped (offline)"
+        ).also { lastUpdateNote = it.message }
     }
 
     /** Silently refreshes `yt-dlp` once per 12h (or immediately if still on stale 2025 bundled version). */
@@ -1393,9 +1428,9 @@ object SealYtDlpEngine {
 
         if (isYouTube && enableRemoteEjs) {
             opts.add("--remote-components" to "ejs:github")
-            // Note: --js-runtimes quickjs:<nativeLibraryDir>/libqjs.so is injected unconditionally by
-            // YoutubeDL.executeImpl(); omitting it here prevents duplicate --js-runtimes flags (TBS-INFRA-YTDLP-001 §1.8).
         }
+        // youtubedl-android 0.19.0's YoutubeDL.executeImpl() injects --js-runtimes unconditionally;
+        // omit it here so --js-runtimes is passed at most once per yt-dlp invocation.
 
         val extractorArgs = if (isYouTube && !omitExtractorArgs) {
             val resolvedArgs = overrideExtractorArgs ?: PoTokenManager.buildYtDlpExtractorArgs(tokenBundle, nowMs)
@@ -1498,7 +1533,30 @@ object SealYtDlpEngine {
             }
         }
         opts.add("-o" to outputTemplate)
-        return BuiltCommandSpec(opts, extractorArgs, if (omitFormatSelector) "auto" else formatSelector)
+        return BuiltCommandSpec(
+            deduplicateJsRuntimeOptions(opts),
+            extractorArgs,
+            if (omitFormatSelector) "auto" else formatSelector
+        )
+    }
+
+    /**
+     * Ensures `--js-runtimes` is emitted at most once per yt-dlp option list (keeping the first
+     * non-blank entry and dropping duplicates or `--js-runtimes=...` duplicates).
+     */
+    internal fun deduplicateJsRuntimeOptions(options: List<Pair<String, String?>>): List<Pair<String, String?>> {
+        var seenJsRuntime = false
+        val deduped = ArrayList<Pair<String, String?>>(options.size)
+        for (entry in options) {
+            val flag = entry.first.trim()
+            val isJsRuntimeFlag = flag == "--js-runtimes" || flag.startsWith("--js-runtimes=")
+            if (isJsRuntimeFlag) {
+                if (seenJsRuntime) continue
+                seenJsRuntime = true
+            }
+            deduped.add(entry)
+        }
+        return deduped
     }
 
     /**
@@ -1828,7 +1886,7 @@ object SealYtDlpEngine {
             )
 
             val request = YoutubeDLRequest(url)
-            for ((flag, value) in spec.options) {
+            for ((flag, value) in deduplicateJsRuntimeOptions(spec.options)) {
                 if (value == null) request.addOption(flag) else request.addOption(flag, value)
             }
 
@@ -2339,8 +2397,7 @@ object SealYtDlpEngine {
 
     /**
      * Locates the directory containing the bundled `libffmpeg.so` executable in `nativeLibraryDir`.
-     * Note: youtubedl-android 0.19.0 ships `libffmpeg.so` directly in `nativeLibraryDir` (no `usr/bin/ffmpeg`
-     * wrapper) and `YoutubeDL.executeImpl()` passes `--ffmpeg-location <nativeLibraryDir>/libffmpeg.so` automatically.
+     * Relies exclusively on the resolved `youtubedl-android:ffmpeg` native binary directory.
      */
     fun findFfmpegLocationDir(context: Context): File? =
         findBundledFfmpegBinary(context)?.parentFile?.takeIf { it.isDirectory }

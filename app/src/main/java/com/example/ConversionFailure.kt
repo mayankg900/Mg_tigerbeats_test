@@ -71,7 +71,8 @@ enum class ConversionFailure(val message: String) {
          * (e.g. exact yt-dlp or FFmpeg error reason) without leaking internal file system paths.
          */
         fun formatDetailedError(error: Throwable): String {
-            val base = classify(error).diagnostic()
+            val category = classify(error)
+            val base = category.diagnostic()
             val raw = error.message
                 .orEmpty()
                 .replace(Regex("/data/[^\\s\"']+"), "<app>")
@@ -79,7 +80,8 @@ enum class ConversionFailure(val message: String) {
                 .replace(Regex("\\s+"), " ")
                 .trim()
             if (raw.isEmpty() || base.contains(raw, ignoreCase = true)) return base
-            val snippet = raw.take(280)
+            val maxLen = if (category == FFMPEG) 800 else 280
+            val snippet = raw.take(maxLen)
             return "$base · $snippet"
         }
     }

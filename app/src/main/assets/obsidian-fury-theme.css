@@ -223,7 +223,25 @@ html:not(.light-theme) #v01ScreenPlayer > .studio-panel {
 
 #v01PlayerBrandRow {
   min-width: 0;
-  gap: 10px !important;
+  width: 100%;
+  flex-wrap: nowrap;
+  gap: 8px !important;
+}
+
+.tb-upper-brand-meta {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.tb-upper-status-row {
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.tb-upper-utility-group {
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 html:not(.light-theme) #v01PlayerBrandRow > div.w-10.h-10 {
@@ -237,17 +255,27 @@ html:not(.light-theme) #v01PlayerBrandRow > div.w-10.h-10 {
 
 html:not(.light-theme) #v01PlayerBrandRow .font-display {
   letter-spacing: var(--tb-brand-tracking, 0.16em) !important;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85);
 }
 
 html:not(.light-theme) #armacoStatusText {
   color: var(--tb-text-muted) !important;
   font-weight: 600 !important;
   letter-spacing: 0.03em !important;
+  min-width: 0;
+  flex: 1 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 220px;
+  white-space: nowrap;
+  max-width: none;
   display: inline-block;
   vertical-align: middle;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
+}
+
+#v01AudioRouteBadge {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 html:not(.light-theme) #v01PlayerBrandRow .animate-pulse {
@@ -260,51 +288,88 @@ html:not(.light-theme) #v01PlayerBrandRow .animate-pulse {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px !important;
+  min-width: 0;
 }
 
 @media (max-width: 640px) {
+  #v01PlayerBrandRow {
+    gap: 6px !important;
+  }
+  #v01PlayerBrandRow > div.w-10.h-10 {
+    width: 36px !important;
+    height: 36px !important;
+  }
+  #btnBackToPortalPlayer {
+    min-width: 34px !important;
+    min-height: 34px !important;
+    padding: 0 9px !important;
+  }
   #v01PlayerActions {
     width: 100%;
     flex-wrap: nowrap;
     overflow-x: auto;
     overflow-y: hidden;
+    scroll-snap-type: x proximity;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
+    padding-right: 24px;
     padding-bottom: 2px;
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
   }
   #v01PlayerActions::-webkit-scrollbar {
     display: none;
   }
   #v01PlayerActions > * {
     flex-shrink: 0;
+    scroll-snap-align: start;
+  }
+}
+
+@media (max-width: 479px) {
+  #btnBackToPortalPlayer {
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    min-height: 34px !important;
+    padding: 0 !important;
+  }
+  #btnBackToPortalPlayer span {
+    display: none !important;
   }
 }
 
 html:not(.light-theme) #btnBackToPortalPlayer,
-html:not(.light-theme) #v01PlayerActions .daw-btn {
+html:not(.light-theme) #v01PlayerActions .daw-btn,
+html:not(.light-theme) #btnV01ActionSheet,
+html:not(.light-theme) #btnSettingsQuick {
   min-height: 34px;
   padding: 6px 10px !important;
   border-radius: var(--tb-radius-chip) !important;
-  background: rgba(255, 255, 255, 0.05) !important;
-  border: 1px solid var(--tb-chrome-dim) !important;
-  color: var(--tb-text) !important;
+  background: rgba(8, 14, 26, 0.74) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(186, 214, 248, 0.24) !important;
+  color: #E8F1FF !important;
   font-size: 10.5px !important;
   font-weight: 700 !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
   transition: transform 140ms ease, border-radius 240ms ease, border-color 180ms ease, background 180ms ease;
 }
 
 html:not(.light-theme) #btnBackToPortalPlayer:active,
-html:not(.light-theme) #v01PlayerActions .daw-btn:active {
+html:not(.light-theme) #v01PlayerActions .daw-btn:active,
+html:not(.light-theme) #btnV01ActionSheet:active,
+html:not(.light-theme) #btnSettingsQuick:active {
   transform: scale(0.95);
 }
 
 html:not(.light-theme) #btnArmacoSpatialToggle.armaco-pill-active,
 html:not(.light-theme) #btnArmacoSpatialToggle.v01-spatial-pill {
-  background: linear-gradient(135deg, rgba(var(--tb-accent-rgb), 0.26), rgba(var(--tb-accent-2-rgb), 0.14)) !important;
-  border: 1px solid rgba(var(--tb-accent-rgb), 0.65) !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 4px 16px rgba(var(--tb-accent-rgb), 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(6, 182, 212, 0.20)) !important;
+  border-color: rgba(52, 211, 153, 0.72) !important;
+  color: #ECFDF5 !important;
+  box-shadow: 0 4px 16px rgba(16, 185, 129, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
 }
 
 html:not(.light-theme) .v01-spatial-icon {
@@ -313,8 +378,8 @@ html:not(.light-theme) .v01-spatial-icon {
 }
 
 html:not(.light-theme) #btnEarGuardPlayer {
-  background: rgba(34, 197, 94, 0.14) !important;
-  border-color: rgba(34, 197, 94, 0.42) !important;
+  background: rgba(34, 197, 94, 0.16) !important;
+  border-color: rgba(52, 211, 153, 0.48) !important;
   color: #BBF7D0 !important;
 }
 
@@ -569,7 +634,7 @@ html:not(.light-theme) #v01ReverbVal { color: var(--tb-accent-2) !important; }
 /* Bottom Navigation */
 html:not(.light-theme) #v01MainBottomNav {
   border-radius: var(--tb-radius-nav) !important;
-  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)) 8px !important;
+  padding: 6px 8px max(6px, env(safe-area-inset-bottom, 0px)) 8px !important;
   background: linear-gradient(180deg, var(--liquid-nav-1), var(--liquid-nav-2)) !important;
   border: 1px solid var(--tb-chrome-dim) !important;
   border-top: 1px solid rgba(var(--tb-accent-rgb), 0.48) !important;
@@ -580,11 +645,22 @@ html:not(.light-theme) #v01MainBottomNav {
 
 html:not(.light-theme) #v01MainBottomNav .v01-nav-tab {
   min-height: 48px;
-  min-width: 54px;
+  min-width: 52px;
+  white-space: nowrap;
+  font-size: 9px !important;
+  letter-spacing: 0.02em !important;
   border-radius: var(--tb-radius-nav-tab) !important;
   color: var(--tb-text-muted) !important;
   border: 1px solid transparent !important;
   transition: background 180ms ease, border-radius 220ms ease, border-color 180ms ease, color 180ms ease, transform 140ms ease;
+}
+
+#v01MainBottomNav .v01-nav-tab,
+#v01MainBottomNav .v01-nav-tab span {
+  white-space: nowrap !important;
+  font-size: 9px !important;
+  letter-spacing: 0.02em !important;
+  line-height: 1.15;
 }
 
 html:not(.light-theme) #v01MainBottomNav .v01-nav-tab:active {
@@ -766,9 +842,12 @@ html.obsidian-fury-armaco #v01MainBottomNav {
 }
 
 html.obsidian-fury-armaco #btnBackToPortalPlayer,
-html.obsidian-fury-armaco #v01PlayerActions .daw-btn {
-  background: rgba(7, 12, 24, 0.72) !important;
-  border-color: rgba(176, 208, 246, 0.30) !important;
+html.obsidian-fury-armaco #v01PlayerActions .daw-btn,
+html.obsidian-fury-armaco #btnV01ActionSheet,
+html.obsidian-fury-armaco #btnSettingsQuick {
+  background: rgba(8, 14, 26, 0.74) !important;
+  border-color: rgba(186, 214, 248, 0.24) !important;
+  color: #E8F1FF !important;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
 }
 
@@ -911,8 +990,12 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
 }
 
 html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #btnBackToPortalPlayer,
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01PlayerActions .daw-btn {
-  background: rgba(4, 12, 26, 0.68) !important;
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01PlayerActions .daw-btn,
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #btnV01ActionSheet,
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #btnSettingsQuick {
+  background: rgba(8, 14, 26, 0.74) !important;
+  border-color: rgba(186, 214, 248, 0.24) !important;
+  color: #E8F1FF !important;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
 }
 
@@ -1265,7 +1348,9 @@ html.light-theme #v01ModernGlassCard {
 }
 
 html.light-theme #btnBackToPortalPlayer,
-html.light-theme #v01PlayerActions .daw-btn {
+html.light-theme #v01PlayerActions .daw-btn,
+html.light-theme #btnV01ActionSheet,
+html.light-theme #btnSettingsQuick {
   background: linear-gradient(145deg, rgba(28, 46, 88, 0.86) 0%, rgba(14, 24, 52, 0.90) 100%) !important;
   color: #EDF4FF !important;
   border-color: rgba(255, 114, 182, 0.52) !important;
@@ -1754,7 +1839,7 @@ html:not(.light-theme) #settingsModal input[type="password"] {
   #v01Deck { width: 196px !important; height: 196px !important; border-radius: 24px !important; }
   #v01UtilityDock { gap: 6px !important; }
   #btnV01PlayPause, #btnV01PlayPause.v01-play-orb-modern { width: 54px !important; height: 54px !important; }
-  #v01MainBottomNav .v01-nav-tab { font-size: 9px !important; min-width: 48px; }
+  #v01MainBottomNav .v01-nav-tab { font-size: 9px !important; letter-spacing: 0.02em !important; white-space: nowrap !important; min-width: 48px; }
 }
 
 @media (min-width: 768px) {
@@ -1873,7 +1958,9 @@ html.armaco-gold-theme .tb-royal-moustache-ornament {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px;
+  padding: 3px;
+  margin-top: 2px;
+  margin-bottom: 2px;
   border-radius: 999px;
   background: rgba(10, 12, 19, 0.62);
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -3798,6 +3885,12 @@ html.obsidian-fury-armaco #v01TimeCur {
   flex-direction: column;
   align-items: center;
   gap: 2px;
+  background: linear-gradient(180deg, rgba(4, 8, 18, 0.88) 0%, rgba(4, 8, 18, 0.56) 72%, rgba(4, 8, 18, 0) 100%);
+  padding-top: max(6px, env(safe-area-inset-top));
+  padding-left: max(4px, env(safe-area-inset-left));
+  padding-right: max(4px, env(safe-area-inset-right));
+  padding-bottom: 2px;
+  border-radius: 0 0 18px 18px;
 }
 
 .tb-upper-bar-content {
@@ -3806,6 +3899,9 @@ html.obsidian-fury-armaco #v01TimeCur {
   opacity: 1;
   transform: translateY(0);
   overflow: visible;
+  gap: 4px !important;
+  padding-top: 2px !important;
+  padding-bottom: 2px !important;
   transition: max-height 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, transform 240ms ease, padding 240ms ease;
 }
 
@@ -3820,13 +3916,24 @@ html.obsidian-fury-armaco #v01TimeCur {
   pointer-events: none;
 }
 
+/* Luminous active DSP pill state guaranteed above dark-theme overrides */
+html:not(.light-theme) #v01PlayerActions .daw-btn.armaco-pill-active,
+html:not(.light-theme) #v01PlayerActions .daw-btn.tb-nc-active,
+html:not(.light-theme) #v01PlayerActions .daw-btn.is-active {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(6, 182, 212, 0.20)) !important;
+  border-color: rgba(52, 211, 153, 0.72) !important;
+  color: #ECFDF5 !important;
+  box-shadow: 0 4px 16px rgba(16, 185, 129, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+}
+
 .tb-upper-bar-handle-row {
   width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  margin-top: -2px;
+  gap: 8px;
+  margin-top: 0;
+  margin-bottom: 1px;
 }
 
 .tb-upper-bar-handle-row::before,
@@ -3842,18 +3949,19 @@ html.obsidian-fury-armaco #v01TimeCur {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 48px;
-  min-height: 26px;
-  padding: 2px 14px;
+  min-height: 22px;
+  padding: 1px 12px;
   border-radius: 999px;
   border: 1px solid var(--tb-chrome-dim, rgba(186, 214, 248, 0.34));
   background: linear-gradient(180deg, rgba(14, 22, 38, 0.72), rgba(6, 10, 20, 0.86));
   color: var(--tb-chrome, #DCE9FA);
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.10em;
   text-transform: uppercase;
+  opacity: 0.9;
   cursor: pointer;
   position: relative;
   box-shadow:
@@ -3866,7 +3974,7 @@ html.obsidian-fury-armaco #v01TimeCur {
 .tb-upper-bar-arrow::after {
   content: "";
   position: absolute;
-  inset: -11px -8px;
+  inset: -13px -8px;
 }
 
 .tb-upper-bar-arrow:active {

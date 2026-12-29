@@ -83,6 +83,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.example.queue.PersistentDownloadQueue
+import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -164,7 +166,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun isTrustedBridgeCall(): Boolean {
         val mainUrl = lastObservedMainFrameUrl
-        val ok = isTrustedStudioOrigin(mainUrl) && trustedPage(mainUrl)
+        val ok = isTrustedBridgeUrl(mainUrl)
         if (!ok) {
             Log.w("MainActivity", "Blocked untrusted AndroidDawBridge invocation")
         }
@@ -430,6 +432,9 @@ class MainActivity : AppCompatActivity() {
             warmupExecutor.submit {
                 try {
                     SealYtDlpEngine.ensureInitialized(applicationContext)
+                PersistentDownloadQueue.mirrorAsync {
+                    PersistentDownloadQueue.recoverAfterProcessDeath(applicationContext)
+                }
                 SealYtDlpEngine.autoUpdateYtDlpIfStale(applicationContext)
                 val status = SealYtDlpEngine.statusJson(applicationContext)
                 webView?.post {
@@ -1736,6 +1741,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun onStudioFirstPaint() {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 studioFirstPaintSeen = true
@@ -1749,10 +1755,15 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getSavedStudioTheme(): String =
-            getSharedPreferences(THEME_PREFS, MODE_PRIVATE).getString("studio_theme", "obsidian-fury-armaco") ?: "obsidian-fury-armaco"
+            if (isTrustedBridgeCall()) {
+                getSharedPreferences(THEME_PREFS, MODE_PRIVATE).getString("studio_theme", "obsidian-fury-armaco") ?: "obsidian-fury-armaco"
+            } else {
+                "obsidian-fury-armaco"
+            }
 
         @JavascriptInterface
         fun setSavedStudioTheme(theme: String?) {
+            if (!isTrustedBridgeCall()) return
             val clean = LiquidThemePalette.normalizeThemeId(theme)
             CustomThemeStore.clearActive(this@MainActivity, switchToPresetId = clean)
             runOnUiThread { applySystemBarContrast(clean) }
@@ -1760,6 +1771,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun onStudioThemeChanged(theme: String?) {
+            if (!isTrustedBridgeCall()) return
             val clean = LiquidThemePalette.normalizeThemeId(theme)
             getSharedPreferences(THEME_PREFS, MODE_PRIVATE).edit().putString("studio_theme", clean).apply()
             runOnUiThread { applySystemBarContrast(clean) }
@@ -1767,6 +1779,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openThemeStudio() {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 if (!isFinishing && trustedPage(webView?.url)) {
                     ThemeStudioActivity.launch(this@MainActivity)
@@ -1792,6 +1805,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun clearCustomThemeConfig() {
+            if (!isTrustedBridgeCall()) return
             CustomThemeStore.clearActive(this@MainActivity)
             runOnUiThread {
                 applySystemBarContrast(LiquidThemePalette.currentThemeId(this@MainActivity))
@@ -1800,11 +1814,13 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setEarGuardEnabled(enabled: Boolean) {
+            if (!isTrustedBridgeCall()) return
             sendPlaybackCommand(Intent(ArmacoPlaybackService.ACTION_EARGUARD).putExtra("enabled", enabled))
         }
 
         @JavascriptInterface
         fun openYouTubeBrowser() {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 if (!isFinishing && trustedPage(webView?.url)) {
                     startActivity(Intent(this@MainActivity, YouTubeActivity::class.java))
@@ -1814,6 +1830,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openLiquidBrowser(initialUrl: String? = null) {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 if (!isFinishing && trustedPage(webView?.url)) {
                     val safeUrl = initialUrl?.trim()
@@ -1828,6 +1845,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openPrivateBrowser(initialUrl: String? = null) {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 if (!isFinishing && trustedPage(webView?.url)) {
                     val safeUrl = initialUrl?.trim()
@@ -1839,6 +1857,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openStudioHub(initialTab: String? = null) {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 if (!isFinishing && trustedPage(webView?.url)) {
                     val safeTab = initialTab?.trim()?.lowercase()?.takeIf {
@@ -1858,6 +1877,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openCinemaPlayer(uri: String? = null, title: String? = null) {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 if (!isFinishing && trustedPage(webView?.url)) {
                     com.example.cinema.CinemaPlayerActivity.launch(
@@ -1872,6 +1892,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openSystemArmacoPanel() {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 if (!isFinishing && trustedPage(webView?.url)) {
                     startActivity(Intent(this@MainActivity, com.tigerbeats.armaco.SystemArmacoActivity::class.java))
@@ -1881,6 +1902,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openLauncherSettings() {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 if (!isFinishing && trustedPage(webView?.url)) {
                     startActivity(Intent(this@MainActivity, LauncherSettingsActivity::class.java))
@@ -1890,7 +1912,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isAdBlockEnabled(): Boolean =
-            UBlockLiteEngine.ensureLoaded(this@MainActivity).enabled
+            if (isTrustedBridgeCall()) UBlockLiteEngine.ensureLoaded(this@MainActivity).enabled else false
 
         @JavascriptInterface
         fun setAdBlockEnabled(enabled: Boolean): Boolean {
@@ -1921,11 +1943,13 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun activateSongLoverSystemMode() {
+            if (!isTrustedBridgeCall()) return
             com.tigerbeats.armaco.SystemArmacoEngine.activateSongLoverMode(applicationContext)
         }
 
         @JavascriptInterface
         fun getSystemArmacoStatusJson(): String {
+            if (!isTrustedBridgeCall()) return "{}"
             com.tigerbeats.armaco.SystemArmacoEngine.initialize(applicationContext)
             val st = com.tigerbeats.armaco.SystemArmacoEngine.state.value
             val cfg = st.config
@@ -1949,6 +1973,7 @@ class MainActivity : AppCompatActivity() {
         @SuppressLint("SetJavaScriptEnabled")
         @JavascriptInterface
         fun previewVideo(id: String?) {
+            if (!isTrustedBridgeCall()) return
             if (id == null || !id.matches(Regex("[A-Za-z0-9_-]{11}"))) return
             runOnUiThread {
                 if (isFinishing || !trustedPage(webView?.url)) return@runOnUiThread
@@ -2087,11 +2112,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getLastConversionStartError(): String = lastConversionStartError
+        fun getLastConversionStartError(): String =
+            if (isTrustedBridgeCall()) lastConversionStartError else ""
 
         @JavascriptInterface
         fun startNativeConversion(input: String?, mode: String?, bitrate: Int, quality: Int, outName: String?): Boolean =
-            startNativeConversionAdvanced(input, mode, bitrate, quality, outName, "", false, 0, "", 0.0, 0.0)
+            isTrustedBridgeCall() && startNativeConversionAdvanced(input, mode, bitrate, quality, outName, "", false, 0, "", 0.0, 0.0)
 
         @JavascriptInterface
         fun startNativeConversionWithProxy(
@@ -2101,7 +2127,7 @@ class MainActivity : AppCompatActivity() {
             quality: Int,
             outName: String?,
             proxyUrl: String?
-        ): Boolean = startNativeConversionAdvanced(input, mode, bitrate, quality, outName, proxyUrl, false, 0, "", 0.0, 0.0)
+        ): Boolean = isTrustedBridgeCall() && startNativeConversionAdvanced(input, mode, bitrate, quality, outName, proxyUrl, false, 0, "", 0.0, 0.0)
 
         @JavascriptInterface
         fun startNativeConversionAdvanced(
@@ -2350,7 +2376,7 @@ class MainActivity : AppCompatActivity() {
             eqLow: Float,
             eqMid: Float,
             eqHigh: Float
-        ): Boolean = startNativeConversionFull(
+        ): Boolean = isTrustedBridgeCall() && startNativeConversionFull(
             input, mode, bitrate, quality, outName, "",
             gvsPoToken, playerPoToken, visitorData,
             eqLow, eqMid, eqHigh,
@@ -2359,6 +2385,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun updateYtDlpEngineAsync() {
+            if (!isTrustedBridgeCall()) return
             bgExecutor.submit {
                 try {
                     val upd = SealYtDlpEngine.updateYtDlp(applicationContext, preferNightly = false)
@@ -2385,6 +2412,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun probeLocalMediaAsync(uriStr: String?) {
+            if (!isTrustedBridgeCall()) return
             val trimmed = uriStr?.trim().orEmpty()
             if (trimmed.isEmpty() || !contentUri(trimmed)) return
             bgExecutor.submit {
@@ -2398,6 +2426,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun cancelNativeConversion() {
+            if (!isTrustedBridgeCall()) return
             try {
                 startService(Intent(this@MainActivity, ConversionService::class.java).setAction(ConversionService.ACTION_CANCEL))
             } catch (_: Exception) {}
@@ -2405,6 +2434,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getNativeConversionState(): String {
+            if (!isTrustedBridgeCall()) return "{}"
             val prefs = getSharedPreferences(ConversionService.PREFS_NAME, MODE_PRIVATE)
             val state = prefs.getString("state", "").orEmpty()
             val interrupted = state == "running" && !ConversionService.isConversionRunning()
@@ -2423,10 +2453,15 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getNativeConversionHistory(): String =
-            getSharedPreferences(ConversionService.PREFS_NAME, MODE_PRIVATE).getString("conversion_history", "[]") ?: "[]"
+            if (isTrustedBridgeCall()) {
+                getSharedPreferences(ConversionService.PREFS_NAME, MODE_PRIVATE).getString("conversion_history", "[]") ?: "[]"
+            } else {
+                "[]"
+            }
 
         @JavascriptInterface
         fun pickNativeMedia(mediaKind: String?) {
+            if (!isTrustedBridgeCall()) return
             val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
@@ -2469,10 +2504,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun listDeviceSongsJson(): String = queryAllDeviceAudioSongsJson()
+        fun listDeviceSongsJson(): String =
+            if (isTrustedBridgeCall()) queryAllDeviceAudioSongsJson() else "[]"
 
         @JavascriptInterface
         fun scanAllDeviceSongsAsync(callbackId: String?) {
+            if (!isTrustedBridgeCall()) return
             val cb = callbackId?.trim().orEmpty()
             if (cb.isEmpty()) return
             lifecycleScope.launch(Dispatchers.IO) {
@@ -2489,6 +2526,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun playDeviceSong(uriStr: String?, title: String?, artist: String?, queueJson: String?, speed: Float): Int {
+            if (!isTrustedBridgeCall()) return 0
             val validatedSpeed = normalizePlaybackSpeed(speed) ?: return 0
             if (!isSafeLocalAudioUri(uriStr) ||
                 (title != null && title.length > 1024) ||
@@ -2507,15 +2545,17 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun toggleDeviceSongPlayback(): Boolean =
-            sendPlaybackCommand(Intent(ArmacoPlaybackService.ACTION_TOGGLE_PLAY))
+            isTrustedBridgeCall() && sendPlaybackCommand(Intent(ArmacoPlaybackService.ACTION_TOGGLE_PLAY))
 
         @JavascriptInterface
         fun pauseDeviceSongPlayback() {
+            if (!isTrustedBridgeCall()) return
             sendPlaybackCommand(Intent(ArmacoPlaybackService.ACTION_PAUSE))
         }
 
         @JavascriptInterface
         fun setWebAudioPlaybackActive(active: Boolean, title: String?, artist: String?) {
+            if (!isTrustedBridgeCall()) return
             webAudioActive = active
             BackgroundPlayCardController.updateWebAudioState(
                 active = active,
@@ -2535,6 +2575,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun skipDeviceSong(direction: Int) {
+            if (!isTrustedBridgeCall()) return
             sendPlaybackCommand(
                 Intent(if (direction < 0) ArmacoPlaybackService.ACTION_PREV else ArmacoPlaybackService.ACTION_NEXT)
             )
@@ -2542,17 +2583,19 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun seekDeviceSong(positionMs: Int) {
+            if (!isTrustedBridgeCall()) return
             sendPlaybackCommand(Intent(ArmacoPlaybackService.ACTION_SEEK).putExtra("position_ms", positionMs))
         }
 
         @JavascriptInterface
         fun setDeviceSongPlaybackRate(speed: Float) {
+            if (!isTrustedBridgeCall()) return
             sendPlaybackCommand(Intent(ArmacoPlaybackService.ACTION_RATE).putExtra("speed", speed))
         }
 
         @JavascriptInterface
         fun setListeningProfile(profile: String?, requestId: Int): Boolean =
-            sendPlaybackCommand(
+            isTrustedBridgeCall() && sendPlaybackCommand(
                 Intent(ArmacoPlaybackService.ACTION_PROFILE)
                     .putExtra("profile", profile)
                     .putExtra("request_id", requestId)
@@ -2560,6 +2603,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isLowRamAudioDevice(): Boolean {
+            if (!isTrustedBridgeCall()) return false
             if (rendererRecoveredLowMem) return true
             val manager = getSystemService(ActivityManager::class.java) ?: return false
             if (manager.isLowRamDevice) return true
@@ -2574,10 +2618,11 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isSoftwareRenderMode(): Boolean =
-            rendererRecoveredLowMem || WebViewRenderGuard.shouldUseLightweightCompositing(this@MainActivity)
+            isTrustedBridgeCall() && (rendererRecoveredLowMem || WebViewRenderGuard.shouldUseLightweightCompositing(this@MainActivity))
 
         @JavascriptInterface
         fun openPlaybackFilePicker() {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -2675,14 +2720,15 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun searchYouTubeNativeJson(query: String?): String =
-            YouTubeGatewayClient.searchYouTubeJson(query.orEmpty())
+            if (isTrustedBridgeCall()) YouTubeGatewayClient.searchYouTubeJson(query.orEmpty()) else "{}"
 
         @JavascriptInterface
         fun resolveYouTubeAudioStreamJson(videoId: String?): String =
-            YouTubeGatewayClient.resolveYouTubeAudioStreamJson(videoId.orEmpty())
+            if (isTrustedBridgeCall()) YouTubeGatewayClient.resolveYouTubeAudioStreamJson(videoId.orEmpty()) else "{}"
 
         @JavascriptInterface
         fun searchYouTubeAsync(query: String?, callbackId: String?) {
+            if (!isTrustedBridgeCall()) return
             bgExecutor.submit {
                 val json = YouTubeGatewayClient.searchYouTubeJson(query.orEmpty())
                 val b64 = Base64.encodeToString(json.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
@@ -2695,6 +2741,7 @@ class MainActivity : AppCompatActivity() {
         /** Pipeline B: Resolves fast verified ad-free audio stream + Seal yt-dlp PO Token fallback + artwork and starts ArmacoPlaybackService. */
         @JavascriptInterface
         fun streamYouTubeAudioAsync(videoId: String?, title: String?, author: String?, callbackId: String?) {
+            if (!isTrustedBridgeCall()) return
             bgExecutor.submit {
                 val cleanId = MediaLink.extractVideoId(videoId)
                 val result = JSONObject()
@@ -2758,15 +2805,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun hasDeviceAudioPermission(): Boolean = hasAudioReadPermission()
+        fun hasDeviceAudioPermission(): Boolean =
+            isTrustedBridgeCall() && hasAudioReadPermission()
 
         @JavascriptInterface
         fun requestDeviceAudioPermission() {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread { requestStoragePermissionsForScan() }
         }
 
         @JavascriptInterface
-        fun getDownloadFolderLabel(): String = DownloadFolderStore.getLabel(this@MainActivity)
+        fun getDownloadFolderLabel(): String =
+            if (isTrustedBridgeCall()) DownloadFolderStore.getLabel(this@MainActivity) else ""
 
         @JavascriptInterface
         fun chooseDownloadFolder() {
@@ -2804,6 +2854,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getCacheBytes(): Long {
+            if (!isTrustedBridgeCall()) return 0L
             val now = SystemClock.elapsedRealtime()
             if (!cacheScanInFlight && (lastCacheScanMs == 0L || now - lastCacheScanMs > 10_000L)) {
                 cacheScanInFlight = true
@@ -2868,16 +2919,17 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun hasSeenFirstRunTour(): Boolean =
-            getSharedPreferences(ConversionService.PREFS_NAME, MODE_PRIVATE).getBoolean("seen_tour", false)
+            isTrustedBridgeCall() && getSharedPreferences(ConversionService.PREFS_NAME, MODE_PRIVATE).getBoolean("seen_tour", false)
 
         @JavascriptInterface
         fun markFirstRunTourSeen() {
+            if (!isTrustedBridgeCall()) return
             getSharedPreferences(ConversionService.PREFS_NAME, MODE_PRIVATE).edit().putBoolean("seen_tour", true).apply()
         }
 
         @JavascriptInterface
         fun getFirebaseGoogleUser(): String =
-            buildMergedGoogleUserJson(FirebaseAuthManager.currentUser())
+            if (isTrustedBridgeCall()) buildMergedGoogleUserJson(FirebaseAuthManager.currentUser()) else "{}"
 
         @JavascriptInterface
         fun openGoogleSignInScreen() {
@@ -3217,6 +3269,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun requestMakeItHitAdvice(payloadJson: String?): Boolean {
+            if (!isTrustedBridgeCall()) return false
             bgExecutor.submit {
                 val advice = MasteringAdvisor.analyzeMetricsJson(payloadJson)
                 val js = "if(window.onMakeItHitAdvice){window.onMakeItHitAdvice(${JSONObject.quote(advice)},true,'');}"
@@ -3228,6 +3281,7 @@ class MainActivity : AppCompatActivity() {
         @SuppressLint("SwitchIntDef")
         @JavascriptInterface
         fun getConnectedHeadphoneType(): String {
+            if (!isTrustedBridgeCall()) return "speaker"
             try {
                 val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                 if (am != null) {
@@ -3262,6 +3316,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun performHaptic(kind: String?) {
+            if (!isTrustedBridgeCall()) return
             val k = kind?.trim()?.lowercase(Locale.ROOT).orEmpty()
             runOnUiThread {
                 val target = rootContainer ?: return@runOnUiThread
@@ -3284,6 +3339,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setNoiseCancelMode(mode: String?, humFilterHz: Int): Boolean {
+            if (!isTrustedBridgeCall()) return false
             val normalizedMode = ArmacoFloatDspProcessor.NoiseCancelMode.fromId(mode).id
             val normalizedHum = when (humFilterHz) {
                 50, 60 -> humFilterHz
@@ -3298,6 +3354,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getNoiseCancelState(): String {
+            if (!isTrustedBridgeCall()) return "{}"
             val snap = ArmacoPlaybackService.playbackSnapshot()
             if (snap != null) {
                 return JSONObject()
@@ -3332,11 +3389,13 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setHardwareArmacoProfile(enabled: Boolean) {
+            if (!isTrustedBridgeCall()) return
             setListeningProfile(if (enabled) "armaco_reference" else "original", 0)
         }
 
         @JavascriptInterface
         fun setHardwareArmacoProfile(bass: Int, treble: Int, spatial: Int, enabled: Boolean) {
+            if (!isTrustedBridgeCall()) return
             sendPlaybackCommand(
                 Intent(ArmacoPlaybackService.ACTION_ARMACO_TUNING)
                     .putExtra("bass", bass)
@@ -3348,7 +3407,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun stopDeviceSongPlayback(expectedUri: String?, expectedRequestId: Int): Boolean =
-            sendPlaybackCommand(
+            isTrustedBridgeCall() && sendPlaybackCommand(
                 Intent(ArmacoPlaybackService.ACTION_STOP_CLEAR)
                     .putExtra("expected_uri", expectedUri)
                     .putExtra("expected_request_id", expectedRequestId)
@@ -3356,6 +3415,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun requestPinHomeWidget() {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 TigerBeatsStudioWidgetProvider.refreshAllWidgets(this@MainActivity)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -3388,10 +3448,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getPoTokenStatus(): String = PoTokenManager.statusJson(this@MainActivity)
+        fun getPoTokenStatus(): String =
+            if (isTrustedBridgeCall()) PoTokenManager.statusJson(this@MainActivity) else "{}"
 
         @JavascriptInterface
         fun mintPoTokenAsync(): Boolean {
+            if (!isTrustedBridgeCall()) return false
             PoTokenManager.mintPoTokenAsync(this@MainActivity) {
                 val status = PoTokenManager.statusJson(this@MainActivity)
                 webView?.post {
@@ -3433,10 +3495,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getSealEngineStatus(): String = SealYtDlpEngine.statusJson(this@MainActivity)
+        fun getSealEngineStatus(): String =
+            if (isTrustedBridgeCall()) SealYtDlpEngine.statusJson(this@MainActivity) else "{}"
 
         @JavascriptInterface
         fun warmUpSealEngineAsync(): Boolean {
+            if (!isTrustedBridgeCall()) return false
             rootContainer?.removeCallbacks(deferredWarmupRunnable)
             rootContainer?.postDelayed(deferredWarmupRunnable, 2600L)
             return true
@@ -3458,8 +3522,39 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun updateYoutubeDLAsync(channel: String?): Boolean {
+            if (!isTrustedBridgeCall()) return false
+            val resolvedChannel = when (channel?.trim()?.lowercase()) {
+                "nightly" -> YoutubeDL.UpdateChannel._NIGHTLY
+                "master" -> YoutubeDL.UpdateChannel._MASTER
+                else -> YoutubeDL.UpdateChannel._STABLE
+            }
+            submitBgSafe {
+                val res = SealYtDlpEngine.updateYoutubeDL(this@MainActivity, resolvedChannel)
+                val statusObj = runCatching {
+                    JSONObject(SealYtDlpEngine.statusJson(this@MainActivity))
+                }.getOrElse { JSONObject() }
+                statusObj.put("updated", res.updated)
+                statusObj.put("upToDate", res.upToDate)
+                statusObj.put("updateMessage", res.message)
+                if (res.version.isNotBlank()) {
+                    statusObj.put("ytDlpVersion", res.version)
+                }
+                val payload = statusObj.toString()
+                webView?.post {
+                    webView?.evaluateJavascript(
+                        "if(window.onSealEngineStatusUpdated){window.onSealEngineStatusUpdated($payload);}" +
+                            "if(window.onYoutubeDLUpdated){window.onYoutubeDLUpdated($payload);}",
+                        null
+                    )
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
         fun getReVancedSettingsJson(): String =
-            ReVancedEngine.getSettings(this@MainActivity).toJson().toString()
+            if (isTrustedBridgeCall()) ReVancedEngine.getSettings(this@MainActivity).toJson().toString() else "{}"
 
         @JavascriptInterface
         fun setReVancedOption(key: String?, value: String?): Boolean {
@@ -3503,41 +3598,42 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setSleepTimerMinutes(minutes: Int): Boolean =
-            sendPlaybackCommand(
+            isTrustedBridgeCall() && sendPlaybackCommand(
                 Intent(ArmacoPlaybackService.ACTION_SLEEP_TIMER)
                     .putExtra("minutes", minutes.coerceIn(0, 180))
             )
 
         @JavascriptInterface
         fun setSkipSilence(enabled: Boolean): Boolean =
-            sendPlaybackCommand(
+            isTrustedBridgeCall() && sendPlaybackCommand(
                 Intent(ArmacoPlaybackService.ACTION_SKIP_SILENCE)
                     .putExtra("enabled", enabled)
             )
 
         @JavascriptInterface
         fun setLoudnessBoostDb(db: Int): Boolean =
-            sendPlaybackCommand(
+            isTrustedBridgeCall() && sendPlaybackCommand(
                 Intent(ArmacoPlaybackService.ACTION_LOUDNESS_BOOST)
                     .putExtra("db", db.coerceIn(0, 9))
             )
 
         @JavascriptInterface
         fun seekDeviceSongBy(deltaMs: Int): Boolean =
-            sendPlaybackCommand(
+            isTrustedBridgeCall() && sendPlaybackCommand(
                 Intent(ArmacoPlaybackService.ACTION_SEEK_BY)
                     .putExtra("delta_ms", deltaMs.coerceIn(-60_000, 60_000))
             )
 
         @JavascriptInterface
         fun setDeviceRepeatMode(mode: String?): Boolean =
-            sendPlaybackCommand(
+            isTrustedBridgeCall() && sendPlaybackCommand(
                 Intent(ArmacoPlaybackService.ACTION_REPEAT_MODE)
                     .putExtra("mode", mode?.trim()?.lowercase().orEmpty())
             )
 
         @JavascriptInterface
         fun openYouTubeVideoInApp(videoId: String?) {
+            if (!isTrustedBridgeCall()) return
             val cleanId = MediaLink.extractVideoId(videoId)
             runOnUiThread {
                 val intent = Intent(this@MainActivity, YouTubeActivity::class.java)
@@ -3550,7 +3646,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getUBlockLiteStatusJson(): String =
-            UBlockLiteEngine.statusJson(this@MainActivity, "youtube.com")
+            if (isTrustedBridgeCall()) UBlockLiteEngine.statusJson(this@MainActivity, "youtube.com") else "{}"
 
         @JavascriptInterface
         fun setUBlockLiteOption(key: String?, value: String?): String {
@@ -3574,7 +3670,7 @@ class MainActivity : AppCompatActivity() {
         /** Returns persisted Background Play & Floating Card status as JSON. */
         @JavascriptInterface
         fun getBackgroundPlayStatusJson(): String =
-            BackgroundPlayCardController.statusJson(this@MainActivity).toString()
+            if (isTrustedBridgeCall()) BackgroundPlayCardController.statusJson(this@MainActivity).toString() else "{}"
 
         @JavascriptInterface
         fun setBackgroundPlayEnabled(enabled: Boolean): String {
@@ -3603,6 +3699,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun showBackgroundPlayCardNow(): Boolean {
+            if (!isTrustedBridgeCall()) return false
             if (!BackgroundPlayCardController.hasOverlayPermission(this@MainActivity)) {
                 runOnUiThread {
                     Toast.makeText(
@@ -3635,12 +3732,14 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun hideBackgroundPlayCard() {
+            if (!isTrustedBridgeCall()) return
             BackgroundPlayCardController.hideCard(this@MainActivity, userDismissed = false)
         }
 
         /** Activates Background Play floating card (preferred) or falls back to PiP mini-player on user tap. */
         @JavascriptInterface
         fun triggerBackgroundMiniPlayer(): Boolean {
+            if (!isTrustedBridgeCall()) return false
             if (BackgroundPlayCardController.hasOverlayPermission(this@MainActivity)) {
                 return showBackgroundPlayCardNow()
             }
@@ -3658,14 +3757,15 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getGeminiTrialStatusJson(): String =
-            GeminiMusicEngine.getTrialStatus(this@MainActivity).toJson().toString()
+            if (isTrustedBridgeCall()) GeminiMusicEngine.getTrialStatus(this@MainActivity).toJson().toString() else "{}"
 
         @JavascriptInterface
         fun resetGeminiMusicTrial(): String =
-            GeminiMusicEngine.resetTrialQuota(this@MainActivity).toJson().toString()
+            if (isTrustedBridgeCall()) GeminiMusicEngine.resetTrialQuota(this@MainActivity).toJson().toString() else "{}"
 
         @JavascriptInterface
         fun generateGeminiMusicTrialAsync(prompt: String?, style: String?, callbackId: String?) {
+            if (!isTrustedBridgeCall()) return
             val cb = callbackId.orEmpty()
             lifecycleScope.launch(Dispatchers.IO) {
                 val payload = when (val res = GeminiMusicEngine.generateTrackTrial(this@MainActivity, prompt.orEmpty(), style.orEmpty())) {
@@ -3688,6 +3788,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun requestGeminiSongUpgradeAsync(trackContextJson: String?, goal: String?, callbackId: String?) {
+            if (!isTrustedBridgeCall()) return
             val cb = callbackId.orEmpty()
             lifecycleScope.launch(Dispatchers.IO) {
                 val payload = when (
@@ -3728,6 +3829,7 @@ class MainActivity : AppCompatActivity() {
             forceRefresh: Boolean,
             callbackId: String?
         ) {
+            if (!isTrustedBridgeCall()) return
             val cb = callbackId.orEmpty()
             lifecycleScope.launch(Dispatchers.IO) {
                 val result = LyricsHarshEngine.extractLyrics(
@@ -3757,6 +3859,7 @@ class MainActivity : AppCompatActivity() {
             lyricsText: String?,
             source: String?
         ): Boolean {
+            if (!isTrustedBridgeCall()) return false
             val text = lyricsText?.trim().orEmpty()
             if (text.isBlank()) return false
             val res = LyricsHarshEngine.saveManualOrBrowserLyrics(
@@ -3772,11 +3875,13 @@ class MainActivity : AppCompatActivity() {
         /** Opens the Inbuilt Lyrics Browser modal with 1-tap lyrics extraction and Gemini AI transcription. */
         @JavascriptInterface
         fun openInbuiltLyricsBrowser(query: String?, rawTitle: String?, rawArtist: String?) {
+            if (!isTrustedBridgeCall()) return
             openInbuiltLyricsBrowserWithUri(query, rawTitle, rawArtist, null)
         }
 
         @JavascriptInterface
         fun openInbuiltLyricsBrowserWithUri(query: String?, rawTitle: String?, rawArtist: String?, trackUri: String?) {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 InbuiltLyricsBrowserSheet.show(
                     activity = this@MainActivity,
@@ -3805,6 +3910,7 @@ class MainActivity : AppCompatActivity() {
             copyrightHint: String?,
             callbackId: String?
         ) {
+            if (!isTrustedBridgeCall()) return
             val cb = callbackId.orEmpty()
             lifecycleScope.launch(Dispatchers.IO) {
                 val payload = when (
@@ -3834,6 +3940,7 @@ class MainActivity : AppCompatActivity() {
         /** Lists all available human and auto-generated YouTube subtitle tracks for a link or ID. */
         @JavascriptInterface
         fun listYouTubeSubtitlesAsync(urlOrId: String?, callbackId: String?) {
+            if (!isTrustedBridgeCall()) return
             val cb = callbackId.orEmpty()
             lifecycleScope.launch(Dispatchers.IO) {
                 val res = try {
@@ -3860,6 +3967,7 @@ class MainActivity : AppCompatActivity() {
             customTitle: String?,
             callbackId: String?
         ) {
+            if (!isTrustedBridgeCall()) return
             val cb = callbackId.orEmpty()
             lifecycleScope.launch(Dispatchers.IO) {
                 val res = try {
@@ -3886,6 +3994,7 @@ class MainActivity : AppCompatActivity() {
         /** Applies & persists native WebView GPU/compositor budget ("auto" / "turbo" / "ultra"). */
         @JavascriptInterface
         fun setTurboGpuMode(mode: String?): String {
+            if (!isTrustedBridgeCall()) return "auto"
             val normalized = when (mode?.trim()?.lowercase()) {
                 "turbo", "on", "1", "true" -> "turbo"
                 "ultra", "off", "cinema", "0", "false" -> "ultra"
@@ -3904,6 +4013,7 @@ class MainActivity : AppCompatActivity() {
         /** Returns the saved native Turbo GPU mode ("auto" / "turbo" / "ultra"). */
         @JavascriptInterface
         fun getTurboGpuMode(): String {
+            if (!isTrustedBridgeCall()) return "auto"
             return getSharedPreferences("tigerbeats_prefs", Context.MODE_PRIVATE)
                 .getString("turbo_gpu_mode", "auto") ?: "auto"
         }
@@ -3919,6 +4029,7 @@ class MainActivity : AppCompatActivity() {
             sizeCss: Float,
             visible: Boolean
         ) {
+            if (!isTrustedBridgeCall()) return
             val cleanId = MediaLink.extractVideoId(videoId) ?: return
             // Pause native ExoPlayer track cleanly so two audio sources never overlap
             sendPlaybackCommand(Intent(ArmacoPlaybackService.ACTION_PAUSE))
@@ -3935,26 +4046,31 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun updateRoundDiscYouTubeBounds(leftCss: Float, topCss: Float, sizeCss: Float, visible: Boolean) {
+            if (!isTrustedBridgeCall()) return
             roundDiscYouTube?.updateBounds(leftCss, topCss, sizeCss, visible)
         }
 
         @JavascriptInterface
         fun toggleRoundDiscYouTubePlayPause() {
+            if (!isTrustedBridgeCall()) return
             roundDiscYouTube?.togglePlayPause()
         }
 
         @JavascriptInterface
         fun setRoundDiscYouTubePlaying(playing: Boolean) {
+            if (!isTrustedBridgeCall()) return
             roundDiscYouTube?.setPlaying(playing)
         }
 
         @JavascriptInterface
         fun seekRoundDiscYouTube(seconds: Double) {
+            if (!isTrustedBridgeCall()) return
             roundDiscYouTube?.seekTo(seconds)
         }
 
         @JavascriptInterface
         fun closeRoundDiscYouTube() {
+            if (!isTrustedBridgeCall()) return
             roundDiscYouTube?.close()
         }
     }
@@ -4366,6 +4482,10 @@ class MainActivity : AppCompatActivity() {
             val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return false
             return uri.path == "/assets/index.html"
         }
+
+        /** Centralized origin + path guard used by AndroidDawBridge before sensitive actions. */
+        internal fun isTrustedBridgeUrl(value: String?): Boolean =
+            isTrustedStudioOrigin(value) && trustedPage(value)
 
         internal fun contentUri(value: String?): Boolean =
             value != null && value.length <= 4096 && Uri.parse(value).scheme == "content"

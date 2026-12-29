@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.example.queue.PersistentDownloadQueue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -144,6 +145,17 @@ object DownloadQueueManager {
         )
         val updated = listOf(item) + _items.value
         persist(context, updated)
+        PersistentDownloadQueue.mirrorAsync {
+            PersistentDownloadQueue.enqueue(
+                context = context.applicationContext,
+                rawUrl = cleanUrl,
+                mode = mode,
+                quality = quality,
+                customTitle = title,
+                existingId = item.id,
+                scheduleImmediately = false
+            )
+        }
         if (autoStart) startNextIfIdle(context)
         return item
     }
@@ -189,6 +201,7 @@ object DownloadQueueManager {
 
         val intent = Intent(context.applicationContext, ConversionService::class.java).apply {
             action = ConversionService.ACTION_START
+            putExtra(ConversionService.EXTRA_QUEUE_JOB_ID, item.id)
             putExtra("input", item.url)
             putExtra("mode", item.mode)
             putExtra("quality", item.quality)
@@ -228,6 +241,9 @@ object DownloadQueueManager {
             if (it.id == itemId) it.copy(status = QueueItemStatus.PAUSED, message = "Paused by user") else it
         }
         persist(context, nextList)
+        PersistentDownloadQueue.mirrorAsync {
+            PersistentDownloadQueue.pause(context.applicationContext, itemId)
+        }
     }
 
     fun resumeOrRetry(context: Context, itemId: String) {
@@ -244,17 +260,30 @@ object DownloadQueueManager {
             } else it
         }
         persist(context, nextList)
+        PersistentDownloadQueue.mirrorAsync {
+            if (target.status == QueueItemStatus.PAUSED) {
+                PersistentDownloadQueue.resume(context.applicationContext, itemId)
+            } else {
+                PersistentDownloadQueue.retry(context.applicationContext, itemId)
+            }
+        }
         startNextIfIdle(context)
     }
 
     fun retryAllBotCheckItems(context: Context) {
         ensureLoaded(context)
+        val toRetry = _items.value.filter { it.status == QueueItemStatus.FAILED && it.isBotCheckError }
         val nextList = _items.value.map {
             if (it.status == QueueItemStatus.FAILED && it.isBotCheckError) {
                 it.copy(status = QueueItemStatus.QUEUED, progress = 0, message = "Retrying with YouTube session…", isBotCheckError = false)
             } else it
         }
         persist(context, nextList)
+        for (item in toRetry) {
+            PersistentDownloadQueue.mirrorAsync {
+                PersistentDownloadQueue.retry(context.applicationContext, item.id)
+            }
+        }
         startNextIfIdle(context)
     }
 
@@ -264,11 +293,17 @@ object DownloadQueueManager {
             pauseItem(context, itemId)
         }
         persist(context, _items.value.filterNot { it.id == itemId })
+        PersistentDownloadQueue.mirrorAsync {
+            PersistentDownloadQueue.remove(context.applicationContext, itemId)
+        }
     }
 
     fun clearCompleted(context: Context) {
         ensureLoaded(context)
         persist(context, _items.value.filterNot { it.status == QueueItemStatus.COMPLETED })
+        PersistentDownloadQueue.mirrorAsync {
+            PersistentDownloadQueue.clearCompleted(context.applicationContext)
+        }
     }
 
     fun isBotCheckMessage(msg: String?): Boolean {

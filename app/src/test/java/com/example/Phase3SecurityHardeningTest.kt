@@ -88,4 +88,40 @@ class Phase3SecurityHardeningTest {
         assertNotNull(dbId)
         assertTrue("Database ID must not be blank", dbId.isNotBlank())
     }
+
+    @Test
+    fun `centralized bridge origin guard accepts only studio index page on appassets origin`() {
+        assertTrue(MainActivity.isTrustedBridgeUrl("https://appassets.androidplatform.net/assets/index.html"))
+        assertTrue(MainActivity.isTrustedBridgeUrl("https://appassets.androidplatform.net/assets/index.html?tab=player#top"))
+        assertTrue(MainActivity.isTrustedBridgeUrl("https://appassets.androidplatform.net:443/assets/index.html"))
+
+        val rejected = listOf(
+            null,
+            "",
+            "   ",
+            "https://evil.example/assets/index.html",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://appassets.androidplatform.net/",
+            "https://appassets.androidplatform.net/assets/other.html",
+            "http://appassets.androidplatform.net/assets/index.html",
+            "https://appassets.androidplatform.net.attacker.test/assets/index.html",
+            "https://appassets.androidplatform.net:8080/assets/index.html",
+            "https://user@appassets.androidplatform.net/assets/index.html",
+            "javascript:window.AndroidBridge.clearAppCache()",
+            "data:text/html,<script>window.AndroidBridge.clearAppCache()</script>",
+            "file:///android_asset/index.html"
+        )
+        for (url in rejected) {
+            assertFalse("Bridge guard must reject: $url", MainActivity.isTrustedBridgeUrl(url))
+        }
+    }
+
+    @Test
+    fun `waa api key prefers explicit override and preserves public fallback when blank`() {
+        val custom = "custom_waa_override_value"
+        assertEquals(custom, BotGuardPoTokenEngine.resolveWaaApiKey("  $custom  "))
+        val fallback = BotGuardPoTokenEngine.resolveWaaApiKey("")
+        assertTrue("Public WAA client fallback must remain non-blank", fallback.isNotBlank())
+        assertEquals(fallback, BotGuardPoTokenEngine.resolveWaaApiKey("   "))
+    }
 }
