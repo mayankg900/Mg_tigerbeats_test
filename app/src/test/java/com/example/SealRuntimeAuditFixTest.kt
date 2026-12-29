@@ -179,9 +179,68 @@ class SealRuntimeAuditFixTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val json = JSONObject(SealYtDlpEngine.statusJson(ctx))
         assertTrue(json.has("ffmpegPath"))
+        assertTrue(json.has("ffmpegLocationDir"))
         assertTrue(json.has("ffprobePath"))
         assertTrue(json.has("ffmpegVersion"))
         assertTrue(json.has("ytDlpVersion"))
+    }
+
+    @Test
+    fun `Phase 2 findFfmpegLocationDir ignores nonexistent usr bin ffmpeg path`() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val fakeUsrBin = File(ctx.filesDir, "youtubedl-android/packages/ffmpeg/usr/bin").apply { mkdirs() }
+        val fakeFfmpeg = File(fakeUsrBin, "ffmpeg")
+        try {
+            writeFakeElf(fakeFfmpeg, 4096)
+            fakeFfmpeg.setExecutable(true)
+            val resolved = SealYtDlpEngine.findFfmpegLocationDir(ctx)
+            assertFalse(
+                "findFfmpegLocationDir must not return legacy usr/bin/ffmpeg directory",
+                resolved?.absolutePath?.contains("usr/bin") == true
+            )
+            val resolvedBin = SealYtDlpEngine.findBundledFfmpegBinary(ctx)
+            assertFalse(
+                "findBundledFfmpegBinary must not return legacy usr/bin/ffmpeg binary",
+                resolvedBin?.absolutePath?.contains("usr/bin/ffmpeg") == true
+            )
+        } finally {
+            fakeUsrBin.parentFile?.parentFile?.parentFile?.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `Phase 2 parseFfprobeJson and canStreamCopyToFormat drive Stream-Copy Fast accurately`() {
+        val ffprobeSample = """
+            {
+              "streams": [
+                { "index": 0, "codec_type": "video", "codec_name": "mjpeg", "width": 500, "height": 500, "disposition": { "attached_pic": 1 } },
+                { "index": 1, "codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080, "duration": "124.5" },
+                { "index": 2, "codec_type": "audio", "codec_name": "aac", "sample_rate": "48000", "channels": 2, "duration": "124.5" }
+              ],
+              "format": {
+                "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+                "duration": "124.5"
+              }
+            }
+        """.trimIndent()
+        val parsed = SealYtDlpEngine.parseFfprobeJson(ffprobeSample)
+        assertTrue(parsed != null)
+        assertEquals("H.264", parsed!!.videoCodec)
+        assertEquals("AAC", parsed.audioCodec)
+        assertEquals(1920, parsed.width)
+        assertEquals(1080, parsed.height)
+        assertEquals(48000, parsed.sampleRate)
+        assertEquals(2, parsed.channels)
+        assertEquals("mov,mp4,m4a,3gp,3g2,mj2", parsed.containerFormat)
+        assertTrue(SealYtDlpEngine.canStreamCopyToFormat("mp4", parsed, "mp4"))
+        assertTrue(SealYtDlpEngine.canStreamCopyToFormat("m4a", parsed, "mp4"))
+        assertFalse(SealYtDlpEngine.canStreamCopyToFormat("mp4", parsed, "mp4", hasDsp = true))
+        assertFalse(SealYtDlpEngine.canStreamCopyToFormat("mp4", parsed, "mp4", needsDownscale = true))
+        assertFalse(SealYtDlpEngine.canStreamCopyToFormat("opus", parsed, "mp4"))
+
+        val mkvVp9Opus = parsed.copy(videoCodec = "VP9", audioCodec = "OPUS", containerFormat = "matroska,webm")
+        assertFalse(SealYtDlpEngine.canStreamCopyToFormat("mp4", mkvVp9Opus, "mkv"))
+        assertTrue(SealYtDlpEngine.canStreamCopyToFormat("opus", mkvVp9Opus, "mkv"))
     }
 
     @Test

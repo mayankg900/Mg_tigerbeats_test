@@ -628,7 +628,10 @@ class SealReVancedPoTokenTest {
                 inputVideoHeight = 720
             )
             assertEquals("mp4_copy_all", mp4NoScalePasses.first().id)
-            assertTrue(mp4NoScalePasses.first().args.contains("-c"))
+            val mp4CopyArgs = mp4NoScalePasses.first().args
+            assertTrue(mp4CopyArgs.contains("-c:v") && mp4CopyArgs[mp4CopyArgs.indexOf("-c:v") + 1] == "copy")
+            assertTrue(mp4CopyArgs.contains("-c:a") && mp4CopyArgs[mp4CopyArgs.indexOf("-c:a") + 1] == "copy")
+            assertTrue(mp4CopyArgs.contains("-movflags") && mp4CopyArgs[mp4CopyArgs.indexOf("-movflags") + 1] == "+faststart")
             assertTrue(mp4NoScalePasses.any { it.id == "mp4_libx264" && it.args.contains("ultrafast") })
         } finally {
             art.delete(); inM4a.delete(); inWebm.delete(); inMp4.delete()

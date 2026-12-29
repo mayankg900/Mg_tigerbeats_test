@@ -782,12 +782,12 @@
     strip.id = 'v01ListeningStrip';
     strip.className = 'v01-listening-strip relative z-10 w-full max-w-xl flex flex-wrap items-center justify-center gap-1.5';
 
-    const makePill = (id, html, title) => {
+    const makePill = (id, text, title) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.id = id;
       b.className = 'daw-btn v01-util-pill v01-listen-pill py-1.5 px-2.5 text-[10.5px] rounded-full font-semibold';
-      b.innerHTML = html;
+      b.textContent = text;
       b.title = title;
       return b;
     };

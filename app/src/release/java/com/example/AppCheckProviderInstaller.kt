@@ -32,6 +32,8 @@ internal fun inspectAppCheckProviderHint(context: Context, @Suppress("UNUSED_PAR
 }
 
 private fun readRecaptchaSiteKey(context: Context): String {
+    val fromBuildConfig = BuildConfig.RECAPTCHA_SITE_KEY.trim()
+    if (fromBuildConfig.isNotEmpty()) return fromBuildConfig
     return try {
         val resId = context.resources.getIdentifier("recaptcha_site_key", "string", context.packageName)
         if (resId != 0) context.getString(resId).trim() else ""

@@ -452,12 +452,16 @@ class FirebaseCloudRepository(
         const val DEFAULT_BACKUP_DOC_ID = "primary"
         const val MAX_BACKUP_CHARS = 400_000
 
-        internal fun resolveFirestoreDatabaseId(context: Context): String = try {
-            context.applicationContext.getString(R.string.firestore_database_id)
-                .trim()
-                .ifBlank { "(default)" }
-        } catch (_: Exception) {
-            "(default)"
+        internal fun resolveFirestoreDatabaseId(context: Context): String {
+            val fromBuildConfig = BuildConfig.FIRESTORE_DATABASE_ID.trim()
+            if (fromBuildConfig.isNotEmpty()) return fromBuildConfig
+            return try {
+                context.applicationContext.getString(R.string.firestore_database_id)
+                    .trim()
+                    .ifBlank { "(default)" }
+            } catch (_: Exception) {
+                "(default)"
+            }
         }
 
         fun presetsToJson(presets: List<StudioPreset>): String {

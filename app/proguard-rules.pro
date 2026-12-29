@@ -15,10 +15,12 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 
-# Explicit anchors for the 3 verified bridge hosts (76 + 4 + 1 = 81 methods):
-#   1. com.example.MainActivity$AndroidDawBridge (76 methods, "AndroidBridge")
+# Explicit anchors for the 5 verified bridge hosts (140 + 4 + 5 + 4 + 1 = 154 methods):
+#   1. com.example.MainActivity$AndroidDawBridge (140 methods, "AndroidBridge")
 #   2. com.example.YouTubeActivity$ReadOnlySnifferBridge (4 methods, "TbStreamSniffer")
-#   3. com.example.PoTokenManager anonymous bridge (1 method, "TbPotMint")
+#   3. com.example.PoTokenManager anonymous bridges (5 methods, "TbPotMint" / stream sniffer)
+#   4. com.example.BotGuardPoTokenEngine anonymous bridges (4 methods, BotGuard harness)
+#   5. com.example.RoundDiscYouTubeController inner bridge (1 method, telemetry)
 -keep class com.example.MainActivity$AndroidDawBridge {
     @android.webkit.JavascriptInterface <methods>;
 }
@@ -26,6 +28,9 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 -keep class com.example.PoTokenManager$* {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class com.example.BotGuardPoTokenEngine$* {
     @android.webkit.JavascriptInterface <methods>;
 }
 

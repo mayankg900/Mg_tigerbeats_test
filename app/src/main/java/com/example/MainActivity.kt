@@ -36,6 +36,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Base64
+import android.util.Log
 import android.util.Rational
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -159,6 +160,16 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var lastFirebaseCloudSyncMs: Long = 0L
     @Volatile private var hasFirebaseCloudBackup: Boolean = false
     @Volatile private var autoSignInAttempted: Boolean = false
+    @Volatile private var lastObservedMainFrameUrl: String? = null
+
+    private fun isTrustedBridgeCall(): Boolean {
+        val mainUrl = lastObservedMainFrameUrl
+        val ok = isTrustedStudioOrigin(mainUrl) && trustedPage(mainUrl)
+        if (!ok) {
+            Log.w("MainActivity", "Blocked untrusted AndroidDawBridge invocation")
+        }
+        return ok
+    }
     private val splashFailsafeRunnable = Runnable {
         if (!isFinishing && !isDestroyed) dismissSplashOverlay(force = true)
     }
@@ -405,6 +416,7 @@ class MainActivity : AppCompatActivity() {
 
         registerFirebaseAuthListener()
         applySystemBarContrast(savedTheme)
+        lastObservedMainFrameUrl = STUDIO_PAGE
         wv.loadUrl(STUDIO_PAGE)
     }
 
@@ -481,8 +493,8 @@ class MainActivity : AppCompatActivity() {
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
-                if (request.isForMainFrame && trustedPage(url)) return false
-                if (request.isForMainFrame && request.hasGesture() && request.url.scheme == "https") {
+                if (request.isForMainFrame && isTrustedStudioOrigin(url) && trustedPage(url)) return false
+                if (request.isForMainFrame && request.hasGesture() && request.url.scheme?.lowercase(Locale.ROOT) == "https") {
                     try {
                         startActivity(Intent(Intent.ACTION_VIEW, request.url))
                     } catch (_: ActivityNotFoundException) {}
@@ -492,11 +504,12 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 playbackPageReady = false
+                lastObservedMainFrameUrl = if (url != null && trustedPage(url)) url else null
             }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val urlStr = request.url.toString()
-                if (request.isForMainFrame && !trustedPage(urlStr)) {
+                if (request.isForMainFrame && !(isTrustedStudioOrigin(urlStr) && trustedPage(urlStr))) {
                     return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
                 }
                 handleFastDeviceAudioRequest(request)?.let { return it }
@@ -515,7 +528,8 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
-                if (url != null && trustedPage(url)) {
+                if (url != null && isTrustedStudioOrigin(url) && trustedPage(url)) {
+                    lastObservedMainFrameUrl = url
                     playbackPageReady = true
                     rendererCrashCount = 0
                     splashOverlay?.updateLoadProgress(92, "Finishing Studio UI…")
@@ -564,6 +578,7 @@ class MainActivity : AppCompatActivity() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 if (view != webView) return true
                 playbackPageReady = false
+                lastObservedMainFrameUrl = null
                 rendererRecoveredLowMem = true
                 val parent = rootContainer ?: return true
                 try {
@@ -577,6 +592,7 @@ class MainActivity : AppCompatActivity() {
                     parent.postDelayed({
                         if (!isFinishing && !isDestroyed && webView == null) {
                             val recovered = createAndAttachStudioWebView(parent)
+                            lastObservedMainFrameUrl = STUDIO_PAGE
                             recovered.loadUrl(STUDIO_PAGE)
                         }
                     }, 350L)
@@ -621,7 +637,10 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
-                if (isFinishing || result == null) return false
+                if (isFinishing || result == null || !trustedPage(url)) {
+                    result?.cancel()
+                    return true
+                }
                 showStyledDialog(
                     title = "TigerBeats Studio",
                     message = message.orEmpty(),
@@ -634,7 +653,10 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
-                if (isFinishing || result == null) return false
+                if (isFinishing || result == null || !trustedPage(url)) {
+                    result?.confirm()
+                    return true
+                }
                 showStyledDialog(
                     title = "TigerBeats Studio",
                     message = message.orEmpty(),
@@ -651,6 +673,10 @@ class MainActivity : AppCompatActivity() {
                 callback: ValueCallback<Array<Uri>>,
                 fileChooserParams: FileChooserParams
             ): Boolean {
+                if (!trustedPage(webView.url)) {
+                    callback.onReceiveValue(null)
+                    return false
+                }
                 filePathCallback?.onReceiveValue(null)
                 filePathCallback = callback
                 return try {
@@ -708,10 +734,12 @@ class MainActivity : AppCompatActivity() {
                     playbackPageReady = false
                     studioFirstPaintSeen = false
                     wv.stopLoading()
+                    lastObservedMainFrameUrl = STUDIO_PAGE
                     wv.loadUrl(STUDIO_PAGE)
                 } else {
                     rootContainer?.let { parent ->
                         val recovered = createAndAttachStudioWebView(parent, spec.windowBgColor)
+                        lastObservedMainFrameUrl = STUDIO_PAGE
                         recovered.loadUrl(STUDIO_PAGE)
                     }
                 }
@@ -1747,10 +1775,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getCustomThemeConfigJson(): String = CustomThemeStore.loadActiveJsonString(this@MainActivity)
+        fun getCustomThemeConfigJson(): String =
+            if (isTrustedBridgeCall()) CustomThemeStore.loadActiveJsonString(this@MainActivity) else "{}"
 
         @JavascriptInterface
         fun saveCustomThemeConfigJson(json: String?): Boolean {
+            if (!isTrustedBridgeCall()) return false
             val parsed = CustomThemeStore.parseJson(json) ?: return false
             CustomThemeStore.saveAndApply(this@MainActivity, parsed, enable = true)
             runOnUiThread {
@@ -1864,6 +1894,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setAdBlockEnabled(enabled: Boolean): Boolean {
+            if (!isTrustedBridgeCall()) return false
             return UBlockLiteEngine.updateConfig(this@MainActivity) {
                 it.copy(enabled = enabled)
             }.enabled
@@ -1871,16 +1902,19 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun startSystemArmaco() {
+            if (!isTrustedBridgeCall()) return
             com.tigerbeats.armaco.SystemArmacoEngine.start(applicationContext)
         }
 
         @JavascriptInterface
         fun stopSystemArmaco() {
+            if (!isTrustedBridgeCall()) return
             com.tigerbeats.armaco.SystemArmacoEngine.stop(applicationContext)
         }
 
         @JavascriptInterface
         fun setSystemArmacoPreset(presetName: String?) {
+            if (!isTrustedBridgeCall()) return
             val preset = com.tigerbeats.armaco.ArmacoPreset.fromNameOrDefault(presetName)
             com.tigerbeats.armaco.SystemArmacoEngine.setPreset(applicationContext, preset)
         }
@@ -2083,6 +2117,7 @@ class MainActivity : AppCompatActivity() {
             trimStartSec: Double,
             trimEndSec: Double
         ): Boolean {
+            if (!isTrustedBridgeCall()) return false
             lastConversionStartError = ""
             val trimmedInput = input?.trim().orEmpty()
             if (trimmedInput.isEmpty()) {
@@ -2169,6 +2204,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setYouTubePoToken(gvsPoToken: String?, playerPoToken: String?, visitorData: String?) {
+            if (!isTrustedBridgeCall()) return
             PoTokenManager.save(
                 context = this@MainActivity,
                 poToken = gvsPoToken,
@@ -2181,6 +2217,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getYouTubePoTokenConfig(): String {
+            if (!isTrustedBridgeCall()) return "{}"
             val cached = PoTokenManager.getCached(this@MainActivity)
             return JSONObject()
                 .put("gvs_po_token", cached.poToken.orEmpty())
@@ -2209,6 +2246,7 @@ class MainActivity : AppCompatActivity() {
             trimStartSec: Double,
             trimEndSec: Double
         ): Boolean {
+            if (!isTrustedBridgeCall()) return false
             lastConversionStartError = ""
             val trimmedInput = input?.trim().orEmpty()
             if (trimmedInput.isEmpty()) {
@@ -2411,6 +2449,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun readDeviceSongBase64(uriStr: String?): String {
+            if (!isTrustedBridgeCall()) return ""
             if (!isSafeLocalAudioUri(uriStr)) return ""
             return try {
                 openLocalAudioStream(Uri.parse(uriStr))?.use { input ->
@@ -2556,6 +2595,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun shareNativeFile(uriStr: String?, mime: String?): Boolean {
+            if (!isTrustedBridgeCall()) return false
             return try {
                 if (!contentUri(uriStr)) return false
                 val share = Intent(Intent.ACTION_SEND).apply {
@@ -2572,6 +2612,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun beginExport(name: String?, mime: String?, bytes: Long): String {
+            if (!isTrustedBridgeCall()) return ""
             if (!hasLegacyWritePermission()) {
                 runOnUiThread { requestLegacyWritePermissionForExport() }
                 return ""
@@ -2580,13 +2621,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun appendExport(id: String?, data: String?): Boolean = sink.append(id, data)
+        fun appendExport(id: String?, data: String?): Boolean =
+            isTrustedBridgeCall() && sink.append(id, data)
 
         @JavascriptInterface
-        fun finishExport(id: String?, commit: Boolean): Boolean = sink.finish(id, commit)
+        fun finishExport(id: String?, commit: Boolean): Boolean =
+            isTrustedBridgeCall() && sink.finish(id, commit)
 
         @JavascriptInterface
         fun setAsDeviceRingtoneBase64(b64: String?, title: String?): Boolean {
+            if (!isTrustedBridgeCall()) return false
             if (b64 == null || b64.length > 16777216 || title == null || title.length > 160) return false
             if (!Settings.System.canWrite(this@MainActivity)) {
                 runOnUiThread {
@@ -2726,6 +2770,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun chooseDownloadFolder() {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 val pickTree = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                     addFlags(
@@ -2745,6 +2790,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun resetDownloadFolder(): Boolean {
+            if (!isTrustedBridgeCall()) return false
             val ok = DownloadFolderStore.reset(this@MainActivity)
             val label = DownloadFolderStore.DEFAULT_LABEL
             webView?.post {
@@ -2776,6 +2822,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun clearAppCache(): Boolean {
+            if (!isTrustedBridgeCall()) return false
             if (ConversionService.isConversionRunning()) return false
             cachedCacheBytes = 0L
             lastCacheScanMs = SystemClock.elapsedRealtime()
@@ -2787,6 +2834,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun createV7LibraryBackup(json: String?): Boolean {
+            if (!isTrustedBridgeCall()) return false
             if (json.isNullOrBlank() || json.length > 2_000_000) return false
             val bytes = json.toByteArray(StandardCharsets.UTF_8)
             val name = "TigerBeats_Library_Backup_${System.currentTimeMillis()}.json"
@@ -2805,6 +2853,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun pickV7LibraryBackup() {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -2832,6 +2881,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openGoogleSignInScreen() {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 if (!FirebaseAuthManager.isFirebaseReady(applicationContext)) {
                     notifyGoogleError(
@@ -2846,6 +2896,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun signInWithGoogle() {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 FirebaseAuthManager.onGoogleSignInClicked(
                     context = this@MainActivity,
@@ -2866,6 +2917,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun signInWithGoogleBrowser() {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 FirebaseAuthManager.onGoogleBrowserSignInClicked(
                     context = this@MainActivity,
@@ -2886,10 +2938,11 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getAppSigningSha1(): String =
-            FirebaseAuthManager.getRuntimeSigningSha1(applicationContext).orEmpty()
+            if (isTrustedBridgeCall()) FirebaseAuthManager.getRuntimeSigningSha1(applicationContext).orEmpty() else ""
 
         @JavascriptInterface
         fun copyTextToClipboard(label: String?, text: String?): Boolean {
+            if (!isTrustedBridgeCall()) return false
             val value = text?.trim().orEmpty()
             if (value.isEmpty()) return false
             return try {
@@ -2903,6 +2956,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun signOutGoogle() {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 FirebaseAuthManager.signOut(
                     context = this@MainActivity,
@@ -2919,6 +2973,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun syncToFirebaseCloud(payloadJson: String?): Boolean {
+            if (!isTrustedBridgeCall()) return false
             if (payloadJson.isNullOrBlank()) return false
             lifecycleScope.launch {
                 if (FirebaseAuthManager.currentUser() == null) {
@@ -2985,6 +3040,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun restoreFromFirebaseCloud(): Boolean {
+            if (!isTrustedBridgeCall()) return false
             lifecycleScope.launch {
                 if (FirebaseAuthManager.currentUser() == null) {
                     webView?.post {
@@ -3044,6 +3100,7 @@ class MainActivity : AppCompatActivity() {
             treble: Int,
             spatial: Int
         ): Boolean {
+            if (!isTrustedBridgeCall()) return false
             val safeId = presetId?.trim().orEmpty().ifBlank { "preset_${System.currentTimeMillis()}" }
             lifecycleScope.launch {
                 val repo = getCloudRepoOrNull()
@@ -3075,6 +3132,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun listPresetsFromFirebase(): Boolean {
+            if (!isTrustedBridgeCall()) return false
             lifecycleScope.launch {
                 val repo = getCloudRepoOrNull()
                 if (repo == null) {
@@ -3107,6 +3165,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun deletePresetFromFirebase(presetId: String?): Boolean {
+            if (!isTrustedBridgeCall()) return false
             if (presetId.isNullOrBlank()) return false
             lifecycleScope.launch {
                 val repo = getCloudRepoOrNull()
@@ -3131,6 +3190,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun backupToGoogleDrive(payloadJson: String?): Boolean {
+            if (!isTrustedBridgeCall()) return false
             if (payloadJson.isNullOrBlank()) return false
             runOnUiThread {
                 if (FirebaseAuthManager.currentUser() == null) {
@@ -3144,6 +3204,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun restoreFromGoogleDrive(): Boolean {
+            if (!isTrustedBridgeCall()) return false
             runOnUiThread {
                 if (FirebaseAuthManager.currentUser() == null) {
                     notifyGoogleError("Sign in with Google first to restore from Google Drive.", PendingGoogleAction.DRIVE_RESTORE)
@@ -3345,12 +3406,14 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setManualPoToken(poToken: String?, visitorData: String?): Boolean {
+            if (!isTrustedBridgeCall()) return false
             PoTokenManager.save(this@MainActivity, poToken, visitorData, "manual_override", isManual = true)
             return PoTokenManager.getCached(this@MainActivity).hasPoToken
         }
 
         @JavascriptInterface
         fun setManualPoTokens(gvsPoToken: String?, playerPoToken: String?, visitorData: String?): Boolean {
+            if (!isTrustedBridgeCall()) return false
             PoTokenManager.save(
                 context = this@MainActivity,
                 poToken = gvsPoToken,
@@ -3364,6 +3427,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun clearPoToken(): Boolean {
+            if (!isTrustedBridgeCall()) return false
             PoTokenManager.clear(this@MainActivity)
             return true
         }
@@ -3380,6 +3444,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun updateAndTestSealEngineAsync(): Boolean {
+            if (!isTrustedBridgeCall()) return false
             submitBgSafe {
                 val status = SealYtDlpEngine.runEngineUpdateAndSelfTest(this@MainActivity)
                 webView?.post {
@@ -3398,6 +3463,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setReVancedOption(key: String?, value: String?): Boolean {
+            if (!isTrustedBridgeCall()) return false
             val k = key?.trim().orEmpty()
             val boolVal = value.equals("true", ignoreCase = true) || value == "1"
             val intVal = value?.toIntOrNull() ?: 0
@@ -3488,6 +3554,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setUBlockLiteOption(key: String?, value: String?): String {
+            if (!isTrustedBridgeCall()) return "{}"
             val k = key?.trim().orEmpty()
             val boolVal = value.equals("true", ignoreCase = true) || value == "1"
             UBlockLiteEngine.updateConfig(this@MainActivity) { cur ->
@@ -3511,6 +3578,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setBackgroundPlayEnabled(enabled: Boolean): String {
+            if (!isTrustedBridgeCall()) return "{}"
             BackgroundPlayCardController.setBackgroundPlayEnabled(this@MainActivity, enabled)
             updateWebViewRendererPriority(
                 keepAliveInBackground = enabled && (webAudioActive || (roundDiscYouTube?.isPlaying() == true))
@@ -3520,12 +3588,14 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setAutoBgCardEnabled(enabled: Boolean): String {
+            if (!isTrustedBridgeCall()) return "{}"
             BackgroundPlayCardController.setAutoCardOnLeave(this@MainActivity, enabled)
             return BackgroundPlayCardController.statusJson(this@MainActivity).toString()
         }
 
         @JavascriptInterface
         fun requestOverlayPermissionForBgCard() {
+            if (!isTrustedBridgeCall()) return
             runOnUiThread {
                 BackgroundPlayCardController.requestOverlayPermission(this@MainActivity)
             }
@@ -4273,12 +4343,29 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_ASKED_READ_PERM = "asked_storage_read_perm"
         private const val PREF_ASKED_WRITE_PERM = "asked_storage_write_perm"
         private const val THEME_PREFS = "tigerbeats_theme_prefs"
-        private const val STUDIO_PAGE = "https://appassets.androidplatform.net/assets/index.html"
+        internal const val STUDIO_ORIGIN = "https://appassets.androidplatform.net"
+        private const val STUDIO_HOST = "appassets.androidplatform.net"
+        private const val STUDIO_PAGE = "$STUDIO_ORIGIN/assets/index.html"
         internal const val MAX_STUDIO_DECODE_BYTES = 48L * 1024L * 1024L
         internal const val MAX_BASE64_FALLBACK_BYTES = 12 * 1024 * 1024
 
-        private fun trustedPage(value: String?): Boolean =
-            value != null && STUDIO_PAGE == value.split(Regex("[?#]"), limit = 2)[0]
+        internal fun isTrustedStudioOrigin(value: String?): Boolean {
+            if (value.isNullOrBlank()) return false
+            val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return false
+            val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return false
+            val host = uri.host?.lowercase(Locale.ROOT) ?: return false
+            val port = uri.port
+            return scheme == "https" &&
+                host == STUDIO_HOST &&
+                (port == -1 || port == 443) &&
+                uri.userInfo == null
+        }
+
+        internal fun trustedPage(value: String?): Boolean {
+            if (!isTrustedStudioOrigin(value)) return false
+            val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return false
+            return uri.path == "/assets/index.html"
+        }
 
         internal fun contentUri(value: String?): Boolean =
             value != null && value.length <= 4096 && Uri.parse(value).scheme == "content"

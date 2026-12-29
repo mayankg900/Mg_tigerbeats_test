@@ -1804,7 +1804,6 @@ object SealYtDlpEngine {
             val titleFile = File(outDir, "tb_title.txt")
             // Pure-ASCII output file avoids Android filesystem errors on Unicode/emoji/long YouTube titles
             val template = "${outDir.absolutePath}/tb_media.%(ext)s"
-            val bundledJsRuntimeArg = findBundledJsRuntime(context)?.let { (name, bin) -> "$name:${bin.absolutePath}" }
             val spec = buildCommandSpec(
                 url = url,
                 wantVideo = wantVideo,
@@ -1818,14 +1817,14 @@ object SealYtDlpEngine {
                 omitExtractorArgs = plan.omitExtractorArgs,
                 omitFormatSelector = plan.omitFormatSelector,
                 cookiesFile = if (plan.useCookies) cookiesFile else null,
-                // Note: YoutubeDL.executeImpl automatically injects --ffmpeg-location <nativeLibraryDir>/libffmpeg.so
+                // Note: youtubedl-android 0.19.0 injects --ffmpeg-location and --js-runtimes unconditionally.
                 ffmpegLocationDir = null,
                 rawExtractOnly = rawAudioStage,
                 enableRemoteEjs = plan.enableRemoteEjs,
                 titleOutputFile = if (plan.relaxedFormat) null else titleFile,
                 forceIpv4 = plan.forceIpv4,
                 clearCache = saw403OrSigError,
-                jsRuntimeArg = bundledJsRuntimeArg
+                jsRuntimeArg = null
             )
 
             val request = YoutubeDLRequest(url)
@@ -2339,69 +2338,39 @@ object SealYtDlpEngine {
     }
 
     /**
-     * Locates the directory containing executable `ffmpeg` / `ffprobe` wrappers when present.
-     * Note: youtubedl-android 0.19.0 ships `libffmpeg.so` directly in `nativeLibraryDir` and
-     * `YoutubeDL.executeImpl()` passes `--ffmpeg-location <nativeLibraryDir>/libffmpeg.so` automatically.
+     * Locates the directory containing the bundled `libffmpeg.so` executable in `nativeLibraryDir`.
+     * Note: youtubedl-android 0.19.0 ships `libffmpeg.so` directly in `nativeLibraryDir` (no `usr/bin/ffmpeg`
+     * wrapper) and `YoutubeDL.executeImpl()` passes `--ffmpeg-location <nativeLibraryDir>/libffmpeg.so` automatically.
      */
-    fun findFfmpegLocationDir(context: Context): File? {
-        val appCtx = context.applicationContext
-        val dirs = listOf(
-            File(appCtx.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/bin"),
-            File(appCtx.filesDir, "youtubedl-android/packages/ffmpeg/usr/bin")
-        )
-        return dirs.firstOrNull { dir ->
-            val bin = File(dir, "ffmpeg")
-            dir.isDirectory && bin.isFile && isRunnableBinaryFile(bin) && bin.canExecute()
-        }
-    }
+    fun findFfmpegLocationDir(context: Context): File? =
+        findBundledFfmpegBinary(context)?.parentFile?.takeIf { it.isDirectory }
 
     /**
      * Locates the bundled FFmpeg executable packaged by youtubedl-android:ffmpeg (`libffmpeg.so` in
-     * `nativeLibraryDir` for Android 10+ W^X compatibility, or unpacked `usr/bin/ffmpeg`), verifying
-     * ELF magic bytes so zipped `.so` bundles are never executed directly.
+     * `nativeLibraryDir` for Android 10+ W^X compatibility), verifying ELF magic bytes so zipped `.so`
+     * bundles are never executed directly.
      */
     fun findBundledFfmpegBinary(context: Context): File? {
         val appCtx = context.applicationContext
-        val nativeDir = appCtx.applicationInfo.nativeLibraryDir?.let { File(it) }
-        val candidates = listOfNotNull(
-            nativeDir?.let { File(it, "libffmpeg.so") },
-            nativeDir?.let { File(it, "libffmpeg_exec.so") },
-            File(appCtx.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/bin/ffmpeg"),
-            File(appCtx.filesDir, "youtubedl-android/packages/ffmpeg/usr/bin/ffmpeg")
+        val nativeDir = appCtx.applicationInfo.nativeLibraryDir?.let { File(it) } ?: return null
+        val candidates = listOf(
+            File(nativeDir, "libffmpeg.so"),
+            File(nativeDir, "libffmpeg_exec.so")
         )
         for (file in candidates) {
-            if (isRunnableBinaryFile(file)) {
-                if (file.canExecute()) return file
-                if (nativeDir == null || file.parentFile != nativeDir) {
-                    try {
-                        if (file.setExecutable(true) && file.canExecute()) return file
-                    } catch (_: Exception) {}
-                }
+            if (isRunnableBinaryFile(file) && file.canExecute()) {
+                return file
             }
         }
         return null
     }
 
-    /** Locates the bundled `libffprobe.so` binary packaged by `youtubedl-android:ffmpeg`. */
+    /** Locates the bundled `libffprobe.so` binary packaged by `youtubedl-android:ffmpeg` in `nativeLibraryDir`. */
     fun findBundledFfprobeBinary(context: Context): File? {
         val appCtx = context.applicationContext
-        val nativeDir = appCtx.applicationInfo.nativeLibraryDir?.let { File(it) }
-        val candidates = listOfNotNull(
-            nativeDir?.let { File(it, "libffprobe.so") },
-            File(appCtx.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/bin/ffprobe"),
-            File(appCtx.filesDir, "youtubedl-android/packages/ffmpeg/usr/bin/ffprobe")
-        )
-        for (file in candidates) {
-            if (isRunnableBinaryFile(file)) {
-                if (file.canExecute()) return file
-                if (nativeDir == null || file.parentFile != nativeDir) {
-                    try {
-                        if (file.setExecutable(true) && file.canExecute()) return file
-                    } catch (_: Exception) {}
-                }
-            }
-        }
-        return null
+        val nativeDir = appCtx.applicationInfo.nativeLibraryDir?.let { File(it) } ?: return null
+        val probe = File(nativeDir, "libffprobe.so")
+        return if (isRunnableBinaryFile(probe) && probe.canExecute()) probe else null
     }
 
     /**
@@ -2965,6 +2934,177 @@ object SealYtDlpEngine {
     }
 
     /**
+     * Parses `libffprobe.so -v error -print_format json -show_format -show_streams` output into a
+     * structured [VideoIntegrityVerifier.MediaProbeResult] so transcoding can accurately choose
+     * **Stream-Copy Fast** (`-c:v copy -c:a copy -movflags +faststart`) before invoking FFmpeg.
+     */
+    internal fun parseFfprobeJson(jsonText: String): VideoIntegrityVerifier.MediaProbeResult? {
+        val start = jsonText.indexOf('{')
+        val end = jsonText.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        return try {
+            val root = JSONObject(jsonText.substring(start, end + 1))
+            val formatObj = root.optJSONObject("format")
+            val containerFormat = formatObj?.optString("format_name").orEmpty().trim().lowercase(Locale.ROOT)
+            val formatDurSec = formatObj?.optString("duration")?.toDoubleOrNull() ?: 0.0
+            val streams = root.optJSONArray("streams") ?: return null
+
+            var hasVideo = false
+            var hasAudio = false
+            var videoCodecRaw = ""
+            var audioCodecRaw = ""
+            var width = 0
+            var height = 0
+            var sampleRate = 0
+            var channels = 0
+            var maxStreamDurSec = 0.0
+
+            for (i in 0 until streams.length()) {
+                val stream = streams.optJSONObject(i) ?: continue
+                val codecType = stream.optString("codec_type").trim().lowercase(Locale.ROOT)
+                val codecName = stream.optString("codec_name").trim().lowercase(Locale.ROOT)
+                val streamDurSec = stream.optString("duration").toDoubleOrNull() ?: 0.0
+                if (streamDurSec > maxStreamDurSec) maxStreamDurSec = streamDurSec
+
+                when (codecType) {
+                    "video" -> {
+                        val attachedPic = stream.optJSONObject("disposition")?.optInt("attached_pic", 0) == 1
+                        if (!hasVideo && !attachedPic) {
+                            hasVideo = true
+                            videoCodecRaw = codecName
+                            width = stream.optInt("width", 0)
+                            height = stream.optInt("height", 0)
+                        }
+                    }
+                    "audio" -> {
+                        if (!hasAudio) {
+                            hasAudio = true
+                            audioCodecRaw = codecName
+                            sampleRate = stream.optString("sample_rate").toIntOrNull() ?: 0
+                            channels = stream.optInt("channels", 0)
+                        }
+                    }
+                }
+            }
+
+            if (!hasVideo && !hasAudio) return null
+            val durationMs = ((if (formatDurSec > 0.0) formatDurSec else maxStreamDurSec) * 1000.0).toLong().coerceAtLeast(0L)
+            VideoIntegrityVerifier.MediaProbeResult(
+                hasVideo = hasVideo,
+                hasAudio = hasAudio,
+                videoCodec = if (videoCodecRaw.isNotEmpty()) VideoIntegrityVerifier.friendlyCodecLabel(videoCodecRaw) else "",
+                audioCodec = if (audioCodecRaw.isNotEmpty()) VideoIntegrityVerifier.friendlyCodecLabel(audioCodecRaw) else "",
+                videoMime = if (videoCodecRaw.isNotEmpty()) "video/$videoCodecRaw" else "",
+                audioMime = if (audioCodecRaw.isNotEmpty()) "audio/$audioCodecRaw" else "",
+                width = width,
+                height = height,
+                sampleRate = sampleRate,
+                channels = channels,
+                durationMs = durationMs,
+                containerFormat = containerFormat
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Inspects stream codecs and container format of [inputFile] using the bundled
+     * `<nativeLibraryDir>/libffprobe.so` binary before FFmpeg transcoding.
+     * Returns `null` if `libffprobe.so` is unavailable, times out, or fails to parse the input.
+     */
+    fun probeMediaWithBundledFfprobe(
+        context: Context,
+        inputFile: File,
+        timeoutMs: Long = TIMEOUT_PROBE_MS
+    ): VideoIntegrityVerifier.MediaProbeResult? {
+        if (!inputFile.isFile || inputFile.length() == 0L) return null
+        val ffprobeBin = findBundledFfprobeBinary(context) ?: return null
+        val cmd = listOf(
+            ffprobeBin.absolutePath,
+            "-v", "error",
+            "-print_format", "json",
+            "-show_format",
+            "-show_streams",
+            inputFile.absolutePath
+        )
+        return try {
+            val pb = ProcessBuilder(cmd).redirectErrorStream(false)
+            configureFfmpegEnvironment(context, pb)
+            val proc = pb.start()
+            val stdoutBuf = StringBuilder()
+            val stderrDrain = Thread {
+                try {
+                    proc.errorStream.bufferedReader().use { r ->
+                        while (r.readLine() != null) { /* drain stderr so pipe never blocks */ }
+                    }
+                } catch (_: Exception) {}
+            }.apply { isDaemon = true; start() }
+            val stdoutReader = Thread {
+                try {
+                    proc.inputStream.bufferedReader().use { r ->
+                        val cbuf = CharArray(2048)
+                        while (true) {
+                            val n = r.read(cbuf)
+                            if (n < 0) break
+                            if (stdoutBuf.length < 64_000) {
+                                stdoutBuf.append(cbuf, 0, n)
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+            }.apply { isDaemon = true; start() }
+
+            waitForProcessWithTimeout(proc, timeoutMs, "ffprobe codec inspection")
+            try { stdoutReader.join(500L) } catch (_: InterruptedException) {}
+            try { stderrDrain.join(250L) } catch (_: InterruptedException) {}
+            if (proc.exitValue() != 0) return null
+            parseFfprobeJson(stdoutBuf.toString())
+        } catch (e: TimeoutException) {
+            Log.w(TAG, "libffprobe.so timed out inspecting ${inputFile.name}: ${e.message}")
+            null
+        } catch (e: Exception) {
+            Log.w(TAG, "libffprobe.so probe failed for ${inputFile.name}: ${e.message}")
+            null
+        }
+    }
+
+    /**
+     * Returns `true` when [probe] confirms the source codecs and container already match [targetFormat]
+     * so FFmpeg can select **Stream-Copy Fast** (`-c:v copy -c:a copy -movflags +faststart`) with zero re-encoding.
+     */
+    internal fun canStreamCopyToFormat(
+        targetFormat: String,
+        probe: VideoIntegrityVerifier.MediaProbeResult?,
+        inputExt: String,
+        hasDsp: Boolean = false,
+        needsDownscale: Boolean = false
+    ): Boolean {
+        if (hasDsp || needsDownscale) return false
+        val fmt = targetFormat.trim().lowercase(Locale.ROOT)
+        val ext = inputExt.trim().lowercase(Locale.ROOT)
+        val container = probe?.containerFormat.orEmpty().lowercase(Locale.ROOT)
+        return when (fmt) {
+            "mp4" -> {
+                val containerOk = ext == "mp4" || container.contains("mp4") || container.contains("mov")
+                val codecsOk = probe == null || (probe.isMp4FriendlyVideo && probe.isMp4FriendlyAudio)
+                containerOk && codecsOk
+            }
+            "m4a" -> {
+                val containerOk = ext == "m4a" || ext == "mp4" || ext == "aac" || container.contains("m4a") || container.contains("mp4")
+                val codecsOk = probe == null || probe.isAacAudio
+                containerOk && codecsOk
+            }
+            "opus" -> {
+                val containerOk = ext == "opus" || ext == "ogg" || ext == "webm" || container.contains("ogg") || container.contains("webm")
+                val codecsOk = probe == null || probe.isOpusAudio
+                containerOk && codecsOk
+            }
+            else -> false
+        }
+    }
+
+    /**
      * Multi-format on-device FFmpeg transcoder supporting `mp3`, `m4a`, `wav`, `flac`, `opus`, and `mp4`
      * with real-time progress telemetry, subtitle/data stream stripping (`-sn -dn`), optional
      * target resolution scaling (`maxHeight`), optional 3-band parametric EQ, EBU R128 loudness
@@ -2990,7 +3130,8 @@ object SealYtDlpEngine {
         trimEndSec: Double = 0.0,
         artworkFile: File? = null,
         onProgress: ((percent: Int, message: String) -> Unit)? = null,
-        isCancelled: () -> Boolean = { false }
+        isCancelled: () -> Boolean = { false },
+        mediaProbe: VideoIntegrityVerifier.MediaProbeResult? = null
     ): Boolean {
         if (isCancelled()) return false
         ensureInitialized(context)
@@ -3010,9 +3151,11 @@ object SealYtDlpEngine {
             }
             return false
         }
-        // Probe stage (Probe-Edit-Verify): inspect real codecs & dimensions before building FFmpeg commands
-        val mediaProbe = VideoIntegrityVerifier.probeMediaProfile(inputFile)
-        val inputHeight = mediaProbe?.height ?: 0
+        // Probe stage (Probe-Edit-Verify): inspect real codecs & dimensions via bundled libffprobe.so first
+        val resolvedProbe = mediaProbe
+            ?: probeMediaWithBundledFfprobe(context, inputFile)
+            ?: VideoIntegrityVerifier.probeMediaProfile(inputFile)
+        val inputHeight = resolvedProbe?.height ?: 0
         val measuredLoudnormFilter = if (normalizeLoudness) {
             onProgress?.invoke(6, "FFmpeg analyzing loudness (2-pass EBU R128)…")
             measureLoudnessForTwoPass(
@@ -3045,7 +3188,7 @@ object SealYtDlpEngine {
             trimStartSec = trimStartSec,
             trimEndSec = trimEndSec,
             artworkFile = artworkFile,
-            probe = mediaProbe,
+            probe = resolvedProbe,
             measuredLoudnormFilter = measuredLoudnormFilter
         )
 
@@ -3245,8 +3388,7 @@ object SealYtDlpEngine {
                 val aacBitrate = safeBitrate.coerceIn(128, 320)
                 val labelEq = "FFmpeg ${aacBitrate}k M4A$dspTags"
                 val sr = if (safeSampleRate > 0) safeSampleRate.toString() else "44100"
-                val probedAacOk = probe == null || probe.isAacAudio
-                val canStreamCopyM4a = !hasAudioDsp && probedAacOk && (inputExt == "m4a" || inputExt == "mp4" || inputExt == "aac")
+                val canStreamCopyM4a = canStreamCopyToFormat("m4a", probe, inputExt, hasDsp = hasAudioDsp)
                 val passes = ArrayList<FfmpegPass>(5)
                 if (canStreamCopyM4a && validArtwork != null) {
                     passes.add(
@@ -3352,8 +3494,7 @@ object SealYtDlpEngine {
             "opus" -> {
                 val opusBitrate = safeBitrate.coerceIn(64, 256)
                 val labelEq = "FFmpeg ${opusBitrate}k OPUS$dspTags"
-                val probedOpusOk = probe == null || probe.isOpusAudio
-                val canStreamCopyOpus = !hasAudioDsp && probedOpusOk && (inputExt == "opus" || inputExt == "ogg" || inputExt == "webm")
+                val canStreamCopyOpus = canStreamCopyToFormat("opus", probe, inputExt, hasDsp = hasAudioDsp)
                 val passes = ArrayList<FfmpegPass>(4)
                 if (canStreamCopyOpus) {
                     passes.add(
@@ -3499,24 +3640,31 @@ object SealYtDlpEngine {
                 } else {
                     ConversionPriorityMemory.BUCKET_FFMPEG_MP4_FULL
                 }
-                val probedMp4CopyOk = probe == null || (probe.isMp4FriendlyVideo && probe.isMp4FriendlyAudio)
                 val passes = ArrayList<FfmpegPass>(4)
-                if (!needsDownscale) {
-                    if (inputExt == "mp4" && probedMp4CopyOk && combinedAudioFilter == null && !hasTrim) {
-                        passes.add(
-                            FfmpegPass(
-                                id = "mp4_copy_all",
-                                label = "FFmpeg Turbo MP4",
-                                args = baseArgs().apply {
-                                    add("-map"); add("0:v:0"); add("-map"); add("0:a:0?"); add("-sn"); add("-dn")
-                                    add("-c"); add("copy")
-                                    add("-movflags"); add("+faststart")
-                                    addStudioMetadata()
-                                    add(outputFile.absolutePath)
-                                }
-                            )
+                if (canStreamCopyToFormat(
+                        targetFormat = "mp4",
+                        probe = probe,
+                        inputExt = inputExt,
+                        hasDsp = combinedAudioFilter != null || hasTrim,
+                        needsDownscale = needsDownscale
+                    )
+                ) {
+                    passes.add(
+                        FfmpegPass(
+                            id = "mp4_copy_all",
+                            label = "FFmpeg Stream-Copy Fast MP4",
+                            args = baseArgs().apply {
+                                add("-map"); add("0:v:0"); add("-map"); add("0:a:0?"); add("-sn"); add("-dn")
+                                add("-c:v"); add("copy")
+                                add("-c:a"); add("copy")
+                                add("-movflags"); add("+faststart")
+                                addStudioMetadata()
+                                add(outputFile.absolutePath)
+                            }
                         )
-                    }
+                    )
+                }
+                if (!needsDownscale) {
                     passes.add(
                         FfmpegPass(
                             id = "mp4_copy_aac",
@@ -3572,8 +3720,15 @@ object SealYtDlpEngine {
     fun getLastFfmpegError(): String = lastFfmpegError.orEmpty()
 
     fun statusJson(context: Context): String {
-        val binPath = cachedFfmpegBinPath.ifBlank { findBundledFfmpegBinary(context)?.absolutePath.orEmpty() }
-        val probePath = cachedFfprobeBinPath.ifBlank { findBundledFfprobeBinary(context)?.absolutePath.orEmpty() }
+        val resolvedFfmpeg = findBundledFfmpegBinary(context)
+        val resolvedFfprobe = findBundledFfprobeBinary(context)
+        val binPath = resolvedFfmpeg?.let { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+            ?: cachedFfmpegBinPath
+        val probePath = resolvedFfprobe?.let { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+            ?: cachedFfprobeBinPath
+        val ffmpegLocDir = findFfmpegLocationDir(context)?.let {
+            runCatching { it.canonicalPath }.getOrDefault(it.absolutePath)
+        }.orEmpty()
         val jsRuntime = cachedJsRuntimeName
         val libsOk = cachedFfmpegLibsOk
         val cppOk = cachedCppOk
@@ -3590,6 +3745,7 @@ object SealYtDlpEngine {
             .put("ffmpegVersion", ffmpegVersion)
             .put("cppSharedReady", cppOk)
             .put("ffmpegPath", binPath)
+            .put("ffmpegLocationDir", ffmpegLocDir)
             .put("ffprobePath", probePath)
             .put("updateNote", lastUpdateNote)
             .put("lastInitError", lastInitError.orEmpty())

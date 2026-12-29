@@ -5,13 +5,21 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewDatabase
 import java.io.File
+import java.security.KeyStore
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Search engines offered inside the zero-footprint Private Browser.
@@ -156,7 +164,168 @@ data class PrivateSessionStats(
 object PrivateVaultManager {
 
     const val DATA_DIRECTORY_SUFFIX = "tb_ghost_vault"
+    private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+    private const val VAULT_KEY_ALIAS = "tigerbeats_private_vault_aes_gcm_v1"
+    private const val ENCRYPTED_PREFS_NAME = "tb_private_vault_encrypted"
+    private const val ENVELOPE_PREFIX = "v1:"
+    private const val GCM_TRANSFORMATION = "AES/GCM/NoPadding"
+    private const val GCM_IV_LENGTH_BYTES = 12
+    private const val GCM_TAG_LENGTH_BITS = 128
+    private const val KEY_SIZE_BITS = 256
     private val suffixInitialized = AtomicBoolean(false)
+    private val vaultCryptoLock = Any()
+
+    /** Checks whether a stored string already uses the versioned AES-GCM envelope format. */
+    fun isEncryptedEnvelope(value: String?): Boolean =
+        value != null && value.startsWith(ENVELOPE_PREFIX) && value.length > ENVELOPE_PREFIX.length
+
+    internal fun encodeAesGcmPayload(iv: ByteArray, ciphertext: ByteArray): String {
+        val combined = ByteArray(iv.size + ciphertext.size)
+        System.arraycopy(iv, 0, combined, 0, iv.size)
+        System.arraycopy(ciphertext, 0, combined, iv.size, ciphertext.size)
+        return ENVELOPE_PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
+    }
+
+    internal fun decodeAesGcmPayload(envelope: String): Pair<ByteArray, ByteArray>? {
+        if (!isEncryptedEnvelope(envelope)) return null
+        return runCatching {
+            val raw = Base64.decode(envelope.removePrefix(ENVELOPE_PREFIX), Base64.NO_WRAP)
+            if (raw.size <= GCM_IV_LENGTH_BYTES) return null
+            val iv = raw.copyOfRange(0, GCM_IV_LENGTH_BYTES)
+            val ct = raw.copyOfRange(GCM_IV_LENGTH_BYTES, raw.size)
+            iv to ct
+        }.getOrNull()
+    }
+
+    internal fun encryptWithSecretKey(key: SecretKey, plaintext: String): String {
+        val cipher = Cipher.getInstance(GCM_TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        return encodeAesGcmPayload(iv, ciphertext)
+    }
+
+    internal fun decryptWithSecretKey(key: SecretKey, envelope: String): String? {
+        val (iv, ciphertext) = decodeAesGcmPayload(envelope) ?: return null
+        return runCatching {
+            val cipher = Cipher.getInstance(GCM_TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
+            String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+        }.getOrNull()
+    }
+
+    private fun getOrCreateKeystoreKey(): SecretKey? = synchronized(vaultCryptoLock) {
+        runCatching {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            val existing = keyStore.getEntry(VAULT_KEY_ALIAS, null) as? KeyStore.SecretKeyEntry
+            if (existing != null) return@runCatching existing.secretKey
+
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+            val spec = KeyGenParameterSpec.Builder(
+                VAULT_KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(KEY_SIZE_BITS)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+            generator.init(spec)
+            generator.generateKey()
+        }.getOrNull()
+    }
+
+    /** Encrypts [plaintext] using the Android Keystore AES-256-GCM key (`v1:` envelope). */
+    fun encryptString(plaintext: String): String? {
+        val key = getOrCreateKeystoreKey() ?: return null
+        return runCatching { encryptWithSecretKey(key, plaintext) }.getOrNull()
+    }
+
+    /** Decrypts a `v1:` AES-256-GCM envelope produced by [encryptString]. */
+    fun decryptString(envelope: String): String? {
+        val key = getOrCreateKeystoreKey() ?: return null
+        return decryptWithSecretKey(key, envelope)
+    }
+
+    /**
+     * Stores [value] encrypted with Android Keystore AES-256-GCM inside private-mode prefs.
+     * Never writes plaintext to disk; returns `false` if Keystore encryption is unavailable.
+     */
+    fun putEncryptedValue(context: Context, key: String, value: String): Boolean {
+        val encrypted = encryptString(value) ?: return false
+        context.applicationContext
+            .getSharedPreferences(ENCRYPTED_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(key, encrypted)
+            .apply()
+        return true
+    }
+
+    /**
+     * Reads and decrypts [key] from the encrypted vault store.
+     * If a legacy unencrypted entry is encountered, returns it safely AND migrates it in-place
+     * to an AES-256-GCM envelope so plaintext does not remain on disk.
+     */
+    fun getDecryptedValue(context: Context, key: String): String? {
+        val prefs = context.applicationContext.getSharedPreferences(ENCRYPTED_PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(key, null) ?: return null
+        return if (isEncryptedEnvelope(raw)) {
+            decryptString(raw)
+        } else {
+            // Safe in-place migration of any legacy unencrypted entry.
+            val migrated = encryptString(raw)
+            if (migrated != null) {
+                prefs.edit().putString(key, migrated).apply()
+            }
+            raw
+        }
+    }
+
+    /**
+     * Migrates any legacy unencrypted values from [legacyPrefsName] into the AES-256-GCM
+     * encrypted store and deletes the original plaintext keys once encrypted successfully.
+     */
+    fun migrateLegacyUnencryptedEntries(
+        context: Context,
+        legacyPrefsName: String,
+        keys: Collection<String>
+    ): Int {
+        if (keys.isEmpty()) return 0
+        val appCtx = context.applicationContext
+        val legacyPrefs = appCtx.getSharedPreferences(legacyPrefsName, Context.MODE_PRIVATE)
+        val targetPrefs = appCtx.getSharedPreferences(ENCRYPTED_PREFS_NAME, Context.MODE_PRIVATE)
+        val targetEditor = targetPrefs.edit()
+        val legacyEditor = legacyPrefs.edit()
+        var migratedCount = 0
+        for (k in keys) {
+            val plaintext = legacyPrefs.getString(k, null) ?: continue
+            val encrypted = encryptString(plaintext) ?: continue
+            targetEditor.putString(k, encrypted)
+            legacyEditor.remove(k)
+            migratedCount++
+        }
+        if (migratedCount > 0) {
+            targetEditor.apply()
+            legacyEditor.apply()
+        }
+        return migratedCount
+    }
+
+    fun removeEncryptedValue(context: Context, key: String) {
+        context.applicationContext
+            .getSharedPreferences(ENCRYPTED_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(key)
+            .apply()
+    }
+
+    fun clearEncryptedVault(context: Context) {
+        context.applicationContext
+            .getSharedPreferences(ENCRYPTED_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .apply()
+    }
 
     // Strictly in-memory Complete ruleset config — avoids reading/writing UBlockLite SharedPreferences.
     val strictShieldConfig = UBlockLiteEngine.Config(

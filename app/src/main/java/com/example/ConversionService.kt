@@ -267,7 +267,21 @@ class ConversionService : Service() {
                 }
 
                 if (localResult == null) {
-                    update("FFmpeg converting to ${targetExt.uppercase(Locale.ROOT)}…", 28, "running", null, null)
+                    val ffprobeResult = SealYtDlpEngine.probeMediaWithBundledFfprobe(this, rawCopy)
+                    val needsDownscale = format == "mp4" && quality > 0 && (ffprobeResult?.height ?: 0) > quality
+                    val useStreamCopy = SealYtDlpEngine.canStreamCopyToFormat(
+                        targetFormat = format,
+                        probe = ffprobeResult,
+                        inputExt = srcExt,
+                        hasDsp = hasStudioDsp,
+                        needsDownscale = needsDownscale
+                    )
+                    val convertLabel = if (useStreamCopy) {
+                        "FFmpeg Stream-Copy Fast ${targetExt.uppercase(Locale.ROOT)}…"
+                    } else {
+                        "FFmpeg converting to ${targetExt.uppercase(Locale.ROOT)}…"
+                    }
+                    update(convertLabel, 28, "running", null, null)
                     val didTranscode = SealYtDlpEngine.transcodeFormatWithBundledFfmpeg(
                         context = this,
                         inputFile = rawCopy,
@@ -290,7 +304,8 @@ class ConversionService : Service() {
                                 update(ffMsg, mapped, "running", null, null)
                             }
                         },
-                        isCancelled = { cancelled.get() }
+                        isCancelled = { cancelled.get() },
+                        mediaProbe = ffprobeResult
                     )
                     if (didTranscode) {
                         if (format == "m4a" && !hasEq) {
@@ -309,27 +324,24 @@ class ConversionService : Service() {
                                 ConversionPriorityMemory.ROUTE_FFMPEG
                             )
                         }
-                        // Fallback: extract native AAC/M4A audio track via Android MediaExtractor + MediaMuxer if input is video/container
+                        // Honest native Android fallback for M4A only (genuine AAC-in-M4A remux with no DSP requested).
+                        // Never silently return raw un-transcoded files or substitute a mismatched container.
                         val extractedM4a = File(dir, "extracted_audio.m4a")
-                        if (!canTryNativeM4aFirst && extractAudioTrackNative(rawCopy, extractedM4a)) {
-                            if (format == "m4a" && !hasEq) {
-                                ConversionPriorityMemory.recordSuccess(
-                                    this,
-                                    ConversionPriorityMemory.BUCKET_LOCAL_AUDIO_M4A,
-                                    ConversionPriorityMemory.ROUTE_NATIVE_EXTRACTOR
-                                )
-                            }
+                        if (format == "m4a" && !hasStudioDsp && !canTryNativeM4aFirst && extractAudioTrackNative(rawCopy, extractedM4a)) {
+                            ConversionPriorityMemory.recordSuccess(
+                                this,
+                                ConversionPriorityMemory.BUCKET_LOCAL_AUDIO_M4A,
+                                ConversionPriorityMemory.ROUTE_NATIVE_EXTRACTOR
+                            )
                             localResult = DownloadedMedia(extractedM4a, title, "audio/mp4", "m4a")
-                        } else if (srcExt.equals(format, ignoreCase = true)) {
-                            localResult = DownloadedMedia(rawCopy, title, mimeForExtension(format), format)
                         } else {
                             val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder unavailable" }
+                            Log.w("TigerBeats", "Local FFmpeg transcode failed ($format): $ffErr")
                             throw IllegalStateException("FFmpeg could not convert this media to ${format.uppercase(Locale.ROOT)} ($ffErr).")
                         }
-                    } else if (srcExt.equals("mp4", ignoreCase = true)) {
-                        localResult = DownloadedMedia(rawCopy, title, "video/mp4", "mp4")
                     } else {
                         val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder unavailable" }
+                        Log.w("TigerBeats", "Local FFmpeg MP4 transcode failed: $ffErr")
                         throw IllegalStateException("FFmpeg could not convert this video to MP4 ($ffErr).")
                     }
                 }
@@ -571,8 +583,22 @@ class ConversionService : Service() {
             if (trimStartSec > 0.05 || trimEndSec > 0.25) append(" + Trim")
             if (artworkFile != null && (fmt == "mp3" || fmt == "m4a")) append(" + Art")
         }
+        val ffprobeResult = SealYtDlpEngine.probeMediaWithBundledFfprobe(this, raw.file)
+        val hasCustomDsp = SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null ||
+            normalizeLoudness || sampleRateHz > 0 || trimStartSec > 0.05 || trimEndSec > 0.25
+        val useStreamCopy = SealYtDlpEngine.canStreamCopyToFormat(
+            targetFormat = fmt,
+            probe = ffprobeResult,
+            inputExt = raw.extension,
+            hasDsp = hasCustomDsp
+        )
         val rateLabel = if (fmt == "wav" || fmt == "flac") fmt.uppercase(Locale.ROOT) else "${bitrate}k ${fmt.uppercase(Locale.ROOT)}"
-        update("FFmpeg encoding $rateLabel$eqSuffix…", 74, "running", null, null)
+        val stageLabel = if (useStreamCopy) {
+            "FFmpeg Stream-Copy Fast $rateLabel$eqSuffix…"
+        } else {
+            "FFmpeg encoding $rateLabel$eqSuffix…"
+        }
+        update(stageLabel, 74, "running", null, null)
         var ok = SealYtDlpEngine.transcodeFormatWithBundledFfmpeg(
             context = this,
             inputFile = raw.file,
@@ -595,7 +621,8 @@ class ConversionService : Service() {
                     update(ffMsg, mapped, "running", null, null)
                 }
             },
-            isCancelled = { cancelled.get() }
+            isCancelled = { cancelled.get() },
+            mediaProbe = ffprobeResult
         )
         if (!ok && !cancelled.get() && !SealYtDlpEngine.isFfmpegVerified && SealYtDlpEngine.repairFfmpegIfNeeded(this, forceFullReextract = true)) {
             dest.delete()
@@ -621,21 +648,13 @@ class ConversionService : Service() {
                         update(ffMsg, mapped, "running", null, null)
                     }
                 },
-                isCancelled = { cancelled.get() }
+                isCancelled = { cancelled.get() },
+                mediaProbe = ffprobeResult
             )
         }
         if (ok) {
             raw.file.delete()
             return DownloadedMedia(dest, raw.title, mimeForExtension(fmt), fmt)
-        }
-        val hasCustomDsp = SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null ||
-            normalizeLoudness || sampleRateHz > 0 || trimStartSec > 0.05 || trimEndSec > 0.25
-        if (!hasCustomDsp && raw.extension.equals(fmt, ignoreCase = true) &&
-            VideoIntegrityVerifier.verifyAudioFile(raw.file, expectedExtension = fmt, minBytes = MIN_VALID_MEDIA_BYTES).valid
-        ) {
-            dest.delete()
-            Log.w("TigerBeats", "FFmpeg unavailable for optional cover art/tag pass on $fmt; returning verified original $fmt stream")
-            return raw
         }
         // Honest native Android fallback for M4A only (genuine AAC-in-MP4 remux via MediaExtractor/MediaMuxer; never fake MP3/WAV/FLAC).
         if (fmt == "m4a" && !hasCustomDsp && !cancelled.get()) {
@@ -648,6 +667,7 @@ class ConversionService : Service() {
             }
             dest.delete()
         }
+        dest.delete()
         val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder failed with no stderr output" }
         Log.w("TigerBeats", "FFmpeg audio transcode failed ($fmt): $ffErr")
         throw IllegalStateException("FFmpeg transcode to ${fmt.uppercase(Locale.ROOT)} failed: $ffErr")
@@ -705,7 +725,22 @@ class ConversionService : Service() {
     ): DownloadedMedia {
         checkCancelled()
         val dest = File(dir, "encoded_video.mp4")
-        update("FFmpeg converting video to MP4…", 82, "running", null, null)
+        val ffprobeResult = SealYtDlpEngine.probeMediaWithBundledFfprobe(this, raw.file)
+        val hasVideoDsp = normalizeLoudness || trimStartSec > 0.05 || trimEndSec > 0.25
+        val needsDownscale = maxHeight > 0 && (ffprobeResult?.height ?: 0) > maxHeight
+        val useStreamCopy = SealYtDlpEngine.canStreamCopyToFormat(
+            targetFormat = "mp4",
+            probe = ffprobeResult,
+            inputExt = raw.extension,
+            hasDsp = hasVideoDsp,
+            needsDownscale = needsDownscale
+        )
+        val stageLabel = if (useStreamCopy) {
+            "FFmpeg Stream-Copy Fast MP4…"
+        } else {
+            "FFmpeg converting video to MP4…"
+        }
+        update(stageLabel, 82, "running", null, null)
         var ok = SealYtDlpEngine.transcodeFormatWithBundledFfmpeg(
             context = this,
             inputFile = raw.file,
@@ -723,7 +758,8 @@ class ConversionService : Service() {
                     update(ffMsg, mapped, "running", null, null)
                 }
             },
-            isCancelled = { cancelled.get() }
+            isCancelled = { cancelled.get() },
+            mediaProbe = ffprobeResult
         )
         if (!ok && !cancelled.get() && SealYtDlpEngine.repairFfmpegIfNeeded(this, forceFullReextract = !SealYtDlpEngine.isFfmpegVerified)) {
             dest.delete()
@@ -744,13 +780,15 @@ class ConversionService : Service() {
                         update(ffMsg, mapped, "running", null, null)
                     }
                 },
-                isCancelled = { cancelled.get() }
+                isCancelled = { cancelled.get() },
+                mediaProbe = ffprobeResult
             )
         }
         return if (ok) {
             raw.file.delete()
             DownloadedMedia(dest, raw.title, "video/mp4", "mp4")
         } else {
+            dest.delete()
             val ffErr = SealYtDlpEngine.getLastFfmpegError().ifBlank { "FFmpeg encoder failed with no stderr output" }
             Log.w("TigerBeats", "FFmpeg MP4 transcode failed: $ffErr")
             throw IllegalStateException("FFmpeg transcode to MP4 failed: $ffErr")

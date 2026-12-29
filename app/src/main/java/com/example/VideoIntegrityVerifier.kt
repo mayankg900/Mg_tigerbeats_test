@@ -129,7 +129,8 @@ object VideoIntegrityVerifier {
         val height: Int,
         val sampleRate: Int,
         val channels: Int,
-        val durationMs: Long
+        val durationMs: Long,
+        val containerFormat: String = ""
     ) {
         val isAacAudio: Boolean
             get() = audioCodec.equals("AAC", ignoreCase = true) ||
