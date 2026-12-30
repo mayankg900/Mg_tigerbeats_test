@@ -1,7 +1,9 @@
 /* ============================================================================
-   TIGERBEATS STUDIO — LIVE CUSTOM THEME STUDIO OVERRIDE LAYER
+   TIGERBEATS STUDIO — WIDE-SCOPE CUSTOM THEME STUDIO OVERRIDE LAYER (v1.2.4)
    Activates ONLY when html.tb-custom-theme-active is set.
-   All 5 bespoke original themes remain 100% untouched when inactive.
+   All 6 bespoke flagship themes remain 100% untouched when inactive.
+   Strictly GPU-safe translucent glass gradients (ZERO nested backdrop-filter blurs
+   to eliminate Android WebView Skia tile blanking).
    ============================================================================ */
 
 html.tb-custom-theme-active {
@@ -9,13 +11,17 @@ html.tb-custom-theme-active {
   --tbc-primary-rgb: 0, 242, 254;
   --tbc-secondary: #A855F7;
   --tbc-secondary-rgb: 168, 85, 247;
+  --tbc-tertiary: #FDE68A;
+  --tbc-tertiary-rgb: 253, 230, 138;
   --tbc-bg0: #0A1429;
   --tbc-bg1: #03060E;
   --tbc-surface-rgb: 16, 30, 58;
-  --tbc-glass-alpha: 0.62;
-  --tbc-blur: 22px;
+  --tbc-glass-alpha: 0.72;
+  --tbc-blur: 18px;
   --tbc-glow: 0.9;
   --tbc-radius: 20px;
+  --tbc-border-w: 1px;
+  --tbc-text-scale: 1;
   --tbc-angle: 135deg;
   --tbc-border-alpha: 0.45;
   --tbc-text: #F8FAFC;
@@ -29,32 +35,275 @@ html.tb-custom-theme-active body {
   background:
     radial-gradient(62% 48% at 18% 12%, rgba(var(--tbc-primary-rgb), calc(0.24 * var(--tbc-glow))), transparent 70%),
     radial-gradient(58% 46% at 84% 82%, rgba(var(--tbc-secondary-rgb), calc(0.22 * var(--tbc-glow))), transparent 72%),
+    radial-gradient(46% 32% at 52% 2%, rgba(var(--tbc-tertiary-rgb), calc(0.14 * var(--tbc-glow))), transparent 70%),
     linear-gradient(var(--tbc-angle), var(--tbc-bg0) 0%, var(--tbc-bg1) 100%) !important;
   color: var(--tbc-text) !important;
-  font-family: var(--tbc-font) !important;
 }
 
 html.tb-custom-theme-active.tb-custom-no-aurora .tb-aero-backdrop,
-html.tb-custom-theme-active.tb-custom-no-aurora::before,
-html.tb-custom-theme-active.tb-custom-no-aurora::after {
+html.tb-custom-theme-active.tb-custom-no-aurora body::before,
+html.tb-custom-theme-active.tb-custom-no-aurora body::after,
+html.tb-custom-theme-active.tb-custom-no-aurora .tb-ny2027-img {
   animation: none !important;
 }
 
+/* Base glass cards (GPU-safe: NO backdrop-filter on nested cards) */
 html.tb-custom-theme-active .studio-panel,
-html.tb-custom-theme-active .tb-settings-shell,
-html.tb-custom-theme-active .tb-settings-section,
 html.tb-custom-theme-active #armacoThemeDock,
 html.tb-custom-theme-active .v01-player-card,
 html.tb-custom-theme-active .v01-glass-card {
-  background: rgba(var(--tbc-surface-rgb), var(--tbc-glass-alpha)) !important;
-  backdrop-filter: blur(var(--tbc-blur)) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(var(--tbc-blur)) saturate(140%) !important;
+  background:
+    radial-gradient(ellipse 80% 28% at 18% 0%, rgba(var(--tbc-primary-rgb), calc(0.14 * var(--tbc-glow))), transparent 64%),
+    radial-gradient(ellipse 72% 24% at 86% 0%, rgba(var(--tbc-secondary-rgb), calc(0.12 * var(--tbc-glow))), transparent 64%),
+    rgba(var(--tbc-surface-rgb), var(--tbc-glass-alpha)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-width: var(--tbc-border-w) !important;
   border-color: rgba(var(--tbc-primary-rgb), var(--tbc-border-alpha)) !important;
   border-radius: var(--tbc-radius) !important;
   box-shadow:
-    0 12px 34px rgba(0, 0, 0, 0.34),
-    0 0 calc(28px * var(--tbc-glow)) rgba(var(--tbc-primary-rgb), calc(0.18 * var(--tbc-glow))),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+    0 14px 34px rgba(0, 0, 0, 0.36),
+    0 0 calc(26px * var(--tbc-glow)) rgba(var(--tbc-primary-rgb), calc(0.18 * var(--tbc-glow))),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+
+/* SCOPE 1: Vinyl Deck & Main Player Card */
+html.tb-custom-theme-active.tbc-scope-deck #v01ScreenPlayer > .studio-panel::before {
+  background: linear-gradient(90deg, transparent 4%, var(--tbc-primary) 28%, var(--tbc-secondary) 54%, var(--tbc-tertiary) 78%, transparent 96%) !important;
+  opacity: 0.9 !important;
+}
+html.tb-custom-theme-active.tbc-scope-deck #v01PlayerBrandRow .font-display {
+  background: linear-gradient(90deg, var(--tbc-text) 0%, var(--tbc-primary) 42%, var(--tbc-secondary) 72%, var(--tbc-tertiary) 100%) !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+}
+html.tb-custom-theme-active.tbc-scope-deck #v01Deck {
+  background:
+    radial-gradient(circle at 50% 10%, rgba(var(--tbc-primary-rgb), calc(0.22 * var(--tbc-glow))), transparent 64%),
+    linear-gradient(var(--tbc-angle), rgba(var(--tbc-surface-rgb), 0.92) 0%, var(--tbc-bg1) 100%) !important;
+  border-width: var(--tbc-border-w) !important;
+  border-color: rgba(var(--tbc-primary-rgb), 0.62) !important;
+  box-shadow:
+    0 22px 50px rgba(0, 0, 0, 0.78),
+    0 0 calc(34px * var(--tbc-glow)) rgba(var(--tbc-primary-rgb), calc(0.28 * var(--tbc-glow))),
+    inset 0 1px 1px rgba(255, 255, 255, 0.28) !important;
+}
+html.tb-custom-theme-active.tbc-scope-deck #v01Deck.is-playing-deck {
+  border-color: rgba(var(--tbc-secondary-rgb), 0.80) !important;
+  box-shadow:
+    0 26px 56px rgba(0, 0, 0, 0.84),
+    0 0 calc(40px * var(--tbc-glow)) rgba(var(--tbc-primary-rgb), calc(0.34 * var(--tbc-glow))),
+    0 0 calc(30px * var(--tbc-glow)) rgba(var(--tbc-secondary-rgb), calc(0.28 * var(--tbc-glow))),
+    0 0 calc(20px * var(--tbc-glow)) rgba(var(--tbc-tertiary-rgb), calc(0.18 * var(--tbc-glow))) !important;
+}
+html.tb-custom-theme-active.tbc-scope-deck #v01CenterMgSpin {
+  background: linear-gradient(135deg, var(--tbc-primary) 0%, var(--tbc-secondary) 56%, var(--tbc-tertiary) 100%) !important;
+  box-shadow:
+    0 0 0 2px rgba(6, 10, 20, 0.86),
+    0 0 calc(22px * var(--tbc-glow)) rgba(var(--tbc-primary-rgb), calc(0.45 * var(--tbc-glow))) !important;
+}
+html.tb-custom-theme-active.tbc-scope-deck #v01ModernGlassCard {
+  background:
+    radial-gradient(ellipse 72% 40% at 50% 0%, rgba(var(--tbc-primary-rgb), calc(0.16 * var(--tbc-glow))), transparent 64%),
+    rgba(var(--tbc-surface-rgb), calc(min(0.94, var(--tbc-glass-alpha) + 0.14))) !important;
+  border-width: var(--tbc-border-w) !important;
+  border-color: rgba(var(--tbc-primary-rgb), var(--tbc-border-alpha)) !important;
+  border-radius: var(--tbc-radius) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 16px 34px -18px rgba(0, 0, 0, 0.82) !important;
+}
+html.tb-custom-theme-active.tbc-scope-deck #tbNewYear2027Banner {
+  border-top-color: rgba(var(--tbc-tertiary-rgb), 0.72) !important;
+  border-color: rgba(var(--tbc-primary-rgb), var(--tbc-border-alpha)) !important;
+}
+html.tb-custom-theme-active.tbc-scope-deck .tb-ny2027-script {
+  background: linear-gradient(95deg, var(--tbc-text) 0%, var(--tbc-tertiary) 48%, var(--tbc-primary) 100%) !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+}
+
+/* SCOPE 2: Controls, Play Orb, Buttons, Progress Bars & Switches */
+html.tb-custom-theme-active.tbc-scope-controls #btnV01Play,
+html.tb-custom-theme-active.tbc-scope-controls .v01-play-orb,
+html.tb-custom-theme-active.tbc-scope-controls #v01PlayBtn,
+html.tb-custom-theme-active.tbc-scope-controls .v01-play-btn,
+html.tb-custom-theme-active.tbc-scope-controls .btn-primary {
+  background: linear-gradient(135deg, var(--tbc-primary) 0%, var(--tbc-secondary) 56%, var(--tbc-tertiary) 100%) !important;
+  color: var(--tbc-on-accent) !important;
+  box-shadow:
+    0 8px 24px rgba(var(--tbc-primary-rgb), calc(0.36 * var(--tbc-glow))),
+    0 0 calc(22px * var(--tbc-glow)) rgba(var(--tbc-secondary-rgb), calc(0.28 * var(--tbc-glow))) !important;
+  border-color: rgba(255, 255, 255, 0.30) !important;
+}
+html.tb-custom-theme-active.tbc-scope-controls #v01SeekFill,
+html.tb-custom-theme-active.tbc-scope-controls #v01MiniProgressFill,
+html.tb-custom-theme-active.tbc-scope-controls .v01-conv-wf-bar.filled {
+  background: linear-gradient(90deg, var(--tbc-primary) 0%, var(--tbc-secondary) 56%, var(--tbc-tertiary) 100%) !important;
+  box-shadow: 0 0 calc(10px * var(--tbc-glow)) rgba(var(--tbc-primary-rgb), calc(0.45 * var(--tbc-glow))) !important;
+}
+html.tb-custom-theme-active.tbc-scope-controls .v01-snake-arc {
+  stroke: var(--tbc-primary) !important;
+}
+html.tb-custom-theme-active.tbc-scope-controls .v01-theme-progress-box {
+  background: linear-gradient(var(--tbc-angle), rgba(var(--tbc-surface-rgb), 0.94), var(--tbc-bg1)) !important;
+  border-color: rgba(var(--tbc-primary-rgb), 0.56) !important;
+}
+html.tb-custom-theme-active.tbc-scope-controls #v01UtilityDock .v01-util-pill,
+html.tb-custom-theme-active.tbc-scope-controls #v01PlayerActions .daw-btn,
+html.tb-custom-theme-active.tbc-scope-controls #btnBackToPortalPlayer,
+html.tb-custom-theme-active.tbc-scope-controls #btnV01ActionSheet,
+html.tb-custom-theme-active.tbc-scope-controls #btnSettingsQuick {
+  background: linear-gradient(160deg, rgba(var(--tbc-surface-rgb), 0.88), rgba(var(--tbc-surface-rgb), 0.94)) !important;
+  border-width: var(--tbc-border-w) !important;
+  border-color: rgba(var(--tbc-primary-rgb), calc(var(--tbc-border-alpha) * 0.85)) !important;
+  color: var(--tbc-text) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.tb-custom-theme-active.tbc-scope-controls .armaco-theme-chip.active,
+html.tb-custom-theme-active.tbc-scope-controls .v01-nav-btn.active,
+html.tb-custom-theme-active.tbc-scope-controls [aria-selected="true"] {
+  border-color: rgba(var(--tbc-primary-rgb), 0.82) !important;
+  box-shadow: 0 0 calc(16px * var(--tbc-glow)) rgba(var(--tbc-primary-rgb), calc(0.32 * var(--tbc-glow))) !important;
+}
+html.tb-custom-theme-active.tbc-scope-controls .tb-settings-switch input:checked + div,
+html.tb-custom-theme-active.tbc-scope-controls .tb-settings-switch input:checked + span {
+  background: linear-gradient(90deg, var(--tbc-primary), var(--tbc-secondary)) !important;
+}
+
+/* SCOPE 3: Topbar, Stage Tabs, Mini Player & Bottom Navigation */
+html.tb-custom-theme-active.tbc-scope-nav #topbar,
+html.tb-custom-theme-active.tbc-scope-nav #v01MainBottomNav,
+html.tb-custom-theme-active.tbc-scope-nav #v01MiniPlayer {
+  background: linear-gradient(var(--tbc-angle), rgba(var(--tbc-surface-rgb), 0.92), var(--tbc-bg1)) !important;
+  border-width: var(--tbc-border-w) !important;
+  border-color: rgba(var(--tbc-primary-rgb), var(--tbc-border-alpha)) !important;
+  border-radius: var(--tbc-radius) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.tb-custom-theme-active.tbc-scope-nav #v01MainBottomNav .v01-nav-tab.is-active,
+html.tb-custom-theme-active.tbc-scope-nav .tb-stage-tab.is-active {
+  color: var(--tbc-on-accent) !important;
+  background: linear-gradient(135deg, var(--tbc-primary) 0%, var(--tbc-secondary) 56%, var(--tbc-tertiary) 100%) !important;
+  box-shadow: 0 4px 16px rgba(var(--tbc-primary-rgb), calc(0.36 * var(--tbc-glow))) !important;
+}
+
+/* SCOPE 4: Modals, Settings Studio, Auth Sheet, Inputs & Toasts */
+html.tb-custom-theme-active.tbc-scope-modals #settingsModal > .tb-settings-shell.studio-panel,
+html.tb-custom-theme-active.tbc-scope-modals #googleAuthModal > .sl-system-modal-card,
+html.tb-custom-theme-active.tbc-scope-modals #v01LibraryPlaylistModal > div,
+html.tb-custom-theme-active.tbc-scope-modals #v01QueueModal > div,
+html.tb-custom-theme-active.tbc-scope-modals #v01QuickActionSheet > div {
+  background:
+    radial-gradient(ellipse 84% 26% at 50% 0%, rgba(var(--tbc-primary-rgb), calc(0.16 * var(--tbc-glow))), rgba(var(--tbc-secondary-rgb), calc(0.08 * var(--tbc-glow))) 48%, transparent 74%),
+    linear-gradient(var(--tbc-angle), rgba(var(--tbc-surface-rgb), 0.96), var(--tbc-bg1)) !important;
+  border-width: var(--tbc-border-w) !important;
+  border-color: rgba(var(--tbc-primary-rgb), var(--tbc-border-alpha)) !important;
+  border-top-color: rgba(var(--tbc-primary-rgb), 0.88) !important;
+  border-radius: var(--tbc-radius) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.tb-custom-theme-active.tbc-scope-modals #settingsModal .tb-settings-header,
+html.tb-custom-theme-active.tbc-scope-modals #settingsModal .tb-settings-tabs {
+  background: rgba(var(--tbc-surface-rgb), 0.92) !important;
+  border-bottom-color: rgba(var(--tbc-primary-rgb), 0.28) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.tb-custom-theme-active.tbc-scope-modals #settingsModal .tb-settings-section,
+html.tb-custom-theme-active.tbc-scope-modals #settingsModal .tb-settings-subcard,
+html.tb-custom-theme-active.tbc-scope-modals #toasts .sl-system-prompt {
+  background: rgba(var(--tbc-surface-rgb), 0.86) !important;
+  border-width: var(--tbc-border-w) !important;
+  border-color: rgba(var(--tbc-primary-rgb), 0.30) !important;
+  border-radius: calc(var(--tbc-radius) * 0.8) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.tb-custom-theme-active.tbc-scope-modals #settingsModal .tb-settings-input,
+html.tb-custom-theme-active.tbc-scope-modals #settingsModal .tb-settings-select {
+  border-color: rgba(var(--tbc-primary-rgb), 0.38) !important;
+  color: var(--tbc-text) !important;
+}
+
+/* SCOPE 5: Library Rows, Playlists & YouTube Hub / Converter */
+html.tb-custom-theme-active.tbc-scope-library #ytAndroidHub,
+html.tb-custom-theme-active.tbc-scope-library #ytDestinations > button,
+html.tb-custom-theme-active.tbc-scope-library #ytDestinations > a,
+html.tb-custom-theme-active.tbc-scope-library .v01-ubol-bar,
+html.tb-custom-theme-active.tbc-scope-library .v01-yt-card,
+html.tb-custom-theme-active.tbc-scope-library #v01LibraryList > div,
+html.tb-custom-theme-active.tbc-scope-library #v01LibraryList .v01-lib-row {
+  background: rgba(var(--tbc-surface-rgb), calc(min(0.92, var(--tbc-glass-alpha) + 0.12))) !important;
+  border-width: var(--tbc-border-w) !important;
+  border-color: rgba(var(--tbc-primary-rgb), calc(var(--tbc-border-alpha) * 0.72)) !important;
+  border-radius: calc(var(--tbc-radius) * 0.85) !important;
+}
+html.tb-custom-theme-active.tbc-scope-library #v01LibraryList .v01-lib-row.is-playing,
+html.tb-custom-theme-active.tbc-scope-library .v01-ubol-mode-btn.is-active-mode,
+html.tb-custom-theme-active.tbc-scope-library .v01-mood-chip.is-active-chip {
+  background: linear-gradient(135deg, rgba(var(--tbc-primary-rgb), 0.28), rgba(var(--tbc-secondary-rgb), 0.20)) !important;
+  border-color: rgba(var(--tbc-primary-rgb), 0.78) !important;
+  color: var(--tbc-text) !important;
+}
+html.tb-custom-theme-active.tbc-scope-library #btnV01YtSearch {
+  background: linear-gradient(135deg, var(--tbc-primary), var(--tbc-secondary)) !important;
+  color: var(--tbc-on-accent) !important;
+}
+html.tb-custom-theme-active.tbc-scope-library .tb-yt-sq-watch {
+  color: var(--tbc-primary) !important;
+  border-color: rgba(var(--tbc-primary-rgb), 0.56) !important;
+}
+html.tb-custom-theme-active.tbc-scope-library .tb-yt-sq-convert {
+  color: var(--tbc-secondary) !important;
+  border-color: rgba(var(--tbc-secondary-rgb), 0.56) !important;
+}
+html.tb-custom-theme-active.tbc-scope-library .tb-yt-cinema-card {
+  border-color: rgba(var(--tbc-tertiary-rgb), 0.50) !important;
+}
+
+/* SCOPE 6: Synced Lyrics Stage & Audio Leveler */
+html.tb-custom-theme-active.tbc-scope-lyrics .tb-lyrics-stage {
+  background: rgba(var(--tbc-surface-rgb), calc(min(0.94, var(--tbc-glass-alpha) + 0.16))) !important;
+  border-width: var(--tbc-border-w) !important;
+  border-color: rgba(var(--tbc-primary-rgb), 0.38) !important;
+  border-radius: var(--tbc-radius) !important;
+}
+html.tb-custom-theme-active.tbc-scope-lyrics .tb-lyric-font-chip.is-active,
+html.tb-custom-theme-active.tbc-scope-lyrics .tb-lvl-btn.is-active {
+  background: linear-gradient(135deg, rgba(var(--tbc-primary-rgb), 0.30), rgba(var(--tbc-secondary-rgb), 0.22)) !important;
+  border-color: rgba(var(--tbc-primary-rgb), 0.78) !important;
+  color: var(--tbc-text) !important;
+}
+html.tb-custom-theme-active.tbc-scope-lyrics .tb-leveler-fill {
+  background: linear-gradient(90deg, var(--tbc-primary), var(--tbc-secondary), var(--tbc-tertiary)) !important;
+}
+html.tb-custom-theme-active.tbc-scope-lyrics .tb-leveler-icon,
+html.tb-custom-theme-active.tbc-scope-lyrics .tb-lyric-line.is-current-lyric {
+  color: var(--tbc-primary) !important;
+}
+
+/* SCOPE 7: App-Wide Typography & Scale */
+html.tb-custom-theme-active.tbc-scope-font body,
+html.tb-custom-theme-active.tbc-scope-font h1,
+html.tb-custom-theme-active.tbc-scope-font h2,
+html.tb-custom-theme-active.tbc-scope-font h3,
+html.tb-custom-theme-active.tbc-scope-font .tb-settings-sec-title,
+html.tb-custom-theme-active.tbc-scope-font .tb-settings-row-label,
+html.tb-custom-theme-active.tbc-scope-font #v01TrackTitle,
+html.tb-custom-theme-active.tbc-scope-font .tb-stage-tab,
+html.tb-custom-theme-active.tbc-scope-font .daw-btn {
+  font-family: var(--tbc-font) !important;
+}
+html.tb-custom-theme-active.tbc-scope-font #v01TrackTitle {
+  font-size: calc(1.125rem * var(--tbc-text-scale)) !important;
+  color: var(--tbc-text) !important;
+}
+html.tb-custom-theme-active.tbc-scope-font .tb-settings-sec-title {
+  font-size: calc(0.84rem * var(--tbc-text-scale)) !important;
 }
 
 html.tb-custom-theme-active h1,
@@ -62,54 +311,15 @@ html.tb-custom-theme-active h2,
 html.tb-custom-theme-active h3,
 html.tb-custom-theme-active .tb-settings-sec-title,
 html.tb-custom-theme-active #v01TrackTitle {
-  font-family: var(--tbc-font) !important;
   color: var(--tbc-text) !important;
 }
-
 html.tb-custom-theme-active #v01TrackArtist,
 html.tb-custom-theme-active .tb-settings-sec-pill {
   color: var(--tbc-subtext) !important;
 }
 
-html.tb-custom-theme-active #v01PlayBtn,
-html.tb-custom-theme-active .v01-play-btn,
-html.tb-custom-theme-active .btn-primary {
-  background: linear-gradient(135deg, var(--tbc-primary) 0%, var(--tbc-secondary) 100%) !important;
-  color: var(--tbc-on-accent) !important;
-  box-shadow:
-    0 8px 24px rgba(var(--tbc-primary-rgb), calc(0.35 * var(--tbc-glow))),
-    0 0 calc(22px * var(--tbc-glow)) rgba(var(--tbc-secondary-rgb), calc(0.28 * var(--tbc-glow))) !important;
-  border-color: rgba(255, 255, 255, 0.28) !important;
-}
-
-html.tb-custom-theme-active .armaco-theme-chip.active,
-html.tb-custom-theme-active .v01-nav-btn.active,
-html.tb-custom-theme-active [aria-selected="true"] {
-  border-color: rgba(var(--tbc-primary-rgb), 0.78) !important;
-  box-shadow: 0 0 calc(16px * var(--tbc-glow)) rgba(var(--tbc-primary-rgb), calc(0.30 * var(--tbc-glow))) !important;
-}
-
-html.tb-custom-theme-active .tb-custom-launch-btn {
-  width: 100%;
-  margin-top: 10px;
-  min-height: 46px;
-  padding: 10px 16px;
-  border-radius: 14px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  color: var(--tbc-on-accent);
-  background: linear-gradient(135deg, var(--tbc-primary) 0%, var(--tbc-secondary) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  box-shadow: 0 6px 20px rgba(var(--tbc-primary-rgb), 0.28);
-  cursor: pointer;
-}
-
-/* Visible launcher pill even when pure original theme is active */
+/* Visible launcher pill in Settings Studio */
+html.tb-custom-theme-active .tb-custom-launch-btn,
 .tb-custom-launch-btn {
   width: 100%;
   margin-top: 10px;
@@ -123,17 +333,22 @@ html.tb-custom-theme-active .tb-custom-launch-btn {
   font-size: 12.5px;
   font-weight: 700;
   letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.2s ease;
+}
+html.tb-custom-theme-active .tb-custom-launch-btn {
+  color: var(--tbc-on-accent);
+  background: linear-gradient(135deg, var(--tbc-primary) 0%, var(--tbc-secondary) 56%, var(--tbc-tertiary) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 6px 20px rgba(var(--tbc-primary-rgb), 0.28);
+}
+html:not(.tb-custom-theme-active) .tb-custom-launch-btn {
   color: #F8FAFC;
   background: linear-gradient(135deg, rgba(0, 242, 254, 0.20) 0%, rgba(168, 85, 247, 0.24) 100%);
   border: 1px solid rgba(0, 242, 254, 0.48);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
-  cursor: pointer;
-  transition: transform 0.15s ease, box-shadow 0.2s ease;
 }
-
-.tb-custom-launch-btn:active {
-  transform: scale(0.98);
-}
+.tb-custom-launch-btn:active { transform: scale(0.98); }
 
 html.light-theme:not(.tb-custom-theme-active) .tb-custom-launch-btn {
   color: #500724;
@@ -151,11 +366,10 @@ html.light-theme:not(.tb-custom-theme-active) .tb-custom-launch-btn {
   border-radius: 12px;
   font-size: 11px;
   font-weight: 600;
-  background: rgba(var(--tbc-surface-rgb, 16, 30, 58), 0.72);
-  border: 1px solid rgba(var(--tbc-primary-rgb, 0, 242, 254), 0.45);
+  background: rgba(var(--tbc-surface-rgb, 16, 30, 58), 0.80);
+  border: 1px solid rgba(var(--tbc-primary-rgb, 0, 242, 254), 0.48);
   color: var(--tbc-text, #F8FAFC);
 }
-
 html.tb-custom-theme-active #tbCustomThemeBadge {
   display: flex;
 }

@@ -12,18 +12,19 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Persistent, validated custom theme engine layered cleanly ON TOP of the 5 curated
- * TigerBeats flagship presets (Lambo Aurora, Obsidian 3D, Aurora Sakura, Royal Gold, Creamy Rose).
+ * Persistent, validated custom theme engine layered cleanly ON TOP of all 6 curated
+ * TigerBeats flagship presets (Lambo Aurora, Obsidian 3D, Aurora Sakura, Royal Gold, Creamy Rose, Frost Aurora 2027).
  *
- * When [CustomThemeConfig.enabled] is false, every surface renders the original 5 presets
- * untouched. When enabled, users get full control over palette, material depth, blur, glow,
- * corner geometry, gradient angle, bundled typography, saved vault themes, and JSON sharing.
+ * When [CustomThemeConfig.enabled] is false, every surface renders the original 6 presets
+ * untouched. When enabled, users get wide-scope control over 3-stop gradients, material depth,
+ * glow, rim width, corner geometry, text scale, 10 bundled fonts, per-surface scope switches,
+ * saved vault themes, and JSON sharing.
  */
 object CustomThemeStore {
 
     const val KEY_CUSTOM_THEME_JSON = "custom_theme_config_json"
     const val KEY_SAVED_VAULT_JSON = "custom_theme_vault_json"
-    const val MAX_SAVED_THEMES = 12
+    const val MAX_SAVED_THEMES = 24
 
     private val HEX_COLOR_REGEX = Regex("^#[0-9A-Fa-f]{6}$")
 
@@ -32,6 +33,11 @@ object CustomThemeStore {
         SPACE("space", "Cyber Grotesk", "Sharp futuristic headlines", R.font.space_grotesk, "'Space Grotesk', system-ui, sans-serif"),
         EDITORIAL("editorial", "Editorial Serif", "Haute couture high-contrast serif", R.font.playfair_display, "'ArmacoEditorial', Georgia, serif"),
         ROYAL("royal", "Royal Calligraphy", "Imperial flowing script accent", R.font.great_vibes, "'ArmacoCalligraphy', Georgia, cursive"),
+        SCRIPT("script", "Allura Script", "Graceful romantic calligraphy", R.font.allura, "'ArmacoAllura', 'ArmacoCalligraphy', Georgia, cursive"),
+        RUNNING("running", "Alex Brush", "Signature brushed calligraphy", R.font.alex_brush, "'ArmacoRunning', Georgia, cursive"),
+        SATISFY("satisfy", "Satisfy Retro", "Vintage vinyl jacket script", R.font.satisfy, "'ArmacoSatisfy', Georgia, cursive"),
+        CINEMA("cinema", "Cinema Condensed", "Bold theater poster headlines", R.font.bebas_neue, "'Bebas Neue', system-ui, sans-serif"),
+        POETRY("poetry", "Classic Poetry", "Delicate lyrical book serif", R.font.cormorant_garamond, "'ArmacoPoetry', Georgia, serif"),
         MONO("mono", "Studio Console", "Precision audio engineering mono", R.font.jetbrains_mono, "'JetBrains Mono', monospace")
     }
 
@@ -49,6 +55,7 @@ object CustomThemeStore {
         val name: String = "My Signature",
         val primaryAccent: String = "#00F2FE",
         val secondaryAccent: String = "#A855F7",
+        val tertiaryAccent: String = "#FDE68A",
         val bgStart: String = "#0A1429",
         val bgEnd: String = "#03060E",
         val surfaceTint: String = "#101E3A",
@@ -56,11 +63,20 @@ object CustomThemeStore {
         val glassOpacity: Float = 0.62f,
         val blurIntensity: Int = 22,
         val glowIntensity: Float = 0.90f,
+        val borderWidthPx: Float = 1.0f,
+        val textScale: Float = 1.0f,
         val cornerRadiusPx: Int = 20,
         val gradientAngle: Int = 135,
         val fontStyle: String = FontStyle.MODERN.id,
         val borderGlow: Boolean = true,
-        val auroraAnimation: Boolean = true
+        val auroraAnimation: Boolean = true,
+        val applyToDeck: Boolean = true,
+        val applyToControls: Boolean = true,
+        val applyToNav: Boolean = true,
+        val applyToModals: Boolean = true,
+        val applyToLibrary: Boolean = true,
+        val applyToLyrics: Boolean = true,
+        val applyToTypography: Boolean = true
     ) {
         fun sanitized(): CustomThemeConfig {
             val cleanBase = LiquidThemePalette.normalizeThemeId(basePresetId)
@@ -73,12 +89,15 @@ object CustomThemeStore {
                 name = cleanName,
                 primaryAccent = sanitizeHex(primaryAccent, "#00F2FE"),
                 secondaryAccent = sanitizeHex(secondaryAccent, "#A855F7"),
+                tertiaryAccent = sanitizeHex(tertiaryAccent, "#FDE68A"),
                 bgStart = sanitizeHex(bgStart, if (isLight) "#FFF4F7" else "#0A1429"),
                 bgEnd = sanitizeHex(bgEnd, if (isLight) "#F2E2EA" else "#03060E"),
                 surfaceTint = sanitizeHex(surfaceTint, if (isLight) "#FFFFFF" else "#101E3A"),
                 glassOpacity = glassOpacity.takeIf { it.isFinite() }?.coerceIn(0.18f, 0.95f) ?: 0.62f,
                 blurIntensity = blurIntensity.coerceIn(0, 32),
                 glowIntensity = glowIntensity.takeIf { it.isFinite() }?.coerceIn(0f, 1.5f) ?: 0.90f,
+                borderWidthPx = borderWidthPx.takeIf { it.isFinite() }?.coerceIn(0.5f, 2.5f) ?: 1.0f,
+                textScale = textScale.takeIf { it.isFinite() }?.coerceIn(0.90f, 1.12f) ?: 1.0f,
                 cornerRadiusPx = cornerRadiusPx.coerceIn(8, 32),
                 gradientAngle = ((gradientAngle % 360) + 360) % 360,
                 fontStyle = cleanFont
@@ -92,6 +111,7 @@ object CustomThemeStore {
             put("name", name)
             put("primaryAccent", primaryAccent)
             put("secondaryAccent", secondaryAccent)
+            put("tertiaryAccent", tertiaryAccent)
             put("bgStart", bgStart)
             put("bgEnd", bgEnd)
             put("surfaceTint", surfaceTint)
@@ -99,18 +119,27 @@ object CustomThemeStore {
             put("glassOpacity", glassOpacity.toDouble())
             put("blurIntensity", blurIntensity)
             put("glowIntensity", glowIntensity.toDouble())
+            put("borderWidthPx", borderWidthPx.toDouble())
+            put("textScale", textScale.toDouble())
             put("cornerRadiusPx", cornerRadiusPx)
             put("gradientAngle", gradientAngle)
             put("fontStyle", fontStyle)
             put("borderGlow", borderGlow)
             put("auroraAnimation", auroraAnimation)
+            put("applyToDeck", applyToDeck)
+            put("applyToControls", applyToControls)
+            put("applyToNav", applyToNav)
+            put("applyToModals", applyToModals)
+            put("applyToLibrary", applyToLibrary)
+            put("applyToLyrics", applyToLyrics)
+            put("applyToTypography", applyToTypography)
             put("fontCssFamily", resolveFont(fontStyle).cssFamily)
         }
 
-        fun exportCompactJson(): String = toJson().apply { put("v", 1) }.toString()
+        fun exportCompactJson(): String = toJson().apply { put("v", 2) }.toString()
     }
 
-    /** Bonus curated starter palettes users can remix in 1 tap (separate from the 5 original editions). */
+    /** Bonus curated starter palettes users can remix in 1 tap (separate from the 6 original editions). */
     val starterPalettes: List<CustomThemeConfig> = listOf(
         CustomThemeConfig(
             id = "starter_emerald_pulse",
@@ -245,6 +274,7 @@ object CustomThemeStore {
             name = "Porcelain Sky",
             primaryAccent = "#0284C7",
             secondaryAccent = "#6366F1",
+            tertiaryAccent = "#38BDF8",
             bgStart = "#EFF6FF",
             bgEnd = "#DCE8FA",
             surfaceTint = "#FFFFFF",
@@ -255,6 +285,25 @@ object CustomThemeStore {
             cornerRadiusPx = 20,
             gradientAngle = 130,
             fontStyle = FontStyle.MODERN.id
+        ),
+        CustomThemeConfig(
+            id = "starter_frost_2027",
+            enabled = true,
+            basePresetId = "winter",
+            name = "Frost Aurora 2027 Remix",
+            primaryAccent = "#7DD3FC",
+            secondaryAccent = "#5EEAD4",
+            tertiaryAccent = "#FDE68A",
+            bgStart = "#0E2242",
+            bgEnd = "#060E22",
+            surfaceTint = "#0C1E3D",
+            isLight = false,
+            glassOpacity = 0.72f,
+            blurIntensity = 18,
+            glowIntensity = 1.05f,
+            cornerRadiusPx = 22,
+            gradientAngle = 142,
+            fontStyle = FontStyle.ROYAL.id
         )
     )
 
@@ -292,18 +341,20 @@ object CustomThemeStore {
             name = "${spec.displayLabel} Remix",
             primaryAccent = toHex(spec.accentColor),
             secondaryAccent = toHex(spec.secondaryAccentColor),
+            tertiaryAccent = toHex(spec.badgeTextColor),
             bgStart = toHex(ColorUtils.blendARGB(spec.surfaceStartColor, spec.windowBgColor, 0.35f)),
             bgEnd = bgEndHex,
             surfaceTint = surfaceHex,
             isLight = spec.isLightSystemBars,
-            glassOpacity = if (spec.isLightSystemBars) 0.78f else 0.62f,
-            blurIntensity = 22,
+            glassOpacity = if (spec.isLightSystemBars) 0.78f else 0.68f,
+            blurIntensity = 20,
             glowIntensity = if (spec.isLightSystemBars) 0.55f else 0.95f,
             cornerRadiusPx = 20,
             gradientAngle = 135,
             fontStyle = when (spec.id) {
                 "gold" -> FontStyle.EDITORIAL.id
                 "light" -> FontStyle.EDITORIAL.id
+                "winter" -> FontStyle.ROYAL.id
                 "obsidian-fury-armaco" -> FontStyle.SPACE.id
                 else -> FontStyle.MODERN.id
             },
@@ -316,14 +367,15 @@ object CustomThemeStore {
         val clean = config.sanitized()
         val primary = parseColorSafe(clean.primaryAccent, base.accentColor)
         val secondary = parseColorSafe(clean.secondaryAccent, base.secondaryAccentColor)
+        val tertiary = parseColorSafe(clean.tertiaryAccent, base.badgeTextColor)
         val bgStart = parseColorSafe(clean.bgStart, base.surfaceStartColor)
         val bgEnd = parseColorSafe(clean.bgEnd, base.windowBgColor)
         val surface = parseColorSafe(clean.surfaceTint, base.surfaceStartColor)
         val title = if (clean.isLight) Color.parseColor("#18181B") else Color.parseColor("#F8FAFC")
         val subtitle = if (clean.isLight) ColorUtils.blendARGB(Color.parseColor("#334155"), primary, 0.25f)
         else ColorUtils.blendARGB(Color.parseColor("#CBD5E1"), secondary, 0.18f)
-        val badge = if (clean.isLight) ColorUtils.blendARGB(primary, Color.BLACK, 0.25f)
-        else ColorUtils.blendARGB(primary, Color.WHITE, 0.28f)
+        val badge = if (clean.isLight) ColorUtils.blendARGB(tertiary, Color.BLACK, 0.35f)
+        else ColorUtils.blendARGB(tertiary, Color.WHITE, 0.18f)
         val playTint = if (ColorUtils.calculateLuminance(primary) > 0.45) Color.parseColor("#0B0F19") else Color.WHITE
         val windowBg = ColorUtils.blendARGB(bgStart, bgEnd, 0.55f)
         return base.copy(
@@ -473,7 +525,7 @@ object CustomThemeStore {
     }
 
     fun parseJson(raw: String?): CustomThemeConfig? {
-        if (raw.isNullOrBlank() || raw.length > 4096) return null
+        if (raw.isNullOrBlank() || raw.length > 8192) return null
         return try {
             parseJsonObject(JSONObject(raw))
         } catch (_: Throwable) {
@@ -490,6 +542,7 @@ object CustomThemeStore {
                 name = obj.optString("name", "My Signature"),
                 primaryAccent = obj.optString("primaryAccent", "#00F2FE"),
                 secondaryAccent = obj.optString("secondaryAccent", "#A855F7"),
+                tertiaryAccent = obj.optString("tertiaryAccent", "#FDE68A"),
                 bgStart = obj.optString("bgStart", "#0A1429"),
                 bgEnd = obj.optString("bgEnd", "#03060E"),
                 surfaceTint = obj.optString("surfaceTint", "#101E3A"),
@@ -497,11 +550,20 @@ object CustomThemeStore {
                 glassOpacity = obj.optDouble("glassOpacity", 0.62).toFloat(),
                 blurIntensity = obj.optInt("blurIntensity", 22),
                 glowIntensity = obj.optDouble("glowIntensity", 0.90).toFloat(),
+                borderWidthPx = obj.optDouble("borderWidthPx", 1.0).toFloat(),
+                textScale = obj.optDouble("textScale", 1.0).toFloat(),
                 cornerRadiusPx = obj.optInt("cornerRadiusPx", 20),
                 gradientAngle = obj.optInt("gradientAngle", 135),
                 fontStyle = obj.optString("fontStyle", FontStyle.MODERN.id),
                 borderGlow = obj.optBoolean("borderGlow", true),
-                auroraAnimation = obj.optBoolean("auroraAnimation", true)
+                auroraAnimation = obj.optBoolean("auroraAnimation", true),
+                applyToDeck = obj.optBoolean("applyToDeck", true),
+                applyToControls = obj.optBoolean("applyToControls", true),
+                applyToNav = obj.optBoolean("applyToNav", true),
+                applyToModals = obj.optBoolean("applyToModals", true),
+                applyToLibrary = obj.optBoolean("applyToLibrary", true),
+                applyToLyrics = obj.optBoolean("applyToLyrics", true),
+                applyToTypography = obj.optBoolean("applyToTypography", true)
             ).sanitized()
         } catch (_: Throwable) {
             null

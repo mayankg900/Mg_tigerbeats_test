@@ -2921,38 +2921,42 @@
       midCrystals.length = 0;
       nearFlakes.length = 0;
       sparks.length = 0;
-      for (let i = 0; i < 24; i++) {
+      // Layer 1: Dense Sonmarg fine drifting snow dots (72 crisp micro-flakes)
+      for (let i = 0; i < 72; i++) {
         farFlakes.push({
           x: Math.random() * W, y: Math.random() * H,
-          r: 1.4 + Math.random() * 2.2, vy: 12 + Math.random() * 10,
-          vx: -4 + Math.random() * 8, phase: Math.random() * Math.PI * 2,
-          alpha: 0.14 + Math.random() * 0.18
+          r: 1.0 + Math.random() * 1.4, vy: 22 + Math.random() * 24,
+          vx: -8 + Math.random() * 14, phase: Math.random() * Math.PI * 2,
+          alpha: 0.42 + Math.random() * 0.40
         });
       }
-      for (let i = 0; i < 16; i++) {
+      // Layer 2: Multi-small dendritic 6-branch ❄️ crystal snowflakes (26 visible crystals)
+      for (let i = 0; i < 26; i++) {
         midCrystals.push({
           x: Math.random() * W, y: Math.random() * H,
-          r: 3.0 + Math.random() * 2.6, vy: 24 + Math.random() * 18,
-          amp: 12 + Math.random() * 16, freq: 0.55 + Math.random() * 0.5,
+          r: 3.6 + Math.random() * 3.6, vy: 28 + Math.random() * 22,
+          amp: 14 + Math.random() * 18, freq: 0.55 + Math.random() * 0.5,
           phase: Math.random() * Math.PI * 2, rot: Math.random() * Math.PI,
-          vRot: (Math.random() - 0.5) * 0.65,
-          mint: i % 4 === 0, alpha: 0.34 + Math.random() * 0.30
+          vRot: (Math.random() - 0.5) * 0.85,
+          mint: i % 5 === 0, alpha: 0.58 + Math.random() * 0.36
         });
       }
-      for (let i = 0; i < 12; i++) {
+      // Layer 3: Soft foreground bokeh flakes (14 depth flakes)
+      for (let i = 0; i < 14; i++) {
         nearFlakes.push({
           x: Math.random() * W, y: Math.random() * H,
-          r: 2.8 + Math.random() * 3.0, vy: 42 + Math.random() * 28,
-          amp: 18 + Math.random() * 20, freq: 0.75 + Math.random() * 0.45,
-          phase: Math.random() * Math.PI * 2, alpha: 0.24 + Math.random() * 0.24
+          r: 3.2 + Math.random() * 2.3, vy: 48 + Math.random() * 30,
+          amp: 20 + Math.random() * 22, freq: 0.72 + Math.random() * 0.48,
+          phase: Math.random() * Math.PI * 2, alpha: 0.28 + Math.random() * 0.28
         });
       }
+      // Layer 4: Champagne-gold New Year 2027 sparks (18 starlight sparks)
       for (let i = 0; i < 18; i++) {
         sparks.push({
-          x: Math.random() * W, y: H * (0.08 + Math.random() * 0.84),
-          r: 1.6 + Math.random() * 2.2, vy: 6 + Math.random() * 10,
+          x: Math.random() * W, y: H * (0.06 + Math.random() * 0.88),
+          r: 1.7 + Math.random() * 2.2, vy: 6 + Math.random() * 10,
           phase: Math.random() * Math.PI * 2, twinkleSpeed: 1.4 + Math.random() * 1.6,
-          baseAlpha: 0.28 + Math.random() * 0.38
+          baseAlpha: 0.34 + Math.random() * 0.42
         });
       }
     }
@@ -2999,15 +3003,24 @@
       ctx.rotate(rot);
       ctx.strokeStyle = color;
       ctx.globalAlpha = alpha;
-      ctx.lineWidth = 1.05;
+      ctx.lineWidth = r > 5 ? 1.15 : 0.95;
       ctx.lineCap = 'round';
-      for (let arm = 0; arm < 3; arm++) {
+      const barbAt = r * 0.60;
+      const barbLen = r * 0.28;
+      for (let arm = 0; arm < 6; arm++) {
         ctx.beginPath();
-        ctx.moveTo(0, -r);
-        ctx.lineTo(0, r);
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -r);
+        ctx.moveTo(-barbLen, -barbAt - barbLen * 0.45);
+        ctx.lineTo(0, -barbAt);
+        ctx.lineTo(barbLen, -barbAt - barbLen * 0.45);
         ctx.stroke();
         ctx.rotate(Math.PI / 3);
       }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(0.85, r * 0.16), 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
 
@@ -3037,13 +3050,13 @@
         sampleBeat(dtSec);
       }
 
-      // Layer 1: Far bokeh mist flakes
-      ctx.fillStyle = '#E0F2FE';
+      // Layer 1: Dense Sonmarg fine snow dots
+      ctx.fillStyle = '#F0F9FF';
       for (let i = 0; i < farFlakes.length; i++) {
         const f = farFlakes[i];
         if (animate) {
           f.y += f.vy * dtSec;
-          f.x += (f.vx + Math.sin(clockSec * 0.35 + f.phase) * 5) * dtSec;
+          f.x += (f.vx + Math.sin(clockSec * 0.55 + f.phase) * 9) * dtSec;
           if (f.y > H + 10) { f.y = -10; f.x = Math.random() * W; }
           if (f.x < -12) f.x = W + 12;
           else if (f.x > W + 12) f.x = -12;
@@ -3054,16 +3067,16 @@
         ctx.fill();
       }
 
-      // Layer 2: Mid crystalline snowflakes with gentle sine-wave wind
+      // Layer 2: Multi-small dendritic 6-branch crystal snowflakes with sine-wave wind
       for (let i = 0; i < midCrystals.length; i++) {
         const c = midCrystals[i];
         if (animate) {
           c.y += c.vy * dtSec;
           c.rot += c.vRot * dtSec;
-          if (c.y > H + 16) { c.y = -16; c.x = Math.random() * W; }
+          if (c.y > H + 18) { c.y = -18; c.x = Math.random() * W; }
         }
         const swayX = c.x + Math.sin(clockSec * c.freq + c.phase) * c.amp;
-        drawCrystal(swayX, c.y, c.r, c.rot, c.mint ? '#99F6E4' : '#E0F2FE', c.alpha);
+        drawCrystal(swayX, c.y, c.r, c.rot, c.mint ? '#CCFBF1' : '#FFFFFF', c.alpha);
       }
 
       // Champagne-gold New Year 2027 starlight sparks (lift gently on live beats)
@@ -3080,8 +3093,8 @@
         drawSpark(s.x, s.y, size, alpha);
       }
 
-      // Layer 3: Soft foreground depth flakes
-      ctx.fillStyle = '#F0F9FF';
+      // Layer 3: Soft foreground depth bokeh flakes
+      ctx.fillStyle = '#FFFFFF';
       for (let i = 0; i < nearFlakes.length; i++) {
         const n = nearFlakes[i];
         if (animate) {

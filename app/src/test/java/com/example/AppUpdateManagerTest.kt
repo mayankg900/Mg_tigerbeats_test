@@ -104,10 +104,11 @@ class AppUpdateManagerTest {
     }
 
     @Test
-    fun `settingsModal exposes Check for Update row and installed version v1_2_3`() {
+    fun `settingsModal exposes Check for Update row and installed version v1_2_4`() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val html = ctx.assets.open("index.html").bufferedReader().use { it.readText() }
         val themeCss = ctx.assets.open("obsidian-fury-theme.css").bufferedReader().use { it.readText() }
+        val customCss = ctx.assets.open("custom-theme-studio.css").bufferedReader().use { it.readText() }
         val compiledTwCss = ctx.assets.open("tailwind-compiled.css").bufferedReader().use { it.readText() }
         val enhancementsJs = ctx.assets.open("armaco-enhancements.js").bufferedReader().use { it.readText() }
         val heroBytes = ctx.assets.open("new-year-2027-hero.webp").use { it.readBytes() }
@@ -121,6 +122,11 @@ class AppUpdateManagerTest {
         assertTrue(html.contains("tb-ny2027-curtain is-right"))
         assertTrue(html.contains("id=\"btnReplayNewYearCurtain\""))
         assertTrue(html.contains("tb-ny2027-script"))
+        assertTrue(html.contains("tb-winter-deck-snowman"))
+        assertTrue(html.contains("tb-winter-deck-flakes"))
+        assertTrue(customCss.contains("tbc-scope-deck"))
+        assertTrue(customCss.contains("tbc-scope-modals"))
+        assertFalse(customCss.contains("backdrop-filter: blur"))
         assertTrue(themeCss.contains("ArmacoCalligraphy"))
         assertTrue(themeCss.contains(".tb-ny2027-card"))
         assertTrue(themeCss.contains("@keyframes tbNyCurtainOpenL"))
@@ -137,6 +143,7 @@ class AppUpdateManagerTest {
         assertTrue(html.contains("tb-winter-only"))
         assertTrue(themeCss.contains("html.armaco-winter-theme"))
         assertTrue(themeCss.contains("#tbWinterSnowCanvas"))
+        assertTrue(themeCss.contains("z-index: 25;"))
         assertTrue(enhancementsJs.contains("initWinterSnowAtmosphere"))
         assertTrue(html.contains("id=\"btnSettingsCheckUpdate\""))
         assertTrue(html.contains("Check for Update"))
@@ -157,7 +164,7 @@ class AppUpdateManagerTest {
         assertTrue(themeCss.contains("height: min(88dvh, 760px)"))
         assertTrue(themeCss.contains("flex: 1 1 0%"))
         assertFalse(themeCss.contains("animation: tbSettingsSlideUp"))
-        assertEquals("1.2.3", BuildConfig.VERSION_NAME)
-        assertEquals(11, BuildConfig.VERSION_CODE)
+        assertEquals("1.2.4", BuildConfig.VERSION_NAME)
+        assertEquals(12, BuildConfig.VERSION_CODE)
     }
 }

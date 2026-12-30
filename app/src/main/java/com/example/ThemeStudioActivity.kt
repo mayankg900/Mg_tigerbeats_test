@@ -139,6 +139,7 @@ class ThemeStudioActivity : ComponentActivity() {
 private enum class ColorSlot(val label: String) {
     PRIMARY("Primary"),
     SECONDARY("Secondary"),
+    TERTIARY("Accent 3"),
     BG_TOP("BG Top"),
     BG_BOT("BG End"),
     SURFACE("Glass")
@@ -149,7 +150,8 @@ private val ORIGINAL_PRESET_IDS = listOf(
     "dark",
     "violet",
     "gold",
-    "light"
+    "light",
+    "winter"
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -173,12 +175,14 @@ private fun ThemeStudioScreen(
 
     val primary = parseComposeColor(draft.primaryAccent, Color(0xFF00F2FE))
     val secondary = parseComposeColor(draft.secondaryAccent, Color(0xFFA855F7))
+    val tertiary = parseComposeColor(draft.tertiaryAccent, Color(0xFFFDE68A))
     val bgDeep = Color(0xFF060A13)
     val cardBg = Color(0xFF0E1526)
 
     val colorScheme = darkColorScheme(
         primary = primary,
         secondary = secondary,
+        tertiary = tertiary,
         background = bgDeep,
         surface = cardBg,
         onBackground = Color(0xFFF1F5F9),
@@ -188,6 +192,7 @@ private fun ThemeStudioScreen(
     fun slotValue(slot: ColorSlot): String = when (slot) {
         ColorSlot.PRIMARY -> draft.primaryAccent
         ColorSlot.SECONDARY -> draft.secondaryAccent
+        ColorSlot.TERTIARY -> draft.tertiaryAccent
         ColorSlot.BG_TOP -> draft.bgStart
         ColorSlot.BG_BOT -> draft.bgEnd
         ColorSlot.SURFACE -> draft.surfaceTint
@@ -197,6 +202,7 @@ private fun ThemeStudioScreen(
         draft = when (slot) {
             ColorSlot.PRIMARY -> draft.copy(primaryAccent = hex, enabled = true)
             ColorSlot.SECONDARY -> draft.copy(secondaryAccent = hex, enabled = true)
+            ColorSlot.TERTIARY -> draft.copy(tertiaryAccent = hex, enabled = true)
             ColorSlot.BG_TOP -> draft.copy(bgStart = hex, enabled = true)
             ColorSlot.BG_BOT -> draft.copy(bgEnd = hex, enabled = true)
             ColorSlot.SURFACE -> draft.copy(surfaceTint = hex, enabled = true)
@@ -219,7 +225,7 @@ private fun ThemeStudioScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Customize live · 5 originals preserved",
+                                text = "Wide scope live · 6 originals preserved",
                                 color = Color(0xFF94A3B8),
                                 fontSize = 11.sp,
                                 maxLines = 1,
@@ -389,7 +395,8 @@ private fun ThemeStudioScreen(
                                 },
                                 onHarmonize = { harmony ->
                                     val newSec = CustomThemeStore.generateHarmonizedSecondary(draft.primaryAccent, harmony)
-                                    draft = draft.copy(secondaryAccent = newSec, enabled = true)
+                                    val newTert = CustomThemeStore.generateHarmonizedSecondary(newSec, CustomThemeStore.ColorHarmony.ANALOGOUS)
+                                    draft = draft.copy(secondaryAccent = newSec, tertiaryAccent = newTert, enabled = true)
                                 },
                                 onToggleLightMode = { light ->
                                     draft = if (light) {
@@ -545,7 +552,7 @@ private fun PresetsTabContent(
 ) {
     SectionHeader(
         title = "Original Flagship Editions",
-        subtitle = "All 5 signature themes preserved. Tap to apply pure, or Remix to customize."
+        subtitle = "All 6 signature themes preserved. Tap to apply pure, or Remix to customize."
     )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ORIGINAL_PRESET_IDS.forEach { presetId ->
@@ -676,7 +683,7 @@ private fun ColorsTabContent(
     onHarmonize: (CustomThemeStore.ColorHarmony) -> Unit,
     onToggleLightMode: (Boolean) -> Unit
 ) {
-    // 5-slot target selector
+    // 6-slot target selector
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -687,6 +694,7 @@ private fun ColorsTabContent(
             val hex = when (slot) {
                 ColorSlot.PRIMARY -> draft.primaryAccent
                 ColorSlot.SECONDARY -> draft.secondaryAccent
+                ColorSlot.TERTIARY -> draft.tertiaryAccent
                 ColorSlot.BG_TOP -> draft.bgStart
                 ColorSlot.BG_BOT -> draft.bgEnd
                 ColorSlot.SURFACE -> draft.surfaceTint
@@ -840,6 +848,22 @@ private fun StyleTabContent(
                 accent = accent,
                 onValueChange = { onUpdate(draft.copy(gradientAngle = it.toInt())) }
             )
+            SliderControlRow(
+                label = "Rim Border Width",
+                valueLabel = "${kotlin.math.round(draft.borderWidthPx * 10f) / 10f} px",
+                value = draft.borderWidthPx,
+                range = 0.5f..2.5f,
+                accent = accent,
+                onValueChange = { onUpdate(draft.copy(borderWidthPx = it)) }
+            )
+            SliderControlRow(
+                label = "Typography Scale",
+                valueLabel = "${(draft.textScale * 100).toInt()}%",
+                value = draft.textScale,
+                range = 0.90f..1.12f,
+                accent = accent,
+                onValueChange = { onUpdate(draft.copy(textScale = it)) }
+            )
         }
     }
 
@@ -857,6 +881,94 @@ private fun StyleTabContent(
         accent = accent,
         onCheckedChange = { onUpdate(draft.copy(auroraAnimation = it)) }
     )
+
+    SectionHeader(
+        title = "Theme Scope — Apply To",
+        subtitle = "Choose exactly which surfaces inherit your custom palette, glass depth, borders, and font."
+    )
+    val allScopesOn = draft.applyToDeck && draft.applyToControls && draft.applyToNav &&
+        draft.applyToModals && draft.applyToLibrary && draft.applyToLyrics && draft.applyToTypography
+    OutlinedButton(
+        onClick = {
+            onUpdate(
+                draft.copy(
+                    applyToDeck = true,
+                    applyToControls = true,
+                    applyToNav = true,
+                    applyToModals = true,
+                    applyToLibrary = true,
+                    applyToLyrics = true,
+                    applyToTypography = true
+                )
+            )
+        },
+        enabled = !allScopesOn,
+        border = BorderStroke(1.dp, if (allScopesOn) accent.copy(alpha = 0.25f) else accent.copy(alpha = 0.7f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .testTag("scope_enable_all")
+    ) {
+        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = if (allScopesOn) Color(0xFF94A3B8) else accent, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = if (allScopesOn) "Full-App Scope Enabled" else "Enable Full-App Scope",
+            color = if (allScopesOn) Color(0xFF94A3B8) else Color.White,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ToggleSettingCard(
+            title = "Vinyl Deck & Player",
+            subtitle = "Player stage, turntable chassis, glass card, and waveform backdrop",
+            checked = draft.applyToDeck,
+            accent = accent,
+            onCheckedChange = { onUpdate(draft.copy(applyToDeck = it)) }
+        )
+        ToggleSettingCard(
+            title = "Buttons & Progress Bars",
+            subtitle = "Play orb, seek bars, utility pills, DAW action buttons, and active chips",
+            checked = draft.applyToControls,
+            accent = accent,
+            onCheckedChange = { onUpdate(draft.copy(applyToControls = it)) }
+        )
+        ToggleSettingCard(
+            title = "Nav Bar & Mini Player",
+            subtitle = "Bottom navigation dock, active tab highlight, theme dock, and mini bar",
+            checked = draft.applyToNav,
+            accent = accent,
+            onCheckedChange = { onUpdate(draft.copy(applyToNav = it)) }
+        )
+        ToggleSettingCard(
+            title = "Modals, Settings & Toasts",
+            subtitle = "Settings shell, account sheets, quick actions, and notification banners",
+            checked = draft.applyToModals,
+            accent = accent,
+            onCheckedChange = { onUpdate(draft.copy(applyToModals = it)) }
+        )
+        ToggleSettingCard(
+            title = "Library & YouTube Hub",
+            subtitle = "Song rows, playlists, cinema hub cards, and online action tiles",
+            checked = draft.applyToLibrary,
+            accent = accent,
+            onCheckedChange = { onUpdate(draft.copy(applyToLibrary = it)) }
+        )
+        ToggleSettingCard(
+            title = "Lyrics & Audio Leveler",
+            subtitle = "Synced lyrics stage, font chips, leveler fills, and EQ controls",
+            checked = draft.applyToLyrics,
+            accent = accent,
+            onCheckedChange = { onUpdate(draft.copy(applyToLyrics = it)) }
+        )
+        ToggleSettingCard(
+            title = "App-Wide Font Override",
+            subtitle = "Apply selected typography & scale across titles, tabs, and studio cards",
+            checked = draft.applyToTypography,
+            accent = accent,
+            onCheckedChange = { onUpdate(draft.copy(applyToTypography = it)) }
+        )
+    }
 
     SectionHeader(
         title = "Studio Typography",

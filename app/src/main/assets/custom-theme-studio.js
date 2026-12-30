@@ -36,13 +36,34 @@
     }
   }
 
+  var SCOPE_CLASSES = [
+    'tbc-scope-deck', 'tbc-scope-controls', 'tbc-scope-nav',
+    'tbc-scope-modals', 'tbc-scope-library', 'tbc-scope-lyrics', 'tbc-scope-font'
+  ];
+
+  var MANAGED_VARS = [
+    '--tbc-primary', '--tbc-primary-rgb', '--tbc-secondary', '--tbc-secondary-rgb',
+    '--tbc-tertiary', '--tbc-tertiary-rgb', '--tbc-bg0', '--tbc-bg1',
+    '--tbc-surface-rgb', '--tbc-glass-alpha', '--tbc-blur', '--tbc-glow',
+    '--tbc-radius', '--tbc-border-w', '--tbc-text-scale', '--tbc-angle',
+    '--tbc-border-alpha', '--tbc-text', '--tbc-subtext', '--tbc-on-accent', '--tbc-font',
+    '--tb-accent', '--tb-accent-rgb', '--tb-accent-2', '--tb-accent-2-rgb', '--tb-accent-3',
+    '--tb-play-bg', '--tb-play-text', '--tb-slider-grad', '--tb-text', '--tb-text-muted'
+  ];
+
+  function clearCustomState(root) {
+    activeCustom = null;
+    root.classList.remove('tb-custom-theme-active', 'tb-custom-no-aurora');
+    SCOPE_CLASSES.forEach(function(cls) { root.classList.remove(cls); });
+    MANAGED_VARS.forEach(function(v) { root.style.removeProperty(v); });
+    var badge = document.getElementById('tbCustomThemeBadge');
+    if (badge) badge.style.display = 'none';
+  }
+
   function applyVars(cfg) {
     var root = document.documentElement;
     if (!cfg || !cfg.enabled) {
-      activeCustom = null;
-      root.classList.remove('tb-custom-theme-active', 'tb-custom-no-aurora');
-      var badge = document.getElementById('tbCustomThemeBadge');
-      if (badge) badge.style.display = 'none';
+      clearCustomState(root);
       return;
     }
 
@@ -60,23 +81,37 @@
 
     root.classList.add('tb-custom-theme-active');
     root.classList.toggle('tb-custom-no-aurora', cfg.auroraAnimation === false);
+    root.classList.toggle('tbc-scope-deck', cfg.applyToDeck !== false);
+    root.classList.toggle('tbc-scope-controls', cfg.applyToControls !== false);
+    root.classList.toggle('tbc-scope-nav', cfg.applyToNav !== false);
+    root.classList.toggle('tbc-scope-modals', cfg.applyToModals !== false);
+    root.classList.toggle('tbc-scope-library', cfg.applyToLibrary !== false);
+    root.classList.toggle('tbc-scope-lyrics', cfg.applyToLyrics !== false);
+    root.classList.toggle('tbc-scope-font', cfg.applyToTypography !== false);
 
+    var tertiary = cfg.tertiaryAccent || '#FDE68A';
     var pRgb = hexToRgbTuple(cfg.primaryAccent, '0, 242, 254');
     var sRgb = hexToRgbTuple(cfg.secondaryAccent, '168, 85, 247');
+    var tRgb = hexToRgbTuple(tertiary, '253, 230, 138');
     var surfRgb = hexToRgbTuple(cfg.surfaceTint, cfg.isLight ? '255, 255, 255' : '16, 30, 58');
     var textCol = cfg.isLight ? '#18181B' : '#F8FAFC';
     var subCol = cfg.isLight ? '#475569' : '#CBD5E1';
     var onAccent = luminance(cfg.primaryAccent) > 0.50 ? '#0B0F19' : '#FFFFFF';
     var glow = typeof cfg.glowIntensity === 'number' ? Math.max(0, Math.min(1.5, cfg.glowIntensity)) : 0.9;
-    var glass = typeof cfg.glassOpacity === 'number' ? Math.max(0.18, Math.min(0.95, cfg.glassOpacity)) : 0.62;
-    var blur = typeof cfg.blurIntensity === 'number' ? Math.max(0, Math.min(32, cfg.blurIntensity)) : 22;
+    var glass = typeof cfg.glassOpacity === 'number' ? Math.max(0.18, Math.min(0.95, cfg.glassOpacity)) : 0.72;
+    var blur = typeof cfg.blurIntensity === 'number' ? Math.max(0, Math.min(32, cfg.blurIntensity)) : 18;
     var radius = typeof cfg.cornerRadiusPx === 'number' ? Math.max(8, Math.min(32, cfg.cornerRadiusPx)) : 20;
+    var borderW = typeof cfg.borderWidthPx === 'number' ? Math.max(0.5, Math.min(2.5, cfg.borderWidthPx)) : 1;
+    var textScale = typeof cfg.textScale === 'number' ? Math.max(0.90, Math.min(1.12, cfg.textScale)) : 1;
     var angle = typeof cfg.gradientAngle === 'number' ? cfg.gradientAngle : 135;
+    var triGrad = 'linear-gradient(135deg, ' + cfg.primaryAccent + ' 0%, ' + cfg.secondaryAccent + ' 56%, ' + tertiary + ' 100%)';
 
     root.style.setProperty('--tbc-primary', cfg.primaryAccent);
     root.style.setProperty('--tbc-primary-rgb', pRgb);
     root.style.setProperty('--tbc-secondary', cfg.secondaryAccent);
     root.style.setProperty('--tbc-secondary-rgb', sRgb);
+    root.style.setProperty('--tbc-tertiary', tertiary);
+    root.style.setProperty('--tbc-tertiary-rgb', tRgb);
     root.style.setProperty('--tbc-bg0', cfg.bgStart || '#0A1429');
     root.style.setProperty('--tbc-bg1', cfg.bgEnd || '#03060E');
     root.style.setProperty('--tbc-surface-rgb', surfRgb);
@@ -84,12 +119,26 @@
     root.style.setProperty('--tbc-blur', blur + 'px');
     root.style.setProperty('--tbc-glow', String(glow));
     root.style.setProperty('--tbc-radius', radius + 'px');
+    root.style.setProperty('--tbc-border-w', borderW + 'px');
+    root.style.setProperty('--tbc-text-scale', String(textScale));
     root.style.setProperty('--tbc-angle', angle + 'deg');
-    root.style.setProperty('--tbc-border-alpha', cfg.borderGlow === false ? '0.16' : String(Math.min(0.85, 0.34 + glow * 0.25)));
+    root.style.setProperty('--tbc-border-alpha', cfg.borderGlow === false ? '0.16' : String(Math.min(0.88, 0.34 + glow * 0.25)));
     root.style.setProperty('--tbc-text', textCol);
     root.style.setProperty('--tbc-subtext', subCol);
     root.style.setProperty('--tbc-on-accent', onAccent);
     if (cfg.fontCssFamily) root.style.setProperty('--tbc-font', cfg.fontCssFamily);
+
+    // Bridge core --tb-* variables so theme-aware components inherit custom colors app-wide
+    root.style.setProperty('--tb-accent', cfg.primaryAccent);
+    root.style.setProperty('--tb-accent-rgb', pRgb);
+    root.style.setProperty('--tb-accent-2', cfg.secondaryAccent);
+    root.style.setProperty('--tb-accent-2-rgb', sRgb);
+    root.style.setProperty('--tb-accent-3', tertiary);
+    root.style.setProperty('--tb-play-bg', triGrad);
+    root.style.setProperty('--tb-play-text', onAccent);
+    root.style.setProperty('--tb-slider-grad', 'linear-gradient(90deg, ' + cfg.primaryAccent + ' 0%, ' + cfg.secondaryAccent + ' 54%, ' + tertiary + ' 100%)');
+    root.style.setProperty('--tb-text', textCol);
+    root.style.setProperty('--tb-text-muted', subCol);
 
     var nameEl = document.getElementById('tbCustomThemeName');
     if (nameEl) nameEl.textContent = 'Custom: ' + (cfg.name || 'My Signature');
@@ -111,6 +160,7 @@
     var wrapped = function(themeKey) {
       var base = origGetPalette.call(this, themeKey);
       if (!activeCustom || !activeCustom.enabled) return base;
+      var tertiary = activeCustom.tertiaryAccent || '#FDE68A';
       var pRgb = hexToRgbTuple(activeCustom.primaryAccent, '0, 242, 254');
       var sRgb = hexToRgbTuple(activeCustom.secondaryAccent, '168, 85, 247');
       return Object.assign({}, base, {
@@ -119,15 +169,17 @@
         isLight: !!activeCustom.isLight,
         primary: activeCustom.primaryAccent,
         secondary: activeCustom.secondaryAccent,
-        tertiary: activeCustom.primaryAccent,
+        tertiary: tertiary,
         highlightBlue: activeCustom.primaryAccent,
         highlightRose: activeCustom.secondaryAccent,
         wave0: activeCustom.primaryAccent,
         wave1: activeCustom.secondaryAccent,
-        wave2: activeCustom.primaryAccent,
-        glow0: 'rgba(' + pRgb + ', 0.34)',
-        glow1: 'rgba(' + sRgb + ', 0.26)',
-        armMid: activeCustom.primaryAccent,
+        wave2: tertiary,
+        glow0: 'rgba(' + pRgb + ', 0.38)',
+        glow1: 'rgba(' + sRgb + ', 0.28)',
+        armMid: activeCustom.secondaryAccent,
+        disc0: activeCustom.surfaceTint || base.disc0,
+        disc1: activeCustom.bgEnd || base.disc1,
         needle: activeCustom.isLight ? activeCustom.primaryAccent : '#FFFFFF'
       });
     };
@@ -135,21 +187,18 @@
     window.getArmacoThemePalette = wrapped;
   }
 
-  // Wrap applyStudioTheme so tapping any of the 5 pure original presets clears the custom override cleanly
+  // Wrap applyStudioTheme so tapping any of the 6 pure original presets clears the custom override cleanly
   var origApply = window.applyStudioTheme;
   if (typeof origApply === 'function' && !origApply._tbCustomWrapped) {
     var wrappedApply = function(theme, persist) {
       if (persist) {
-        activeCustom = null;
-        document.documentElement.classList.remove('tb-custom-theme-active', 'tb-custom-no-aurora');
+        clearCustomState(document.documentElement);
         try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
         try {
           if (window.AndroidBridge && typeof window.AndroidBridge.clearCustomThemeConfig === 'function') {
             window.AndroidBridge.clearCustomThemeConfig();
           }
         } catch (_) {}
-        var badge = document.getElementById('tbCustomThemeBadge');
-        if (badge) badge.style.display = 'none';
       }
       return origApply.call(this, theme, persist);
     };
