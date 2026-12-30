@@ -2429,7 +2429,7 @@ class MainActivity : AppCompatActivity() {
             if (!isTrustedBridgeCall()) return
             bgExecutor.submit {
                 try {
-                    val upd = SealYtDlpEngine.updateYtDlp(applicationContext, preferNightly = false)
+                    val upd = SealYtDlpEngine.updateYtDlp(applicationContext, preferNightly = true)
                     val statusJson = SealYtDlpEngine.statusJson(applicationContext)
                     val msg = upd.message
                     webView?.post {

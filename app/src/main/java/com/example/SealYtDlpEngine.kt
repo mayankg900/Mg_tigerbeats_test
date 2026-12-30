@@ -45,7 +45,7 @@ object SealYtDlpEngine {
     private const val ENGINE_PREFS = "tigerbeats_seal_engine_prefs"
     private const val KEY_LAST_UPDATE_CHECK_MS = "last_ytdlp_update_check_ms"
     private const val KEY_LAST_UPFRONT_YT_UPDATE_MS = "last_upfront_yt_update_ms"
-    private const val AUTO_UPDATE_INTERVAL_MS = 12L * 60L * 60L * 1000L
+    private const val AUTO_UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L
     private const val UPFRONT_YT_UPDATE_COOLDOWN_MS = 24L * 60L * 60L * 1000L
 
     /** Configurable subprocess timeouts (milliseconds). */
@@ -74,7 +74,7 @@ object SealYtDlpEngine {
         private set
     @Volatile private var ytDlpVersion: String = ""
     @Volatile private var ffmpegVersion: String = ""
-    @Volatile private var lastUpdateChannel: String = "stable"
+    @Volatile private var lastUpdateChannel: String = "nightly"
     @Volatile private var lastUpdateNote: String = ""
     @Volatile private var lastInitError: String? = null
     @Volatile private var lastFfmpegError: String? = null
@@ -1139,12 +1139,12 @@ object SealYtDlpEngine {
     /**
      * Explicit in-app updater for the bundled `yt-dlp` zipapp with clear status reporting so
      * yt-dlp can be refreshed at runtime without rebuilding the APK.
-     * Defaults to [YoutubeDL.UpdateChannel._STABLE].
+     * Defaults to [YoutubeDL.UpdateChannel._NIGHTLY] (`yt-dlp/yt-dlp-nightly-builds`).
      */
     @Synchronized
     fun updateYoutubeDL(
         context: Context,
-        channel: YoutubeDL.UpdateChannel = YoutubeDL.UpdateChannel._STABLE
+        channel: YoutubeDL.UpdateChannel = YoutubeDL.UpdateChannel._NIGHTLY
     ): UpdateResult {
         val appCtx = context.applicationContext
         val channelName = when (channel) {
@@ -1188,14 +1188,13 @@ object SealYtDlpEngine {
 
     /**
      * Updates the pure-Python `yt-dlp` script zipapp via [updateYoutubeDL] (matching Seal & YTDLnis).
-     * Tries STABLE first, then NIGHTLY fallback; when [escalateToNightlyIfUpToDate] is true (e.g.
-     * after a YouTube extractor break), if STABLE is already up-to-date it automatically escalates
-     * to NIGHTLY for the latest hotfix.
+     * Defaults to NIGHTLY (`yt-dlp/yt-dlp-nightly-builds`) first, falling back to STABLE only if
+     * nightly fails.
      */
     @Synchronized
     fun updateYtDlp(
         context: Context,
-        preferNightly: Boolean = false,
+        preferNightly: Boolean = true,
         escalateToNightlyIfUpToDate: Boolean = false
     ): UpdateResult {
         val appCtx = context.applicationContext
@@ -1243,7 +1242,7 @@ object SealYtDlpEngine {
         ).also { lastUpdateNote = it.message }
     }
 
-    /** Silently refreshes `yt-dlp` once per 12h (or immediately if still on stale 2025 bundled version). */
+    /** Silently refreshes `yt-dlp` nightly once per 24h (or immediately if still on stale bundled version). */
     fun autoUpdateYtDlpIfStale(context: Context) {
         val appCtx = context.applicationContext
         if (!ensureInitialized(appCtx)) return
@@ -1253,7 +1252,7 @@ object SealYtDlpEngine {
         val isBundledStale = ver.isBlank() || ver.startsWith("2025.") || ver.startsWith("2024.")
         val due = isBundledStale || (System.currentTimeMillis() - lastCheck > AUTO_UPDATE_INTERVAL_MS)
         if (due && sessionUpdateAttempted.compareAndSet(false, true)) {
-            updateYtDlp(appCtx, preferNightly = false)
+            updateYtDlp(appCtx, preferNightly = true)
         }
     }
 
@@ -1276,14 +1275,14 @@ object SealYtDlpEngine {
         }
     }
 
-    /** Full 1-tap repair + live FFmpeg link verification + yt-dlp update (called from Converter UI). */
-    fun runEngineUpdateAndSelfTest(context: Context, preferNightly: Boolean = false): String {
+    /** Full 1-tap repair + live FFmpeg link verification + yt-dlp nightly update (called from Converter UI). */
+    fun runEngineUpdateAndSelfTest(context: Context, preferNightly: Boolean = true): String {
         val appCtx = context.applicationContext
         ensureInitialized(appCtx)
         repairPythonIfNeeded(appCtx)
         repairFfmpegIfNeeded(appCtx)
         verifyFfmpegExecutable(appCtx, force = true)
-        updateYtDlp(appCtx, preferNightly = preferNightly, escalateToNightlyIfUpToDate = preferNightly)
+        updateYtDlp(appCtx, preferNightly = preferNightly, escalateToNightlyIfUpToDate = !preferNightly)
         refreshCachedBinaryFlags(appCtx)
         return statusJson(appCtx)
     }
@@ -1396,7 +1395,9 @@ object SealYtDlpEngine {
         titleOutputFile: File? = null,
         forceIpv4: Boolean = false,
         clearCache: Boolean = false,
-        jsRuntimeArg: String? = null
+        jsRuntimeArg: String? = null,
+        turboMode: Boolean = false,
+        targetContainerExt: String? = null
     ): BuiltCommandSpec {
         val opts = ArrayList<Pair<String, String?>>()
         opts.add("--no-playlist" to null)
@@ -1404,9 +1405,9 @@ object SealYtDlpEngine {
         opts.add("--newline" to null)
         opts.add("--no-mtime" to null)
         opts.add("--socket-timeout" to "15")
-        opts.add("--retries" to "3")
-        opts.add("--extractor-retries" to "3")
-        opts.add("--fragment-retries" to "3")
+        opts.add("--retries" to if (turboMode) "10" else "3")
+        opts.add("--extractor-retries" to if (turboMode) "5" else "3")
+        opts.add("--fragment-retries" to if (turboMode) "10" else "3")
         opts.add("--file-access-retries" to "2")
         opts.add("--retry-sleep" to "1")
         opts.add("--buffer-size" to "16K")
@@ -1422,7 +1423,14 @@ object SealYtDlpEngine {
         if (forceIpv4) {
             opts.add("-4" to null)
         }
-        opts.add("--concurrent-fragments" to if (relaxedFormat) "4" else if (wantVideo) "6" else "4")
+        opts.add(
+            "--concurrent-fragments" to when {
+                turboMode -> "8"
+                relaxedFormat -> "4"
+                wantVideo -> "6"
+                else -> "4"
+            }
+        )
 
         val isYouTube = MediaLink.extractVideoId(url) != null ||
             url.contains("youtube.com", ignoreCase = true) ||
@@ -1464,6 +1472,7 @@ object SealYtDlpEngine {
             opts.add(titleOutputFile.absolutePath to null)
         }
 
+        val chaptersSupported = supportsEmbeddedChapters(wantVideo, targetContainerExt)
         val formatSelector: String
         if (!wantVideo) {
             val bitrateK = when {
@@ -1483,8 +1492,11 @@ object SealYtDlpEngine {
                 opts.add("-x" to null)
                 opts.add("--audio-format" to "mp3")
                 opts.add("--audio-quality" to "${bitrateK}K")
-                if (!relaxedFormat) {
+                if (!relaxedFormat || turboMode) {
                     opts.add("--embed-metadata" to null)
+                }
+                if (turboMode && chaptersSupported) {
+                    opts.add("--add-chapters" to null)
                 }
             }
         } else {
@@ -1528,9 +1540,12 @@ object SealYtDlpEngine {
             }
             if (allowYtDlpFfmpeg) {
                 opts.add("--merge-output-format" to "mp4")
-                if (!relaxedFormat) {
+                if (!relaxedFormat || turboMode) {
                     opts.add("--postprocessor-args" to "Merger+ffmpeg_o:-movflags +faststart")
                     opts.add("--embed-metadata" to null)
+                }
+                if (turboMode && chaptersSupported) {
+                    opts.add("--add-chapters" to null)
                 }
             }
         }
@@ -1540,6 +1555,15 @@ object SealYtDlpEngine {
             extractorArgs,
             if (omitFormatSelector) "auto" else formatSelector
         )
+    }
+
+    internal fun supportsEmbeddedChapters(wantVideo: Boolean, targetContainerExt: String?): Boolean {
+        val ext = targetContainerExt?.trim()?.lowercase(Locale.ROOT)?.removePrefix(".").orEmpty()
+        return when {
+            ext.isNotEmpty() -> ext in setOf("mp4", "mkv", "mov", "m4a", "mp3", "opus", "ogg", "webm", "flac")
+            wantVideo -> true
+            else -> true
+        }
     }
 
     /**
@@ -1716,7 +1740,9 @@ object SealYtDlpEngine {
         tokenBundle: PoTokenManager.TokenBundle?,
         onProcessId: (String) -> Unit,
         onProgress: (percent: Int, message: String) -> Unit,
-        isCancelled: () -> Boolean = { false }
+        isCancelled: () -> Boolean = { false },
+        turboMode: Boolean = false,
+        targetContainerExt: String? = null
     ): SealDownloadResult {
         if (!ensureInitialized(context)) {
             throw IllegalStateException("yt-dlp engine unavailable (${lastInitError ?: "unsupported runtime"})")
@@ -1748,8 +1774,8 @@ object SealYtDlpEngine {
                 if (nowMs - lastUpfrontMs >= UPFRONT_YT_UPDATE_COOLDOWN_MS) {
                     prefs.edit().putLong(KEY_LAST_UPFRONT_YT_UPDATE_MS, nowMs).apply()
                     sessionUpdateAttempted.set(true)
-                    onProgress(6, "Updating yt-dlp engine for YouTube…")
-                    val upd = updateYtDlp(context, preferNightly = false, escalateToNightlyIfUpToDate = true)
+                    onProgress(6, "Updating yt-dlp nightly engine for YouTube…")
+                    val upd = updateYtDlp(context, preferNightly = true, escalateToNightlyIfUpToDate = false)
                     updateRetried = upd.updated
                     Log.i(TAG, "Upfront yt-dlp update before attempt #1: ${upd.message}")
                 }
@@ -1959,7 +1985,9 @@ object SealYtDlpEngine {
                 titleOutputFile = if (plan.relaxedFormat || suppressTitleFile) null else titleFile,
                 forceIpv4 = plan.forceIpv4,
                 clearCache = saw403OrSigError,
-                jsRuntimeArg = null
+                jsRuntimeArg = null,
+                turboMode = turboMode,
+                targetContainerExt = targetContainerExt
             )
 
             val request = YoutubeDLRequest(url)
@@ -1967,11 +1995,12 @@ object SealYtDlpEngine {
                 if (value == null) request.addOption(flag) else request.addOption(flag, value)
             }
 
+            val attemptLabel = if (turboMode) "YTDLnis Turbo (${plan.label})" else plan.label
             val processId = "tb-seal-${UUID.randomUUID()}"
             val capturedErrLine = AtomicReference<String?>(null)
             val recentLines = ArrayDeque<String>(12)
             onProcessId(processId)
-            onProgress(10, "${plan.label} starting…")
+            onProgress(10, "$attemptLabel starting…")
 
             try {
                 // redirectErrorStream = true so stderr ERROR: lines & live progress are both captured reliably
@@ -2148,8 +2177,8 @@ object SealYtDlpEngine {
                 }
                 if (isYouTube && !updateRetried && needsYtDlpBinaryUpdate(errDetail.message)) {
                     updateRetried = true
-                    onProgress(11, "Updating yt-dlp to latest YouTube release…")
-                    val upd = updateYtDlp(context, preferNightly = false, escalateToNightlyIfUpToDate = true)
+                    onProgress(11, "Updating yt-dlp nightly to latest YouTube release…")
+                    val upd = updateYtDlp(context, preferNightly = true, escalateToNightlyIfUpToDate = false)
                     if (upd.updated) {
                         val ejsRetryPlan = plan.copy(
                             id = "${plan.id}_post_update_ejs",
@@ -2183,12 +2212,12 @@ object SealYtDlpEngine {
             }
         }
 
-        // Only update yt-dlp live if all fast cascade plans failed cleanly, escalating to nightly if stable is unchanged.
+        // Only update yt-dlp live if all fast cascade plans failed cleanly (nightly first, stable fallback).
         val terminalError = lastError
         if (isYouTube && terminalError != null && !updateRetried && isRetryableFormatOrClientError(terminalError)) {
             updateRetried = true
-            onProgress(11, "Updating yt-dlp for final recovery attempt…")
-            val upd = updateYtDlp(context, preferNightly = false, escalateToNightlyIfUpToDate = true)
+            onProgress(11, "Updating yt-dlp nightly for final recovery attempt…")
+            val upd = updateYtDlp(context, preferNightly = true, escalateToNightlyIfUpToDate = false)
             if (upd.updated) {
                 val basePlan = plans.firstOrNull { it.enableRemoteEjs } ?: plans.first()
                 val ejsRecoveryPlan = basePlan.copy(

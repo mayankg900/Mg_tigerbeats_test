@@ -14,6 +14,9 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -157,6 +160,11 @@ class YouTubeActivity : AppCompatActivity() {
 
     @Volatile
     private var adBlockEnabled = true
+    private var mediaSession: MediaSession? = null
+    @Volatile
+    private var isWebVideoPlaying = false
+    @Volatile
+    private var activeVideoTitle: String = "TigerBeats YouTube"
     private val detected = LinkedHashMap<String, Pair<String, String>>()
 
     private val conversionReceiver = object : BroadcastReceiver() {
@@ -3069,6 +3077,17 @@ class YouTubeActivity : AppCompatActivity() {
             blockedAdsCount.set(totalSess)
             scheduleAdPillRefresh()
         }
+
+        @JavascriptInterface
+        fun onPlaybackStateChanged(playing: Boolean, title: String?) {
+            val cleanedTitle = title?.replace(" - YouTube", "")?.trim().orEmpty()
+            runOnUiSafe {
+                updateMediaSessionPlaybackState(
+                    playing = playing,
+                    title = cleanedTitle.ifBlank { null }
+                )
+            }
+        }
     }
 
     private fun registerIfMedia(url: String?) {
@@ -3542,10 +3561,96 @@ class YouTubeActivity : AppCompatActivity() {
         }
     }
 
+    private fun ensureMediaSession(): MediaSession? {
+        if (mediaSession != null) return mediaSession
+        return runCatching {
+            MediaSession(this, "TigerBeatsYouTube").apply {
+                setCallback(object : MediaSession.Callback() {
+                    override fun onPlay() {
+                        runOnUiSafe {
+                            if (::webView.isInitialized) {
+                                webView.evaluateJavascript(
+                                    "(function(){var v=document.querySelector('video');if(v&&v.paused){v.play().catch(function(){});}})();",
+                                    null
+                                )
+                            }
+                            updateMediaSessionPlaybackState(playing = true)
+                        }
+                    }
+
+                    override fun onPause() {
+                        runOnUiSafe {
+                            if (::webView.isInitialized) {
+                                webView.evaluateJavascript(
+                                    "(function(){var v=document.querySelector('video');if(v&&!v.paused){v.pause();}})();",
+                                    null
+                                )
+                            }
+                            updateMediaSessionPlaybackState(playing = false)
+                        }
+                    }
+                })
+                isActive = false
+            }.also { mediaSession = it }
+        }.getOrNull()
+    }
+
+    private fun updateMediaSessionPlaybackState(playing: Boolean, title: String? = null) {
+        isWebVideoPlaying = playing
+        if (!title.isNullOrBlank()) {
+            activeVideoTitle = title.take(160)
+        } else if (::webView.isInitialized) {
+            val wvTitle = webView.title?.replace(" - YouTube", "")?.trim().orEmpty()
+            if (wvTitle.isNotBlank() && !wvTitle.equals("YouTube", ignoreCase = true)) {
+                activeVideoTitle = wvTitle.take(160)
+            }
+        }
+        val bgEnabled = ReVancedEngine.getSettings(this).backgroundPlayEnabled
+        if (!bgEnabled && !playing) {
+            mediaSession?.isActive = false
+            return
+        }
+        val session = ensureMediaSession() ?: return
+        val pbState = PlaybackState.Builder()
+            .setActions(
+                PlaybackState.ACTION_PLAY or
+                    PlaybackState.ACTION_PAUSE or
+                    PlaybackState.ACTION_PLAY_PAUSE
+            )
+            .setState(
+                if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                PlaybackState.PLAYBACK_POSITION_UNKNOWN,
+                if (playing) playbackSpeed else 0f
+            )
+            .build()
+        session.setPlaybackState(pbState)
+        session.setMetadata(
+            MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, activeVideoTitle)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, "TigerBeats YouTube")
+                .build()
+        )
+        session.isActive = playing || isInPictureInPictureMode
+    }
+
+    private fun releaseMediaSession() {
+        runCatching {
+            mediaSession?.isActive = false
+            mediaSession?.release()
+        }
+        mediaSession = null
+    }
+
     override fun onPause() {
         scheduleCookieFlush()
         val inPip = isInPictureInPictureMode
-        if (!inPip && !ReVancedEngine.getSettings(this).backgroundPlayEnabled && ::webView.isInitialized) {
+        val bgEnabled = ReVancedEngine.getSettings(this).backgroundPlayEnabled
+        if (bgEnabled && (inPip || isWebVideoPlaying)) {
+            if (::webView.isInitialized) {
+                runCatching { webView.resumeTimers() }
+            }
+            updateMediaSessionPlaybackState(playing = isWebVideoPlaying)
+        } else if (!inPip && !bgEnabled && ::webView.isInitialized) {
             webView.onPause()
         }
         super.onPause()
@@ -3555,6 +3660,10 @@ class YouTubeActivity : AppCompatActivity() {
         super.onResume()
         if (::webView.isInitialized) {
             webView.onResume()
+            webView.resumeTimers()
+        }
+        if (isWebVideoPlaying) {
+            updateMediaSessionPlaybackState(playing = true)
         }
         if (::btnAdBlock.isInitialized) {
             refreshAdBlockPill()
@@ -3562,6 +3671,7 @@ class YouTubeActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        releaseMediaSession()
         mainHandler.removeCallbacksAndMessages(null)
         if (::gestureHudPill.isInitialized) {
             gestureHudPill.removeCallbacks(hideHudRunnable)
@@ -3874,11 +3984,31 @@ class YouTubeActivity : AppCompatActivity() {
                 "}catch(e){}})();"
         }
 
-        private const val BG_PLAY_JS =
+        internal const val BG_PLAY_JS =
             "(function(){try{if(window.__tbBgPlay)return;window.__tbBgPlay=true;" +
                 "Object.defineProperty(document,'hidden',{get:function(){return false;},configurable:true});" +
                 "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';},configurable:true});" +
-                "document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation();},true);" +
+                "try{Object.defineProperty(document,'webkitHidden',{get:function(){return false;},configurable:true});}catch(_){}" +
+                "try{Object.defineProperty(document,'webkitVisibilityState',{get:function(){return 'visible';},configurable:true});}catch(_){}" +
+                "var stopVis=function(e){e.stopImmediatePropagation();};" +
+                "document.addEventListener('visibilitychange',stopVis,true);" +
+                "document.addEventListener('webkitvisibilitychange',stopVis,true);" +
+                "function reportState(playing){try{if(window.TbStreamSniffer&&window.TbStreamSniffer.onPlaybackStateChanged){window.TbStreamSniffer.onPlaybackStateChanged(!!playing,document.title||'');}}catch(_){}}" +
+                "function bindVideo(){var v=document.querySelector('video');if(!v||v.__tbBgBound)return;v.__tbBgBound=true;" +
+                "v.addEventListener('play',function(){reportState(true);},true);" +
+                "v.addEventListener('pause',function(){reportState(false);},true);" +
+                "v.addEventListener('ended',function(){reportState(false);},true);" +
+                "if(!v.paused){reportState(true);}}" +
+                "function dismissContinueWatching(){try{" +
+                "var dialogs=document.querySelectorAll('yt-confirm-dialog-renderer,ytm-confirm-dialog-renderer,tp-yt-paper-dialog,[role=\"dialog\"]');" +
+                "for(var i=0;i<dialogs.length;i++){var d=dialogs[i];var txt=(d.innerText||d.textContent||'').toLowerCase();" +
+                "if(txt.indexOf('continue watching')!==-1||txt.indexOf('video paused')!==-1){" +
+                "var btns=d.querySelectorAll('button,yt-button-renderer,a,[role=\"button\"]');" +
+                "for(var j=0;j<btns.length;j++){var b=btns[j];var bt=(b.innerText||b.textContent||b.getAttribute('aria-label')||'').trim().toLowerCase();" +
+                "if(bt==='yes'||bt.indexOf('continue')!==-1||bt==='ok'){b.click();var v=document.querySelector('video');if(v&&v.paused){v.play().catch(function(){});}break;}}}}" +
+                "}catch(_){}}" +
+                "bindVideo();" +
+                "window.__tbBgWatchTimer=setInterval(function(){bindVideo();dismissContinueWatching();},1500);" +
                 "}catch(e){}})();"
 
         private const val SPONSORBLOCK_RUNNER_JS =

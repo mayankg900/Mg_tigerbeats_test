@@ -409,12 +409,13 @@ class ConversionService : Service() {
                     wantVideo -> ConversionPriorityMemory.BUCKET_ONLINE_ENGINE_YT_VIDEO
                     else -> ConversionPriorityMemory.BUCKET_ONLINE_ENGINE_YT_AUDIO
                 }
-                // Prioritize the upgraded on-device yt-dlp + PO Token + FFmpeg engine FIRST;
-                // only try Fast Gateway first when explicitly selected in Settings without a PO Token.
-                val engineOrder = resolveEngineOrder(
+                val engineOrder = resolveQuadraEngineOrder(
+                    context = this,
+                    engineBucket = engineBucket,
                     downloadEngineMode = rvSettings.downloadEngineMode,
                     preferYtDlpEngine = rvSettings.preferYtDlpEngine,
-                    hasExplicitPoToken = hasExplicitPoToken
+                    hasExplicitPoToken = hasExplicitPoToken,
+                    isYouTube = (videoId != null)
                 )
 
                 // Fetch YouTube cover artwork asynchronously IN PARALLEL with the media download so it adds 0ms startup delay.
@@ -472,69 +473,92 @@ class ConversionService : Service() {
                     }
                 }
 
+                fun engineDisplayName(engineId: String): String = when (engineId) {
+                    ConversionPriorityMemory.ENGINE_NEWPIPE -> "NewPipe"
+                    ConversionPriorityMemory.ENGINE_YTDLNIS_TURBO -> "YTDLnis Turbo"
+                    ConversionPriorityMemory.ENGINE_SEAL_YTDLP -> "Seal yt-dlp"
+                    else -> "Gateway"
+                }
+
                 fun executeEngine(engineId: String, isPrimary: Boolean): DownloadedMedia {
                     val safeTargetUrl = targetUrl ?: throw IllegalStateException("No target URL provided.")
-                    return if (engineId == ConversionPriorityMemory.ENGINE_SEAL_YTDLP) {
-                        val sealRes = runSealBackupDownload(
-                            safeTargetUrl, wantVideo, quality, proxyUrl, dir,
-                            reason = if (isPrimary) "MGarmac-o Fast Engine" else "Backup Fast Engine",
-                            reqGvsPoToken = reqGvsPoToken,
-                            reqPlayerPoToken = reqPlayerPoToken,
-                            reqVisitorData = reqVisitorData
-                        )
-                        finalizeMedia(sealRes)
-                    } else {
-                        val fast = if (videoId != null) {
-                            downloadFromYouTube(videoId, wantVideo, quality, proxyUrl, dir)
-                        } else {
-                            downloadFromDirectOrHls(safeTargetUrl, wantVideo, quality, proxyUrl, dir)
+                    return when (engineId) {
+                        ConversionPriorityMemory.ENGINE_NEWPIPE -> {
+                            val npRes = downloadFromNewPipe(safeTargetUrl, wantVideo, quality, proxyUrl, dir)
+                            finalizeMedia(npRes)
                         }
-                        finalizeMedia(fast)
+                        ConversionPriorityMemory.ENGINE_YTDLNIS_TURBO -> {
+                            val turboRes = runSealBackupDownload(
+                                safeTargetUrl, wantVideo, quality, proxyUrl, dir,
+                                reason = if (isPrimary) "YTDLnis Turbo Engine" else "Backup YTDLnis Turbo",
+                                reqGvsPoToken = reqGvsPoToken,
+                                reqPlayerPoToken = reqPlayerPoToken,
+                                reqVisitorData = reqVisitorData,
+                                turboMode = true,
+                                targetContainerExt = format
+                            )
+                            finalizeMedia(turboRes)
+                        }
+                        ConversionPriorityMemory.ENGINE_SEAL_YTDLP -> {
+                            val sealRes = runSealBackupDownload(
+                                safeTargetUrl, wantVideo, quality, proxyUrl, dir,
+                                reason = if (isPrimary) "MGarmac-o Fast Engine" else "Backup Fast Engine",
+                                reqGvsPoToken = reqGvsPoToken,
+                                reqPlayerPoToken = reqPlayerPoToken,
+                                reqVisitorData = reqVisitorData,
+                                turboMode = false,
+                                targetContainerExt = format
+                            )
+                            finalizeMedia(sealRes)
+                        }
+                        else -> {
+                            val fast = if (videoId != null) {
+                                downloadFromYouTube(videoId, wantVideo, quality, proxyUrl, dir)
+                            } else {
+                                downloadFromDirectOrHls(safeTargetUrl, wantVideo, quality, proxyUrl, dir)
+                            }
+                            finalizeMedia(fast)
+                        }
                     }
                 }
 
-                val firstEngine = engineOrder[0]
-                val secondEngine = engineOrder[1]
                 val downloaded = try {
-                    val res = executeEngine(firstEngine, isPrimary = true)
-                    ConversionPriorityMemory.recordSuccess(this, engineBucket, firstEngine)
-                    res
-                } catch (e: CancelledException) {
-                    throw e
-                } catch (firstErr: Exception) {
-                    if (cancelled.get()) throw CancelledException()
-                    ConversionPriorityMemory.recordFailure(this, engineBucket, firstEngine)
-                    Log.w("TigerBeats", "Primary engine ($firstEngine) failed (${firstErr.message}); switching automatically to $secondEngine")
-                    try {
-                        val res = executeEngine(secondEngine, isPrimary = false)
-                        ConversionPriorityMemory.recordSuccess(this, engineBucket, secondEngine)
-                        res
-                    } catch (e: CancelledException) {
-                        throw e
-                    } catch (secondErr: Exception) {
-                        if (cancelled.get()) throw CancelledException()
-                        ConversionPriorityMemory.recordFailure(this, engineBucket, secondEngine)
-                        // Never silently substitute a third-party mirror track (Saavn/Audius) for an explicit YouTube URL:
-                        // users must receive the exact audio of the requested videoId, or a clear error if YouTube blocked it.
-                        run {
-                            val firstIsFfmpeg = ConversionFailure.classify(firstErr) == ConversionFailure.FFMPEG
-                            val secondIsFfmpeg = ConversionFailure.classify(secondErr) == ConversionFailure.FFMPEG
-                            val firstReason = firstErr.message?.trim().orEmpty().let { if (firstIsFfmpeg) it else it.take(125) }
-                            val secondReason = secondErr.message?.trim().orEmpty().let { if (secondIsFfmpeg) it else it.take(125) }
-                            val combined = if (firstEngine == ConversionPriorityMemory.ENGINE_SEAL_YTDLP) {
-                                if (firstReason.isNotEmpty() && secondReason.isNotEmpty()) "Fast Engine: $firstReason | Gateway: $secondReason"
-                                else firstReason.ifEmpty { secondReason.ifEmpty { "Conversion failed" } }
-                            } else {
-                                if (firstReason.isNotEmpty() && secondReason.isNotEmpty()) "Gateway: $firstReason | Fast Engine: $secondReason"
-                                else firstReason.ifEmpty { secondReason.ifEmpty { "Conversion failed" } }
+                    val failureReasons = ArrayList<Pair<String, Exception>>()
+                    var winner: DownloadedMedia? = null
+                    for ((idx, engineId) in engineOrder.withIndex()) {
+                        checkCancelled()
+                        val engineStartMs = android.os.SystemClock.elapsedRealtime()
+                        try {
+                            val res = executeEngine(engineId, isPrimary = idx == 0)
+                            val elapsedMs = (android.os.SystemClock.elapsedRealtime() - engineStartMs).coerceAtLeast(1L)
+                            ConversionPriorityMemory.recordSuccess(this, engineBucket, engineId, elapsedMs)
+                            winner = res
+                            break
+                        } catch (e: CancelledException) {
+                            throw e
+                        } catch (err: Exception) {
+                            if (cancelled.get()) throw CancelledException()
+                            ConversionPriorityMemory.recordFailure(this, engineBucket, engineId)
+                            failureReasons.add(engineId to err)
+                            val nextId = engineOrder.getOrNull(idx + 1)
+                            if (nextId != null) {
+                                Log.w(
+                                    "TigerBeats",
+                                    "Engine ($engineId) failed (${err.message}); switching automatically to $nextId"
+                                )
                             }
-                            val primaryCause = when {
-                                firstIsFfmpeg -> firstErr
-                                secondIsFfmpeg -> secondErr
-                                else -> firstErr
-                            }
-                            throw IllegalStateException(combined, primaryCause)
                         }
+                    }
+                    winner ?: run {
+                        val combined = failureReasons.joinToString(" | ") { (id, err) ->
+                            val isFfmpeg = ConversionFailure.classify(err) == ConversionFailure.FFMPEG
+                            val msg = err.message?.trim().orEmpty().let { if (isFfmpeg) it else it.take(110) }
+                            "${engineDisplayName(id)}: ${msg.ifEmpty { "failed" }}"
+                        }.ifEmpty { "Conversion failed" }
+                        val primaryCause = failureReasons.firstOrNull {
+                            ConversionFailure.classify(it.second) == ConversionFailure.FFMPEG
+                        }?.second ?: failureReasons.firstOrNull()?.second
+                        throw IllegalStateException(combined, primaryCause)
                     }
                 } finally {
                     coverArtworkFuture?.cancel(true)
@@ -857,7 +881,9 @@ class ConversionService : Service() {
         reason: String,
         reqGvsPoToken: String? = null,
         reqPlayerPoToken: String? = null,
-        reqVisitorData: String? = null
+        reqVisitorData: String? = null,
+        turboMode: Boolean = false,
+        targetContainerExt: String? = null
     ): DownloadedMedia {
         checkCancelled()
         val isYt = MediaLink.extractVideoId(url) != null
@@ -873,7 +899,8 @@ class ConversionService : Service() {
             null
         }
         checkCancelled()
-        update("$reason · Starting yt-dlp…", 6, "running", null, null)
+        val startNote = if (turboMode) "Starting YTDLnis Turbo…" else "Starting yt-dlp…"
+        update("$reason · $startNote", 6, "running", null, null)
         val result = SealYtDlpEngine.downloadWithYtDlp(
             context = this,
             url = url,
@@ -888,7 +915,9 @@ class ConversionService : Service() {
                     update(msg, pct, "running", null, null)
                 }
             },
-            isCancelled = { cancelled.get() }
+            isCancelled = { cancelled.get() },
+            turboMode = turboMode,
+            targetContainerExt = targetContainerExt
         )
         activeYtDlpProcessId = null
         return DownloadedMedia(result.file, result.title, result.mimeType, result.extension)
@@ -900,6 +929,156 @@ class ConversionService : Service() {
         val mimeType: String,
         val extension: String
     )
+
+    private fun downloadFromNewPipe(
+        targetUrl: String,
+        wantVideo: Boolean,
+        quality: Int,
+        proxyUrl: String?,
+        dir: File
+    ): DownloadedMedia {
+        update("Extracting stream via NewPipe Native…", 4, "running", null, null)
+        val extracted = NewPipeExtractorEngine.extractYouTubeMedia(
+            urlOrVideoId = targetUrl,
+            wantVideo = wantVideo,
+            quality = quality,
+            proxyUrl = proxyUrl
+        )
+        val candidate = extracted.resolvedStream
+        val client = YouTubeGatewayClient.buildDownloadClient(proxyUrl)
+        val candidateFile = File(dir, "newpipe_cand.tmp")
+        try {
+            if (candidate.mimeType.contains("mpegurl") || candidate.streamUrl.contains(".m3u8", ignoreCase = true)) {
+                return downloadHlsPlaylist(
+                    client,
+                    candidate.streamUrl,
+                    candidate.userAgent,
+                    candidate.title,
+                    if (wantVideo) quality else 0,
+                    dir,
+                    wantVideo
+                )
+            }
+            if (wantVideo && !candidate.pairedAudioUrl.isNullOrBlank()) {
+                val vidTmp = File(dir, "newpipe_vid.tmp")
+                val audTmp = File(dir, "newpipe_aud.tmp")
+                val pairPool = Executors.newFixedThreadPool(2)
+                try {
+                    val vidFuture = pairPool.submit(Callable {
+                        downloadChunkedOrDirect(
+                            client = client,
+                            rawUrl = candidate.streamUrl,
+                            userAgent = candidate.userAgent,
+                            knownLength = candidate.contentLength,
+                            dest = vidTmp,
+                            label = "HD Video via ${candidate.gatewayName}",
+                            reportProgress = true
+                        )
+                    })
+                    val audFuture = pairPool.submit(Callable {
+                        downloadChunkedOrDirect(
+                            client = client,
+                            rawUrl = candidate.pairedAudioUrl,
+                            userAgent = candidate.userAgent,
+                            knownLength = candidate.pairedAudioContentLength,
+                            dest = audTmp,
+                            label = "Audio via ${candidate.gatewayName}",
+                            reportProgress = false
+                        )
+                    })
+                    val vidWritten = try { vidFuture.get() } catch (e: ExecutionException) { throw (e.cause as? Exception) ?: e }
+                    val audWritten = try { audFuture.get() } catch (e: ExecutionException) { throw (e.cause as? Exception) ?: e }
+                    if (vidWritten >= MIN_VALID_MEDIA_BYTES && audWritten >= MIN_VALID_MEDIA_BYTES) {
+                        val muxedFile = File(dir, "newpipe_hd.mp4")
+                        update("Muxing HD video + audio…", 90, "running", null, null)
+                        val muxStrategies = ConversionPriorityMemory.prioritize(
+                            this,
+                            ConversionPriorityMemory.BUCKET_HD_MUX,
+                            listOf(
+                                ConversionPriorityMemory.MUX_FFMPEG_COPY,
+                                ConversionPriorityMemory.MUX_FFMPEG_VCOPY_AAC,
+                                ConversionPriorityMemory.MUX_NATIVE_MEDIAMUXER
+                            )
+                        ) { it }
+                        var ok = false
+                        for (muxId in muxStrategies) {
+                            checkCancelled()
+                            muxedFile.delete()
+                            val worked = when (muxId) {
+                                ConversionPriorityMemory.MUX_NATIVE_MEDIAMUXER ->
+                                    muxVideoAndAudioNative(vidTmp, audTmp, muxedFile)
+                                else ->
+                                    SealYtDlpEngine.runFfmpegMuxStrategy(
+                                        context = this,
+                                        strategyId = muxId,
+                                        videoFile = vidTmp,
+                                        audioFile = audTmp,
+                                        outputFile = muxedFile,
+                                        title = candidate.title,
+                                        isCancelled = { cancelled.get() }
+                                    )
+                            }
+                            val verifiedOk = worked && VideoIntegrityVerifier.verifyVideoFile(muxedFile, requireAudio = true).valid
+                            if (verifiedOk) {
+                                ConversionPriorityMemory.recordSuccess(this, ConversionPriorityMemory.BUCKET_HD_MUX, muxId)
+                                ok = true
+                                break
+                            } else {
+                                muxedFile.delete()
+                                if (!cancelled.get()) {
+                                    ConversionPriorityMemory.recordFailure(this, ConversionPriorityMemory.BUCKET_HD_MUX, muxId)
+                                }
+                            }
+                        }
+                        if (ok) {
+                            return DownloadedMedia(muxedFile, candidate.title, "video/mp4", "mp4")
+                        }
+                    }
+                    throw IllegalStateException("NewPipe HD mux unavailable.")
+                } finally {
+                    pairPool.shutdownNow()
+                    vidTmp.delete()
+                    audTmp.delete()
+                }
+            }
+
+            val totalWritten = downloadChunkedOrDirect(
+                client = client,
+                rawUrl = candidate.streamUrl,
+                userAgent = candidate.userAgent,
+                knownLength = candidate.contentLength,
+                dest = candidateFile,
+                label = "Turbo download via ${candidate.gatewayName}"
+            )
+            if (totalWritten >= MIN_VALID_MEDIA_BYTES) {
+                val ext = when {
+                    wantVideo -> "mp4"
+                    candidate.mimeType.contains("webm") -> "webm"
+                    candidate.mimeType.contains("ogg") || candidate.mimeType.contains("opus") -> "ogg"
+                    else -> "m4a"
+                }
+                val finalFile = File(dir, "newpipe_verified.$ext")
+                if (!candidateFile.renameTo(finalFile)) {
+                    candidateFile.copyTo(finalFile, overwrite = true)
+                    candidateFile.delete()
+                }
+                if (wantVideo) {
+                    val report = VideoIntegrityVerifier.verifyVideoFile(finalFile, requireAudio = true)
+                    if (!report.valid) {
+                        finalFile.delete()
+                        throw IllegalStateException(
+                            "NewPipe stream failed video verification (${report.errorReason ?: "invalid stream"})"
+                        )
+                    }
+                }
+                val mime = if (wantVideo) "video/mp4" else candidate.mimeType
+                return DownloadedMedia(finalFile, candidate.title, mime, ext)
+            }
+            throw IllegalStateException("NewPipe stream returned insufficient data.")
+        } finally {
+            candidateFile.delete()
+        }
+    }
 
     private fun downloadFromYouTube(
         videoId: String,
@@ -2275,6 +2454,50 @@ class ConversionService : Service() {
                     ConversionPriorityMemory.ENGINE_FAST_GATEWAY
                 )
             }
+        }
+
+        /**
+         * Resolves Quadra-Engine routing order across all 4 engines:
+         * - Engine 1: `newpipe_extractor` (sub-second pure-Kotlin extractor)
+         * - Engine 2: `ytdlnis_turbo` (YTDLnis-style 8-fragment Turbo yt-dlp profile)
+         * - Engine 3: `seal_ytdlp` (Seal yt-dlp Nightly)
+         * - Engine 4: `fast_gateway` (multi-client InnerTube/Piped/Invidious fallback)
+         * Ranked dynamically by [ConversionPriorityMemory] success-history weighted scoring.
+         */
+        internal fun resolveQuadraEngineOrder(
+            context: Context?,
+            engineBucket: String,
+            downloadEngineMode: String,
+            preferYtDlpEngine: Boolean,
+            hasExplicitPoToken: Boolean = false,
+            isYouTube: Boolean = true
+        ): List<String> {
+            val defaults = when {
+                !isYouTube -> listOf(
+                    ConversionPriorityMemory.ENGINE_YTDLNIS_TURBO,
+                    ConversionPriorityMemory.ENGINE_SEAL_YTDLP,
+                    ConversionPriorityMemory.ENGINE_FAST_GATEWAY
+                )
+                hasExplicitPoToken -> listOf(
+                    ConversionPriorityMemory.ENGINE_YTDLNIS_TURBO,
+                    ConversionPriorityMemory.ENGINE_SEAL_YTDLP,
+                    ConversionPriorityMemory.ENGINE_NEWPIPE,
+                    ConversionPriorityMemory.ENGINE_FAST_GATEWAY
+                )
+                !preferYtDlpEngine && downloadEngineMode == ReVancedEngine.ENGINE_GATEWAY_FAST -> listOf(
+                    ConversionPriorityMemory.ENGINE_FAST_GATEWAY,
+                    ConversionPriorityMemory.ENGINE_NEWPIPE,
+                    ConversionPriorityMemory.ENGINE_YTDLNIS_TURBO,
+                    ConversionPriorityMemory.ENGINE_SEAL_YTDLP
+                )
+                else -> listOf(
+                    ConversionPriorityMemory.ENGINE_NEWPIPE,
+                    ConversionPriorityMemory.ENGINE_YTDLNIS_TURBO,
+                    ConversionPriorityMemory.ENGINE_SEAL_YTDLP,
+                    ConversionPriorityMemory.ENGINE_FAST_GATEWAY
+                )
+            }
+            return ConversionPriorityMemory.prioritize(context, engineBucket, defaults) { it }
         }
 
         fun computeRemainingRanges(

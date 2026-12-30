@@ -20,8 +20,8 @@ android {
     applicationId = "com.aistudio.tigerbeats.armaco"
     minSdk = 24
     targetSdk = 36
-    versionCode = 2
-    versionName = "1.0.0"
+    versionCode = 3
+    versionName = "1.1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk {
@@ -108,6 +108,7 @@ android {
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
+    isCoreLibraryDesugaringEnabled = true
   }
   buildFeatures {
     buildConfig = true
@@ -203,6 +204,8 @@ dependencies {
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
+  coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+  implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.2")
   implementation(libs.youtubedl.library)
   implementation(libs.youtubedl.ffmpeg)
   implementation(libs.androidx.media3.exoplayer)

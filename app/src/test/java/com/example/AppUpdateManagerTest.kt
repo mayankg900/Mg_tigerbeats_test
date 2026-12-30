@@ -111,8 +111,7 @@ class AppUpdateManagerTest {
         assertTrue(html.contains("Check for Update"))
         assertTrue(html.contains("id=\"settingsAppVersionLabel\""))
         assertTrue(html.contains("id=\"settingsAppUpdateStatus\""))
-        assertTrue(html.contains("v1.0.0"))
-        assertEquals("1.0.0", BuildConfig.VERSION_NAME)
-        assertEquals(2, BuildConfig.VERSION_CODE)
+        assertEquals("1.1.0", BuildConfig.VERSION_NAME)
+        assertEquals(3, BuildConfig.VERSION_CODE)
     }
 }

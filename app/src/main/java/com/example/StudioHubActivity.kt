@@ -1039,7 +1039,7 @@ private fun EngineHealthTab(
         updateNote = "Checking latest yt-dlp release…"
         scope.launch {
             val res = withContext(Dispatchers.IO) {
-                SealYtDlpEngine.updateYtDlp(ctx, preferNightly = false, escalateToNightlyIfUpToDate = true)
+                SealYtDlpEngine.updateYtDlp(ctx, preferNightly = true, escalateToNightlyIfUpToDate = false)
             }
             updateNote = res.message
             checks = withContext(Dispatchers.IO) { EngineDiagnosticsHelper.runChecks(ctx) }

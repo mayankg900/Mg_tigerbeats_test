@@ -91,5 +91,6 @@
 -keep class androidx.browser.customtabs.** { *; }
 -keep class com.example.FirebaseAuthManager { *; }
 
-
-
+# NewPipeExtractor v0.27.2 (Engine 1 native YouTube extractor)
+-keep class org.schabi.newpipe.** { *; }
+-keep class com.example.NewPipeExtractorEngine { *; }
