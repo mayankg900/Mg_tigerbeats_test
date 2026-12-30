@@ -1,0 +1,118 @@
+package com.example
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class AppUpdateManagerTest {
+
+    @Test
+    fun `compareSemVer compares semantic versions numerically and handles prefixes`() {
+        assertEquals(0, AppUpdateManager.compareSemVer("1.0.0", "v1.0.0"))
+        assertTrue(AppUpdateManager.compareSemVer("1.0.0", "v1.0.1") < 0)
+        assertTrue(AppUpdateManager.compareSemVer("1.0.0", "v1.1.0") < 0)
+        assertTrue(AppUpdateManager.compareSemVer("1.0.0", "v2.0.0") < 0)
+        assertTrue(AppUpdateManager.compareSemVer("1.2.0", "v1.10.0") < 0)
+        assertTrue(AppUpdateManager.compareSemVer("1.0.0", "v0.9.9") > 0)
+        assertTrue(AppUpdateManager.compareSemVer("0.1", "v1.0.0") < 0)
+        assertTrue(AppUpdateManager.compareSemVer("1.0.0-beta.1", "v1.0.0") < 0)
+        assertTrue(AppUpdateManager.compareSemVer("1.0.0", "v1.0.0-beta.1") > 0)
+    }
+
+    @Test
+    fun `parseReleaseJson detects newer apk release and ignores older or missing assets`() {
+        val newerJson = """
+            {
+              "tag_name": "v1.0.1",
+              "name": "TigerBeats Studio v1.0.1",
+              "body": "Bug fixes and performance improvements.",
+              "html_url": "https://github.com/mayankg900/Mg_tigerbeats_test/releases/tag/v1.0.1",
+              "draft": false,
+              "prerelease": false,
+              "assets": [
+                {
+                  "name": "checksums.txt",
+                  "browser_download_url": "https://github.com/mayankg900/Mg_tigerbeats_test/releases/download/v1.0.1/checksums.txt",
+                  "size": 128
+                },
+                {
+                  "name": "TigerBeats-Studio-v1.0.1.apk",
+                  "browser_download_url": "https://github.com/mayankg900/Mg_tigerbeats_test/releases/download/v1.0.1/TigerBeats-Studio-v1.0.1.apk",
+                  "size": 85000000
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val newer = AppUpdateManager.parseReleaseJson(newerJson, currentVersion = "1.0.0", currentVersionCode = 2)
+            .getOrThrow()
+        assertTrue(newer.hasUpdate)
+        assertEquals("v1.0.1", newer.tagName)
+        assertEquals("1.0.1", newer.latestVersion)
+        assertEquals("TigerBeats-Studio-v1.0.1.apk", newer.apkName)
+        assertEquals(85000000L, newer.apkSizeBytes)
+
+        val same = AppUpdateManager.parseReleaseJson(newerJson, currentVersion = "1.0.1", currentVersionCode = 3)
+            .getOrThrow()
+        assertFalse(same.hasUpdate)
+
+        val noApkJson = """
+            {
+              "tag_name": "v1.2.0",
+              "name": "TigerBeats Studio v1.2.0",
+              "draft": false,
+              "prerelease": false,
+              "assets": []
+            }
+        """.trimIndent()
+        val noApk = AppUpdateManager.parseReleaseJson(noApkJson, currentVersion = "1.0.0", currentVersionCode = 2)
+            .getOrThrow()
+        assertFalse(noApk.hasUpdate)
+    }
+
+    @Test
+    fun `isSafeGitHubAssetUrl allows only trusted https GitHub hosts`() {
+        assertTrue(AppUpdateManager.isSafeGitHubAssetUrl("https://github.com/mayankg900/Mg_tigerbeats_test/releases/download/v1.0.0/TigerBeats-Studio-v1.0.0.apk"))
+        assertTrue(AppUpdateManager.isSafeGitHubAssetUrl("https://objects.githubusercontent.com/github-production-release-asset/12345"))
+        assertTrue(AppUpdateManager.isSafeGitHubAssetUrl("https://release-assets.githubusercontent.com/github-production-release-asset/12345"))
+        assertFalse(AppUpdateManager.isSafeGitHubAssetUrl("http://github.com/mayankg900/Mg_tigerbeats_test/releases/download/v1.0.0/app.apk"))
+        assertFalse(AppUpdateManager.isSafeGitHubAssetUrl("https://evil.example/TigerBeats-Studio-v1.0.0.apk"))
+        assertFalse(AppUpdateManager.isSafeGitHubAssetUrl("https://github.com.evil.example/app.apk"))
+        assertFalse(AppUpdateManager.isSafeGitHubAssetUrl("https://user:pass@github.com/app.apk"))
+    }
+
+    @Test
+    fun `sanitizeApkFileName and zip header check protect installer pipeline`() {
+        assertEquals(
+            "TigerBeats-Studio-v1.0.0.apk",
+            AppUpdateManager.sanitizeApkFileName("../../TigerBeats-Studio-v1.0.0.apk", "v1.0.0")
+        )
+        assertEquals(
+            "TigerBeats-Studio-v1.0.1.apk",
+            AppUpdateManager.sanitizeApkFileName("bad.txt", "v1.0.1")
+        )
+        assertTrue(AppUpdateManager.hasZipApkHeader(byteArrayOf(0x50, 0x4B, 0x03, 0x04), 4))
+        assertFalse(AppUpdateManager.hasZipApkHeader(byteArrayOf('<'.code.toByte(), 'h'.code.toByte(), 't'.code.toByte(), 'm'.code.toByte()), 4))
+    }
+
+    @Test
+    fun `settingsModal exposes Check for Update row and installed version v1_0_0`() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val html = ctx.assets.open("index.html").bufferedReader().use { it.readText() }
+        assertTrue(html.contains("id=\"btnSettingsCheckUpdate\""))
+        assertTrue(html.contains("Check for Update"))
+        assertTrue(html.contains("id=\"settingsAppVersionLabel\""))
+        assertTrue(html.contains("id=\"settingsAppUpdateStatus\""))
+        assertTrue(html.contains("v1.0.0"))
+        assertEquals("1.0.0", BuildConfig.VERSION_NAME)
+        assertEquals(2, BuildConfig.VERSION_CODE)
+    }
+}

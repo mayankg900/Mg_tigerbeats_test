@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -53,6 +53,19 @@ jobs:
           gradle-version: 9.3.1
           cache-read-only: false
 
+      - name: Read app version
+        id: version
+        shell: bash
+        run: |
+          VERSION="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          if [ -z "$VERSION" ]; then
+            echo "::error::Could not extract versionName from app/build.gradle.kts"
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Detected TigerBeats Studio version: v${VERSION}"
+
       - name: Prepare debug keystore and env defaults
         shell: bash
         run: |
@@ -67,16 +80,13 @@ jobs:
           fi
           if [ -f debug.keystore ]; then
             if ! keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey > /dev/null 2>&1; then
-              echo "Decoded debug.keystore invalid; regenerating fallback debug keystore."
-              rm -f debug.keystore
+              echo "::error::Root debug.keystore is invalid or corrupted! Refusing to regenerate an ephemeral keystore."
+              exit 1
             fi
           fi
           if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v -keystore debug.keystore -storepass android \
-              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
-              -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-            KEYSTORE_SOURCE="ephemeral-generated"
-            echo "::warning::Generated a temporary debug.keystore! Google Sign-In will fail unless you commit debug.keystore.base64 or set the DEBUG_KEYSTORE_BASE64 repo secret."
+            echo "::error::Permanent root debug.keystore is missing! Refusing to generate an ephemeral keystore because that breaks conflict-less APK updates."
+            exit 1
           fi
           echo "KEYSTORE_SOURCE=$KEYSTORE_SOURCE" >> "$GITHUB_ENV"
           if [ ! -f .env ] && [ -f .env.example ]; then
@@ -135,6 +145,7 @@ jobs:
             echo "| Field | Value |"
             echo "| --- | --- |"
             echo "| Package Name | \`com.aistudio.tigerbeats.armaco\` |"
+            echo "| Version | \`${{ steps.version.outputs.tag }}\` |"
             echo "| Keystore Source | \`${KEYSTORE_SOURCE:-unknown}\` |"
             echo "| google-services.json | \`${GS_STATUS:-unknown}\` |"
             echo "| **APK Signing SHA-1** | \`$SHA1\` |"
@@ -143,11 +154,14 @@ jobs:
               echo ""
               echo "> **Warning:** \`app/google-services.json\` was missing during this build. Add the \`GOOGLE_SERVICES_JSON\` repository secret in GitHub Settings -> Secrets and variables -> Actions for Google Sign-In to work."
             fi
-            if [ "${KEYSTORE_SOURCE:-}" = "ephemeral-generated" ]; then
-              echo ""
-              echo "> **Warning:** This build generated a random temporary keystore. Commit \`debug.keystore.base64\` or add the \`DEBUG_KEYSTORE_BASE64\` GitHub secret so the APK SHA-1 matches Firebase."
-            fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Stage versioned APK
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/TigerBeats-Studio-v${{ steps.version.outputs.version }}.apk"
+          ls -lh "dist/TigerBeats-Studio-v${{ steps.version.outputs.version }}.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -155,3 +169,15 @@ jobs:
           name: TigerBeats-Studio-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: TigerBeats Studio ${{ steps.version.outputs.tag }}
+          make_latest: "true"
+          draft: false
+          prerelease: false
+          files: dist/TigerBeats-Studio-v${{ steps.version.outputs.version }}.apk
+          generate_release_notes: true

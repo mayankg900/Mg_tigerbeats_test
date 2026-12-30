@@ -3677,7 +3677,18 @@ html.low-ram-guard *::after {
         <section class="tb-settings-section">
           <div class="tb-settings-sec-head">
             <span class="tb-settings-sec-title" data-i18n="sec_about_privacy">Privacy &amp; Guide</span>
-            <span class="tb-settings-sec-pill mono">v0.1</span>
+            <span id="settingsAppVersionPill" class="tb-settings-sec-pill mono">v1.0.0</span>
+          </div>
+          <div class="tb-settings-subcard flex items-center justify-between gap-3">
+            <div class="min-w-0 flex-1">
+              <div class="tb-settings-row-label flex items-center gap-2">
+                <span>App Updates</span>
+                <span id="settingsAppVersionLabel" class="tb-settings-sec-pill mono">v1.0.0</span>
+              </div>
+              <p id="settingsAppUpdateStatus" class="tb-settings-row-sub mono" aria-live="polite">Installed v1.0.0 · GitHub Releases</p>
+              <progress id="settingsAppUpdateProgress" class="hidden w-full h-1.5 mt-1.5" max="100" value="0" aria-label="Update download progress"></progress>
+            </div>
+            <button id="btnSettingsCheckUpdate" type="button" class="daw-btn daw-btn-emerald font-bold shrink-0">Check for Update</button>
           </div>
           <div class="grid grid-cols-2 gap-2">
             <button id="btnTogglePrivacyPolicy" type="button" class="daw-btn daw-btn-blue font-bold inline-flex items-center justify-center gap-1.5"><svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-lock"/></svg><span data-i18n="btn_privacy">PRIVACY</span></button>
@@ -10582,6 +10593,7 @@ function openSettings() {
     window.refreshBgPlayControls();
   }
   if (typeof window.syncSettingsHeaderPills === 'function') window.syncSettingsHeaderPills();
+  if (typeof window.syncSettingsAppVersion === 'function') window.syncSettingsAppVersion();
 }
 function closeSettings() { $('settingsModal').classList.add('hidden'); $('settingsModal').classList.remove('flex'); }
 $('btnSettingsPrimary').addEventListener('click', openSettings);
@@ -11615,6 +11627,112 @@ if ($('btnSettingsUpdateEngine')) {
     window.AndroidBridge.updateAndTestSealEngineAsync();
   });
 }
+
+// ==================== GITHUB AUTO-UPDATE (#settingsModal) ====================
+let __tbAppUpdateState = 'idle';
+let __tbAppVersionDisplay = 'v1.0.0';
+function syncSettingsAppVersion() {
+  const pill = $('settingsAppVersionPill');
+  const label = $('settingsAppVersionLabel');
+  const statusEl = $('settingsAppUpdateStatus');
+  try {
+    if (window.AndroidBridge && typeof window.AndroidBridge.getAppVersionInfoJson === 'function') {
+      const info = JSON.parse(window.AndroidBridge.getAppVersionInfoJson() || '{}');
+      if (info && info.displayVersion) {
+        __tbAppVersionDisplay = String(info.displayVersion);
+      }
+      if (pill) pill.textContent = __tbAppVersionDisplay;
+      if (label) label.textContent = __tbAppVersionDisplay;
+      if (statusEl && __tbAppUpdateState === 'idle') {
+        if (info && info.hasDownloadedApk && info.downloadedTag) {
+          __tbAppUpdateState = 'ready_to_install';
+          statusEl.textContent = 'Update ' + String(info.downloadedTag) + ' ready to install';
+          if ($('btnSettingsCheckUpdate')) $('btnSettingsCheckUpdate').textContent = 'Install Update';
+        } else {
+          statusEl.textContent = 'Installed ' + __tbAppVersionDisplay + ' · GitHub Releases';
+        }
+      }
+      return;
+    }
+  } catch (_) {}
+  if (pill) pill.textContent = __tbAppVersionDisplay;
+  if (label) label.textContent = __tbAppVersionDisplay;
+  if (statusEl && __tbAppUpdateState === 'idle') {
+    statusEl.textContent = 'Installed ' + __tbAppVersionDisplay + ' · GitHub Releases';
+  }
+}
+window.syncSettingsAppVersion = syncSettingsAppVersion;
+
+window.__onAppUpdateState = function(payload) {
+  if (!payload || typeof payload !== 'object') return;
+  const state = String(payload.state || 'idle');
+  const message = String(payload.message || '');
+  const progress = Math.max(0, Math.min(100, Number(payload.progress || 0)));
+  __tbAppUpdateState = state;
+  if (payload.displayVersion) {
+    __tbAppVersionDisplay = String(payload.displayVersion);
+    if ($('settingsAppVersionPill')) $('settingsAppVersionPill').textContent = __tbAppVersionDisplay;
+    if ($('settingsAppVersionLabel')) $('settingsAppVersionLabel').textContent = __tbAppVersionDisplay;
+  }
+  const btn = $('btnSettingsCheckUpdate');
+  const statusEl = $('settingsAppUpdateStatus');
+  const progEl = $('settingsAppUpdateProgress');
+  if (statusEl) {
+    statusEl.setAttribute('aria-live', (state === 'checking' || state === 'downloading') ? 'off' : 'polite');
+    if (message) statusEl.textContent = message;
+  }
+  if (progEl) {
+    const showProg = state === 'downloading';
+    progEl.classList.toggle('hidden', !showProg);
+    if (showProg) progEl.value = progress;
+  }
+  if (btn) {
+    if (state === 'checking') {
+      btn.disabled = true;
+      btn.textContent = 'Checking…';
+    } else if (state === 'downloading') {
+      btn.disabled = true;
+      btn.textContent = Math.round(progress) + '%';
+    } else if (state === 'update_available') {
+      btn.disabled = false;
+      btn.textContent = 'Download & Install';
+    } else if (state === 'ready_to_install' || state === 'needs_permission') {
+      btn.disabled = false;
+      btn.textContent = 'Install Update';
+    } else if (state === 'error') {
+      btn.disabled = false;
+      btn.textContent = 'Retry Check';
+    } else {
+      btn.disabled = false;
+      btn.textContent = 'Check for Update';
+    }
+  }
+};
+
+if ($('btnSettingsCheckUpdate')) {
+  $('btnSettingsCheckUpdate').addEventListener('click', () => {
+    const statusEl = $('settingsAppUpdateStatus');
+    if (!window.AndroidBridge) {
+      if (statusEl) statusEl.textContent = 'Update checks run in the installed Android app (' + __tbAppVersionDisplay + ').';
+      return;
+    }
+    if (__tbAppUpdateState === 'update_available' && typeof window.AndroidBridge.downloadAndInstallAppUpdateAsync === 'function') {
+      window.AndroidBridge.downloadAndInstallAppUpdateAsync();
+      return;
+    }
+    if ((__tbAppUpdateState === 'ready_to_install' || __tbAppUpdateState === 'needs_permission') && typeof window.AndroidBridge.installDownloadedAppUpdate === 'function') {
+      window.AndroidBridge.installDownloadedAppUpdate();
+      return;
+    }
+    if (typeof window.AndroidBridge.checkForAppUpdateAsync === 'function') {
+      window.AndroidBridge.checkForAppUpdateAsync();
+    } else if (statusEl) {
+      statusEl.textContent = 'Installed ' + __tbAppVersionDisplay + ' · Updater unavailable in this build.';
+    }
+  });
+}
+syncSettingsAppVersion();
+// ==================== END GITHUB AUTO-UPDATE ====================
 $('studioThemeSelect').addEventListener('change', event => { applyStudioTheme(event.target.value); toast('Studio theme saved on this device.'); });
 if ($('chkAutoMixLocalAudio')) {
   $('chkAutoMixLocalAudio').addEventListener('change', (e) => {

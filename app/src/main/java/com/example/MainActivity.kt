@@ -1109,6 +1109,25 @@ class MainActivity : AppCompatActivity() {
             webView?.evaluateJavascript("if(window.refreshBgPlayControls){window.refreshBgPlayControls();}", null)
         }
         applySystemBarContrast(LiquidThemePalette.currentThemeId(this))
+        val resumedInstall = AppUpdateManager.resumePendingInstallIfPermitted(this)
+        if (resumedInstall != null) {
+            val (state, msg) = when (resumedInstall) {
+                AppUpdateManager.InstallResult.LAUNCHED -> "installing" to "Installer opened."
+                AppUpdateManager.InstallResult.NEEDS_INSTALL_PERMISSION ->
+                    "needs_permission" to "Allow 'Install unknown apps' to continue."
+                AppUpdateManager.InstallResult.MISSING_FILE ->
+                    "error" to "Downloaded APK missing. Tap Check for Update again."
+                AppUpdateManager.InstallResult.FAILED ->
+                    "error" to "Could not open the Android installer."
+            }
+            val payload = AppUpdateManager.stateJson(state = state, message = msg)
+            webView?.post {
+                webView?.evaluateJavascript(
+                    "if(window.__onAppUpdateState){window.__onAppUpdateState(JSON.parse(${JSONObject.quote(payload)}));}",
+                    null
+                )
+            }
+        }
         val bgAllowed = BackgroundPlayCardController.isBackgroundPlayEnabled(this)
         updateWebViewRendererPriority(
             keepAliveInBackground = bgAllowed && (webAudioActive || (roundDiscYouTube?.isPlaying() == true))
@@ -4094,6 +4113,161 @@ class MainActivity : AppCompatActivity() {
         fun closeRoundDiscYouTube() {
             if (!isTrustedBridgeCall()) return
             roundDiscYouTube?.close()
+        }
+
+        private fun emitAppUpdateState(payloadJson: String) {
+            if (isFinishing || isDestroyed) return
+            val js = "if(window.__onAppUpdateState){window.__onAppUpdateState(JSON.parse(${JSONObject.quote(payloadJson)}));}"
+            webView?.post { webView?.evaluateJavascript(js, null) }
+        }
+
+        @JavascriptInterface
+        fun getAppVersionInfoJson(): String =
+            if (isTrustedBridgeCall()) AppUpdateManager.versionInfoJson() else "{}"
+
+        @JavascriptInterface
+        fun checkForAppUpdateAsync(): Boolean {
+            if (!isTrustedBridgeCall()) return false
+            emitAppUpdateState(AppUpdateManager.stateJson("checking", "Checking GitHub Releases…"))
+            lifecycleScope.launch(Dispatchers.IO) {
+                when (val result = AppUpdateManager.checkForUpdate()) {
+                    is AppUpdateManager.CheckResult.Success -> {
+                        val info = result.info
+                        val curLabel = AppUpdateManager.formatDisplayVersion(info.currentVersion)
+                        val alreadyDownloaded =
+                            info.hasUpdate && AppUpdateManager.hasDownloadedUpdateFor(info.tagName)
+                        val (state, msg) = when {
+                            alreadyDownloaded ->
+                                "ready_to_install" to "Update ${info.tagName} downloaded · Ready to install"
+                            info.hasUpdate ->
+                                "update_available" to "New update available: ${info.tagName} (installed $curLabel)"
+                            else ->
+                                "up_to_date" to "You're up to date ($curLabel)"
+                        }
+                        emitAppUpdateState(AppUpdateManager.stateJson(state, msg, info = info))
+                    }
+                    is AppUpdateManager.CheckResult.Error -> {
+                        emitAppUpdateState(
+                            AppUpdateManager.stateJson(
+                                state = "error",
+                                message = result.message,
+                                info = null
+                            )
+                        )
+                    }
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun downloadAndInstallAppUpdateAsync(): Boolean {
+            if (!isTrustedBridgeCall()) return false
+            val cached = AppUpdateManager.getCachedUpdate()
+            if (cached == null || !cached.hasUpdate) {
+                emitAppUpdateState(AppUpdateManager.stateJson("error", "Check for updates first."))
+                return false
+            }
+            emitAppUpdateState(
+                AppUpdateManager.stateJson("downloading", "Downloading ${cached.tagName}… 0%", 0, cached)
+            )
+            lifecycleScope.launch(Dispatchers.IO) {
+                val res = AppUpdateManager.downloadLatestApk(this@MainActivity) { pct, _, _ ->
+                    emitAppUpdateState(
+                        AppUpdateManager.stateJson(
+                            state = "downloading",
+                            message = "Downloading ${cached.tagName}… $pct%",
+                            progress = pct,
+                            info = cached
+                        )
+                    )
+                }
+                res.fold(
+                    onSuccess = { apkFile ->
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            when (AppUpdateManager.launchApkInstaller(this@MainActivity, apkFile)) {
+                                AppUpdateManager.InstallResult.LAUNCHED -> emitAppUpdateState(
+                                    AppUpdateManager.stateJson(
+                                        state = "ready_to_install",
+                                        message = "Installer opened for ${cached.tagName}.",
+                                        progress = 100,
+                                        info = cached
+                                    )
+                                )
+                                AppUpdateManager.InstallResult.NEEDS_INSTALL_PERMISSION -> emitAppUpdateState(
+                                    AppUpdateManager.stateJson(
+                                        state = "needs_permission",
+                                        message = "Allow 'Install unknown apps' to install ${cached.tagName}.",
+                                        progress = 100,
+                                        info = cached
+                                    )
+                                )
+                                AppUpdateManager.InstallResult.MISSING_FILE -> emitAppUpdateState(
+                                    AppUpdateManager.stateJson("error", "Downloaded APK file is missing.", info = cached)
+                                )
+                                AppUpdateManager.InstallResult.FAILED -> emitAppUpdateState(
+                                    AppUpdateManager.stateJson("error", "Could not open Android installer.", info = cached)
+                                )
+                            }
+                        }
+                    },
+                    onFailure = { err ->
+                        emitAppUpdateState(
+                            AppUpdateManager.stateJson(
+                                state = "error",
+                                message = err.message ?: "Failed to download APK update.",
+                                info = cached
+                            )
+                        )
+                    }
+                )
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun installDownloadedAppUpdate(): Boolean {
+            if (!isTrustedBridgeCall()) return false
+            val cached = AppUpdateManager.getCachedUpdate()
+            val apk = AppUpdateManager.getDownloadedApkFile() ?: run {
+                emitAppUpdateState(AppUpdateManager.stateJson("error", "No downloaded update APK found.", info = cached))
+                return false
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                when (AppUpdateManager.launchApkInstaller(this@MainActivity, apk)) {
+                    AppUpdateManager.InstallResult.LAUNCHED -> emitAppUpdateState(
+                        AppUpdateManager.stateJson("ready_to_install", "Installer opened.", 100, cached)
+                    )
+                    AppUpdateManager.InstallResult.NEEDS_INSTALL_PERMISSION -> emitAppUpdateState(
+                        AppUpdateManager.stateJson(
+                            "needs_permission",
+                            "Allow 'Install unknown apps' to install update.",
+                            100,
+                            cached
+                        )
+                    )
+                    AppUpdateManager.InstallResult.MISSING_FILE -> emitAppUpdateState(
+                        AppUpdateManager.stateJson("error", "Downloaded APK file is missing.", info = cached)
+                    )
+                    AppUpdateManager.InstallResult.FAILED -> emitAppUpdateState(
+                        AppUpdateManager.stateJson("error", "Could not open Android installer.", info = cached)
+                    )
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun openLatestReleasePage(): Boolean {
+            if (!isTrustedBridgeCall()) return false
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    AppUpdateManager.openReleasesPage(this@MainActivity)
+                }
+            }
+            return true
         }
     }
 
