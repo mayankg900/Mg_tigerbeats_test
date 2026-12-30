@@ -596,24 +596,37 @@ class MainActivity : AppCompatActivity() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 if (view != webView) return true
                 playbackPageReady = false
+                studioFirstPaintSeen = false
                 lastObservedMainFrameUrl = null
                 rendererRecoveredLowMem = true
                 val parent = rootContainer ?: return true
+                val activeSpec = LiquidThemePalette.forContext(this@MainActivity)
                 try {
                     parent.removeView(view)
                     view.destroy()
                 } catch (_: Exception) {}
                 webView = null
-                if (!isFinishing && !isDestroyed && rendererCrashCount < 3) {
-                    rendererCrashCount++
-                    splashOverlay?.showLoadError("Renderer restarted — reloading Studio…")
-                    parent.postDelayed({
-                        if (!isFinishing && !isDestroyed && webView == null) {
-                            val recovered = createAndAttachStudioWebView(parent)
-                            lastObservedMainFrameUrl = STUDIO_PAGE
-                            recovered.loadUrl(STUDIO_PAGE)
-                        }
-                    }, 350L)
+                if (!isFinishing && !isDestroyed) {
+                    if (splashOverlay == null) {
+                        val recoveryOverlay = buildLaunchSplashOverlay(activeSpec)
+                        splashOverlay = recoveryOverlay
+                        splashDismissed = false
+                        parent.addView(recoveryOverlay)
+                        ViewCompat.requestApplyInsets(parent)
+                    }
+                    if (rendererCrashCount < 3) {
+                        rendererCrashCount++
+                        splashOverlay?.showLoadError("Renderer restarted — reloading Studio…")
+                        parent.postDelayed({
+                            if (!isFinishing && !isDestroyed && webView == null) {
+                                val recovered = createAndAttachStudioWebView(parent, activeSpec.windowBgColor)
+                                lastObservedMainFrameUrl = STUDIO_PAGE
+                                recovered.loadUrl(STUDIO_PAGE)
+                            }
+                        }, 350L)
+                    } else {
+                        splashOverlay?.showLoadError("Renderer stopped repeatedly — tap Retry to reload Studio.")
+                    }
                 }
                 return true
             }
@@ -747,6 +760,7 @@ class MainActivity : AppCompatActivity() {
             themeSpec = spec,
             onSkipRequested = { dismissSplashOverlay(force = true) },
             onRetryRequested = {
+                rendererCrashCount = 0
                 val wv = webView
                 if (wv != null) {
                     playbackPageReady = false

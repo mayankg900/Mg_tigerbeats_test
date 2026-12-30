@@ -130,6 +130,7 @@ jobs:
             GRADLE_CMD="gradle"
           fi
           "$GRADLE_CMD" :app:testDebugUnitTest :app:assembleDebug \
+            -Parm64Only=true \
             --no-daemon \
             --no-configuration-cache \
             --stacktrace \

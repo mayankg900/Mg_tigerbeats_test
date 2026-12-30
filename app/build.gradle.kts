@@ -20,13 +20,19 @@ android {
     applicationId = "com.aistudio.tigerbeats.armaco"
     minSdk = 24
     targetSdk = 36
-    versionCode = 7
-    versionName = "1.1.4"
+    versionCode = 8
+    versionName = "1.2.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    val arm64Only = (project.findProperty("arm64Only")?.toString()?.toBoolean() == true)
     ndk {
-      // Keep 64-bit ARM (all modern Android devices) + 64-bit x86 (emulators), trimming ~92 MB of legacy 32-bit binaries
-      abiFilters += listOf("arm64-v8a", "x86_64")
+      // Phone release builds pass -Parm64Only=true to halve APK size (~75-85 MB); default keeps x86_64 for AI Studio emulators.
+      abiFilters.clear()
+      if (arm64Only) {
+        abiFilters += listOf("arm64-v8a")
+      } else {
+        abiFilters += listOf("arm64-v8a", "x86_64")
+      }
     }
     val localEnvProps = Properties().apply {
       val envFile = rootProject.file(".env")
