@@ -141,13 +141,13 @@ html.light-theme .tb-rose-corner-svg { display: block; }
   justify-content: center;
   gap: 6px;
   flex-wrap: wrap;
-  background: var(--tb-surface-glass);
+  background: linear-gradient(165deg, rgba(10, 16, 28, 0.88) 0%, rgba(8, 13, 24, 0.94) 100%);
   border: 1px solid var(--tb-chrome-dim);
   box-shadow:
     0 12px 28px -12px rgba(0, 0, 0, 0.65),
     inset 0 1px 0 var(--liquid-specular, rgba(255, 255, 255, 0.16));
-  backdrop-filter: blur(var(--tb-stage-blur, 12px));
-  -webkit-backdrop-filter: blur(var(--tb-stage-blur, 12px));
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   transition: border-radius 260ms ease, background 260ms ease, border-color 260ms ease;
 }
 
@@ -306,23 +306,16 @@ html:not(.light-theme) #v01PlayerBrandRow .animate-pulse {
   }
   #v01PlayerActions {
     width: 100%;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scroll-snap-type: x proximity;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-    padding-right: 24px;
-    padding-bottom: 2px;
-    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
-    mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
-  }
-  #v01PlayerActions::-webkit-scrollbar {
-    display: none;
+    flex-wrap: wrap;
+    overflow: visible;
+    padding-right: 0;
+    padding-bottom: 4px;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
   #v01PlayerActions > * {
     flex-shrink: 0;
-    scroll-snap-align: start;
+    max-width: 100%;
   }
 }
 
@@ -346,14 +339,14 @@ html:not(.light-theme) #btnSettingsQuick {
   min-height: 34px;
   padding: 6px 10px !important;
   border-radius: var(--tb-radius-chip) !important;
-  background: rgba(8, 14, 26, 0.74) !important;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: linear-gradient(160deg, rgba(10, 16, 28, 0.88) 0%, rgba(8, 13, 24, 0.94) 100%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   border: 1px solid rgba(186, 214, 248, 0.24) !important;
   color: #E8F1FF !important;
   font-size: 10.5px !important;
   font-weight: 700 !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
   transition: transform 140ms ease, border-radius 240ms ease, border-color 180ms ease, background 180ms ease;
 }
 
@@ -739,7 +732,7 @@ html.obsidian-fury-armaco body::after {
   inset: 0;
   width: 100%;
   height: 100%;
-  z-index: 1;
+  z-index: 0;
   pointer-events: none;
 }
 html.obsidian-fury-armaco #tbLamboAuroraCanvas {
@@ -3837,7 +3830,7 @@ html.obsidian-fury-armaco #v01TimeCur {
 
 .tb-upper-bar-content {
   width: 100%;
-  max-height: 220px;
+  max-height: 320px;
   opacity: 1;
   transform: translateY(0);
   overflow: visible;
@@ -4026,18 +4019,13 @@ html.light-theme .vibe-version-btn .tb-sublogo {
  * Mobile bottom-sheet / centered frosted glass dialog, sticky header,
  * 4 compact category pill tabs, 2-col tool tiles, >=44px touch targets & RTL.
  * ============================================================================ */
-@keyframes tbSettingsSlideUp {
-  0% { opacity: 0; transform: translate3d(0, 38px, 0) scale(0.985); }
-  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
-}
-
 #settingsModal {
   padding: 0 !important;
   align-items: flex-end !important;
   justify-content: center !important;
-  background: rgba(3, 6, 14, 0.72) !important;
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
+  background: rgba(4, 7, 15, 0.82) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 @media (min-width: 640px) {
   #settingsModal {
@@ -4047,26 +4035,33 @@ html.light-theme .vibe-version-btn .tb-sublogo {
 }
 
 #settingsModal > .tb-settings-shell.studio-panel {
-  max-height: 90dvh !important;
+  height: min(88vh, 760px);
+  height: min(88dvh, 760px) !important;
   max-height: 90vh;
+  max-height: 90dvh !important;
   width: 100% !important;
   max-width: 640px !important;
+  min-height: 0 !important;
   padding: 0 !important;
   margin: 0 !important;
   overflow: hidden !important;
   display: flex !important;
   flex-direction: column !important;
+  box-sizing: border-box !important;
+  transform: none !important;
+  animation: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
   border-radius: 26px 26px 0 0 !important;
   background:
-    radial-gradient(ellipse 85% 32% at 50% 0%, rgba(var(--tb-accent-rgb, 56, 189, 248), 0.20), transparent 68%),
-    linear-gradient(170deg, rgba(12, 18, 32, 0.90) 0%, rgba(7, 11, 22, 0.94) 100%) !important;
+    radial-gradient(ellipse 85% 32% at 50% 0%, rgba(var(--tb-accent-rgb, 56, 189, 248), 0.18), transparent 68%),
+    linear-gradient(170deg, rgba(10, 16, 28, 0.92) 0%, rgba(7, 11, 22, 0.96) 100%) !important;
   border: 1px solid rgba(255, 255, 255, 0.14) !important;
   border-top: 1px solid rgba(var(--tb-accent-rgb, 56, 189, 248), 0.72) !important;
   box-shadow:
     0 -12px 48px rgba(0, 0, 0, 0.68),
     0 24px 64px rgba(0, 0, 0, 0.85),
     inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
-  animation: tbSettingsSlideUp 280ms cubic-bezier(0.2, 0.0, 0.0, 1.0) both;
 }
 @media (min-width: 640px) {
   #settingsModal > .tb-settings-shell.studio-panel {
@@ -4074,26 +4069,32 @@ html.light-theme .vibe-version-btn .tb-sublogo {
   }
 }
 
-/* Sticky Frosted Header */
+/* GPU-Safe Solid-Glass Header (no sticky + backdrop-filter corruption) */
 #settingsModal .tb-settings-header {
-  position: sticky;
-  top: 0;
+  position: relative !important;
+  top: auto !important;
+  flex-shrink: 0 !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
   z-index: 6;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 12px 14px;
-  background: rgba(10, 16, 28, 0.78);
-  -webkit-backdrop-filter: blur(22px) saturate(140%);
-  backdrop-filter: blur(22px) saturate(140%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  gap: 8px;
+  padding: 12px;
+  background: linear-gradient(180deg, rgba(10, 16, 28, 0.94) 0%, rgba(10, 16, 28, 0.88) 100%);
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
 }
 #settingsModal .tb-settings-head-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
 }
 #settingsModal .tb-settings-logo {
   width: 38px;
@@ -4115,16 +4116,19 @@ html.light-theme .vibe-version-btn .tb-sublogo {
 }
 #settingsModal .tb-settings-title {
   margin: 0;
-  font-size: 16px;
+  font-size: clamp(14px, 4.1vw, 16px);
   font-weight: 800;
   line-height: 1.2;
   letter-spacing: 0.02em;
   color: #F8FAFC;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #settingsModal .tb-settings-head-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
 }
 #settingsModal .tb-settings-status-pills {
@@ -4132,7 +4136,7 @@ html.light-theme .vibe-version-btn .tb-sublogo {
   align-items: center;
   gap: 5px;
 }
-@media (min-width: 400px) {
+@media (min-width: 480px) {
   #settingsModal .tb-settings-status-pills {
     display: inline-flex;
   }
@@ -4157,6 +4161,7 @@ html.light-theme .vibe-version-btn .tb-sublogo {
   height: 44px;
   min-width: 44px;
   min-height: 44px;
+  flex-shrink: 0;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -4182,10 +4187,12 @@ html.light-theme .vibe-version-btn .tb-sublogo {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
   padding: 10px 12px;
   overflow-x: auto;
   scrollbar-width: none;
-  background: rgba(8, 13, 24, 0.62);
+  background: rgba(10, 16, 28, 0.90);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   flex-shrink: 0;
 }
@@ -4216,8 +4223,13 @@ html.light-theme .vibe-version-btn .tb-sublogo {
 
 /* Scrollable Pane Container */
 #settingsModal .tb-settings-body {
-  flex: 1 1 auto;
-  overflow-y: auto;
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   padding: 12px;
   padding-bottom: max(18px, env(safe-area-inset-bottom));
@@ -4226,22 +4238,25 @@ html.light-theme .vibe-version-btn .tb-sublogo {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 #settingsModal .tb-settings-pane.hidden {
   display: none !important;
 }
 
-/* Frosted Glass Cards (12–14px padding, hairline dividers) */
+/* GPU-Safe Translucent Glass Cards (12–14px padding, hairline dividers) */
 #settingsModal .tb-settings-section {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 13px 14px;
   border-radius: 18px;
-  background: rgba(10, 16, 28, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: linear-gradient(165deg, rgba(10, 16, 28, 0.88) 0%, rgba(10, 16, 28, 0.94) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-top: 1px solid rgba(var(--tb-accent-rgb, 56, 189, 248), 0.34);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 8px 24px rgba(0, 0, 0, 0.36);
 }
 #settingsModal .tb-settings-sec-head {
   display: flex;
@@ -4271,8 +4286,9 @@ html.light-theme .vibe-version-btn .tb-sublogo {
 #settingsModal .tb-settings-subcard {
   padding: 12px 13px;
   border-radius: 14px;
-  background: rgba(15, 23, 42, 0.56);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(10, 16, 28, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 #settingsModal .tb-settings-row {
   display: flex;
@@ -4815,9 +4831,9 @@ html.light-theme #v01MiniPlayer.tb-mini-pill {
   pointer-events: auto !important;
   background:
     radial-gradient(ellipse 80% 100% at 15% 0%, rgba(var(--accent-rgb), 0.20), transparent 60%),
-    linear-gradient(155deg, rgba(16, 22, 38, 0.82) 0%, rgba(8, 11, 22, 0.88) 100%) !important;
-  backdrop-filter: blur(12px) saturate(165%) !important;
-  -webkit-backdrop-filter: blur(12px) saturate(165%) !important;
+    linear-gradient(155deg, rgba(10, 16, 28, 0.90) 0%, rgba(8, 11, 22, 0.94) 100%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   border: 1px solid rgba(var(--accent-rgb), 0.38) !important;
   border-top-color: rgba(255, 255, 255, 0.28) !important;
   box-shadow:
@@ -5555,6 +5571,183 @@ html.android7-gpu-guard .tb-hub-overlay {
   -webkit-backdrop-filter: none !important;
   background: rgba(6, 9, 18, 0.96) !important;
 }
+
+/* ============================================================================
+ * v1.1.1 ANDROID WEBVIEW GPU TILE-SAFE OVERRIDE & DOCK/STACKING FIX
+ * Loads last with ID specificity so nested backdrop-filter never corrupts
+ * Skia GPU tiles across any of the 5 themes or custom theme overrides.
+ * ============================================================================ */
+html #settingsModal,
+html #settingsModal *,
+html #settingsModal *::before,
+html #settingsModal *::after,
+html #v01Deck,
+html #v01Deck *,
+html #v01ModernGlassCard,
+html #v01ModernGlassCard *,
+html #toasts,
+html #toasts *,
+html .sl-system-prompt,
+html .sl-system-modal-card,
+html #v01PlayerActions,
+html #v01PlayerActions *,
+html #v01UtilityDock,
+html #v01UtilityDock *,
+html #v01MainBottomNav,
+html #v01MainBottomNav *,
+html #v01MiniPlayer,
+html #v01MiniPlayer *,
+html #armacoThemeDock,
+html .armaco-deck-live-pill,
+html .v01-util-pill,
+html #armacoStatsHud,
+html .v01-yt-autodetect-capsule,
+html .tb-lyrics-stage,
+html .tb-upnext-stage,
+html .tb-lyric-line.is-current-lyric,
+html .tb-cinema-icon,
+html .tb-cinema-cta-pill,
+html .tb-hub-overlay {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Ensure crisp GPU-safe translucent dark glass on settings cards, toasts, and pills */
+html #settingsModal .tb-settings-header {
+  background: linear-gradient(180deg, rgba(10, 16, 28, 0.94) 0%, rgba(10, 16, 28, 0.88) 100%) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+}
+html.armaco-gold-theme #settingsModal .tb-settings-header,
+html.armaco-gold-theme #settingsModal .tb-settings-tabs {
+  background: rgba(10, 12, 18, 0.94) !important;
+  border-bottom-color: rgba(235, 194, 88, 0.24) !important;
+}
+html.light-theme #settingsModal .tb-settings-header,
+html.light-theme #settingsModal .tb-settings-tabs {
+  background: rgba(16, 28, 58, 0.94) !important;
+  border-bottom-color: rgba(255, 114, 182, 0.30) !important;
+}
+html #toasts .sl-system-prompt {
+  background: linear-gradient(165deg, rgba(10, 16, 28, 0.90) 0%, rgba(12, 22, 38, 0.88) 50%, rgba(8, 13, 24, 0.94) 100%) !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+html:not(.light-theme) #v01ModernGlassCard {
+  background: linear-gradient(168deg, rgba(10, 16, 28, 0.86) 0%, rgba(8, 13, 24, 0.92) 100%) !important;
+  box-shadow:
+    inset 0 1px 0 var(--liquid-specular, rgba(255, 255, 255, 0.18)),
+    0 14px 32px -18px rgba(0, 0, 0, 0.80) !important;
+}
+html:not(.light-theme) #v01UtilityDock .v01-util-pill {
+  background: linear-gradient(160deg, rgba(10, 16, 28, 0.88) 0%, rgba(8, 13, 24, 0.94) 100%) !important;
+  border-color: rgba(186, 214, 248, 0.24) !important;
+  box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+}
+
+/* Main Deck Visibility & Clean Normal Stacking Context above #tbLamboAuroraCanvas */
+html #tbLamboAuroraCanvas {
+  z-index: 0 !important;
+  pointer-events: none !important;
+}
+html #v01Deck,
+html #v01ModernGlassCard,
+html #v01UtilityDock,
+html #v01PlayerActions,
+html #v01Profiles {
+  position: relative;
+  z-index: 2;
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+html #v01Deck:not(.tb-yt-flip-anim),
+html #v01ModernGlassCard,
+html #v01UtilityDock {
+  transform: none;
+}
+html #v01Deck:not(.tb-yt-flip-anim):not(.is-yt-backside) {
+  transform-style: flat;
+}
+
+/* Non-Overlapping Action, Utility & Bottom Navigation Docks on Narrow Phones */
+html #v01PlayerActions {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 6px !important;
+  width: 100% !important;
+  padding: 2px 0 4px !important;
+  overflow: visible !important;
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+  box-sizing: border-box !important;
+}
+html #v01PlayerActions > * {
+  flex: 0 0 auto !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+}
+html #v01UtilityDock {
+  width: 100% !important;
+  padding: 6px 0 4px !important;
+  gap: 10px !important;
+  box-sizing: border-box !important;
+}
+html #v01UtilityDock > [aria-label="Quick player actions"] {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  width: 100% !important;
+  padding: 4px 2px !important;
+  box-sizing: border-box !important;
+}
+html #v01UtilityDock .v01-util-pill,
+html #v01UtilityDock .v01-neon-heart-btn {
+  flex: 0 0 auto !important;
+  min-height: 36px !important;
+  padding: 6px 12px !important;
+  margin: 0 !important;
+  white-space: nowrap !important;
+  position: relative !important;
+  line-height: 1.2 !important;
+  box-sizing: border-box !important;
+}
+html #v01UtilityDock .daw-btn:hover:not(:disabled),
+html #v01PlayerActions .daw-btn:hover:not(:disabled) {
+  transform: none !important;
+}
+html #v01MainBottomNav {
+  display: flex !important;
+  align-items: stretch !important;
+  justify-content: space-between !important;
+  gap: 4px !important;
+  padding: 6px 6px max(8px, env(safe-area-inset-bottom, 0px)) 6px !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+html #v01MainBottomNav .v01-nav-tab {
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  min-height: 48px !important;
+  padding: 6px 4px !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  box-sizing: border-box !important;
+}
+html #v01MainBottomNav .v01-nav-tab span {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: clamp(8px, 2.3vw, 9.5px) !important;
+}
+html body {
+  padding-bottom: calc(168px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
 
 
 

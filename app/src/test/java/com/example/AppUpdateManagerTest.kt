@@ -104,14 +104,19 @@ class AppUpdateManagerTest {
     }
 
     @Test
-    fun `settingsModal exposes Check for Update row and installed version v1_0_0`() {
+    fun `settingsModal exposes Check for Update row and installed version v1_1_1`() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val html = ctx.assets.open("index.html").bufferedReader().use { it.readText() }
+        val themeCss = ctx.assets.open("obsidian-fury-theme.css").bufferedReader().use { it.readText() }
         assertTrue(html.contains("id=\"btnSettingsCheckUpdate\""))
         assertTrue(html.contains("Check for Update"))
         assertTrue(html.contains("id=\"settingsAppVersionLabel\""))
         assertTrue(html.contains("id=\"settingsAppUpdateStatus\""))
-        assertEquals("1.1.0", BuildConfig.VERSION_NAME)
-        assertEquals(3, BuildConfig.VERSION_CODE)
+        assertFalse(html.contains("id=\"settingsModal\" role=\"dialog\" aria-modal=\"true\" aria-label=\"Studio Settings\" class=\"fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-xl p-0 sm:p-5\""))
+        assertTrue(themeCss.contains("height: min(88dvh, 760px)"))
+        assertTrue(themeCss.contains("flex: 1 1 0%"))
+        assertFalse(themeCss.contains("animation: tbSettingsSlideUp"))
+        assertEquals("1.1.1", BuildConfig.VERSION_NAME)
+        assertEquals(4, BuildConfig.VERSION_CODE)
     }
 }
