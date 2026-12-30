@@ -4147,40 +4147,54 @@ html.low-ram-guard *::after {
 </div>
 
 <!-- ======================== GOOGLE PROFILE SIGN-IN & PROGRESS SYNC MODAL ======================== -->
-<div id="googleAuthModal" role="dialog" aria-modal="true" aria-label="Google Profile Sign-In and Progress Sync" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/65 backdrop-blur-md p-4">
-  <div class="sl-system-modal-card rounded-xl max-w-lg w-full p-5 flex flex-col gap-4 text-slate-100">
+<div id="googleAuthModal" role="dialog" aria-modal="true" aria-label="Google Profile Sign-In and Progress Sync" class="fixed inset-0 z-50 hidden overflow-y-auto items-start sm:items-center justify-center bg-slate-950/80 py-4 px-3">
+  <div class="sl-system-modal-card rounded-xl max-w-lg w-full p-5 flex flex-col gap-3.5 text-slate-100">
     <div class="sl-corner sl-corner-tl"></div>
     <div class="sl-corner sl-corner-tr"></div>
     <div class="sl-corner sl-corner-bl"></div>
     <div class="sl-corner sl-corner-br"></div>
 
-    <div class="flex items-center justify-between border-b border-cyan-500/40 pb-2.5">
-      <div>
+    <div class="flex items-center justify-between gap-2 border-b border-cyan-500/40 pb-2.5 shrink-0">
+      <div class="min-w-0">
         <span class="text-[10px] mono text-emerald-300 uppercase tracking-widest">[ ONE APP · ONE GOOGLE LOGIN ]</span>
         <h2 class="font-display font-bold text-base tracking-widest text-cyan-300 inline-flex items-center gap-2"><svg class="tb-sublogo tb-sublogo-md" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-user"/></svg><span>UNIFIED GOOGLE ACCOUNT</span></h2>
       </div>
-      <button type="button" id="btnCloseGoogleAuth" aria-label="Close Google Profile Modal" class="daw-btn px-2.5 py-1 text-xs">✕</button>
+      <button type="button" id="btnCloseGoogleAuth" aria-label="Close Google Profile Modal" class="daw-btn px-2.5 py-1 text-xs shrink-0">✕</button>
     </div>
 
-    <p class="text-xs text-slate-300 leading-relaxed">
+    <p class="text-xs text-slate-300 leading-relaxed shrink-0">
       One Google Sign-In powers your entire TigerBeats Studio app — profile, playlists, favorites, theme, DSP presets in <strong>Firebase Cloud Firestore</strong>, single-file <strong>Google Drive</strong> backup (<span class="mono text-cyan-300">TigerBeats_Studio_Backup.json</span>), and <strong>T-HUB</strong>.
     </p>
 
     <!-- Unified Google Account & Cloud Sync Status -->
-    <div class="bg-slate-950/65 border border-cyan-500/30 rounded-lg p-3.5 flex flex-col gap-2">
+    <div class="bg-slate-950/65 border border-cyan-500/30 rounded-lg p-3.5 flex flex-col gap-2 shrink-0">
       <div class="flex items-center justify-between gap-2">
         <div class="min-w-0">
           <div id="gAccountIdentity" class="text-xs font-bold text-cyan-200 truncate">Not signed in</div>
           <div id="gSyncStatusText" class="text-[10px] mono text-amber-300">Sign in with Google to enable Firebase Cloud &amp; Drive sync</div>
         </div>
-        <button type="button" id="btnSignOutGoogle" class="daw-btn daw-btn-danger py-1 px-2.5 text-[10px] hidden">Sign Out</button>
+        <button type="button" id="btnSignOutGoogle" class="daw-btn daw-btn-danger py-1 px-2.5 text-[10px] hidden shrink-0">Sign Out</button>
       </div>
       <div id="gFirebaseCloudStatus" class="text-[10px] mono text-cyan-300/90 border-t border-slate-800/80 pt-2 inline-flex items-center gap-1.5"><svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-flame"/></svg><span>Firebase Cloud: Sign in with Google to sync</span></div>
       <div id="gDriveStatusText" class="text-[10px] mono text-emerald-300/90 border-t border-slate-800/80 pt-1.5 inline-flex items-center gap-1.5"><svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-cloud"/></svg><span>Google Drive backup: Not backed up yet</span></div>
     </div>
 
+    <!-- Primary Google Sign-In Actions (always visible near top on small phones) -->
+    <div class="flex flex-wrap items-center justify-end gap-2 shrink-0">
+      <button type="button" id="btnBrowserGoogleLogin" class="daw-btn py-2.5 px-3.5 text-xs font-bold tracking-wider inline-flex items-center justify-center gap-1.5 flex-1 sm:flex-initial"><svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-globe"/></svg><span>BROWSER SIGN-IN</span></button>
+      <button type="button" id="btnSaveGoogleProfile" class="daw-btn daw-btn-emerald py-2.5 px-5 text-xs font-extrabold tracking-wider flex-1 sm:flex-initial">SIGN IN WITH GOOGLE</button>
+    </div>
+
+    <div id="gAuthErrorBox" class="hidden bg-rose-950/55 border border-rose-400/50 rounded-lg p-3 text-[11px] text-rose-100 leading-relaxed flex-col gap-2 shrink-0">
+      <div id="gAuthErrorText" class="break-words"></div>
+      <div id="gAuthShaRow" class="hidden items-center justify-between gap-2 pt-1 border-t border-rose-400/25">
+        <span id="gAuthShaText" class="mono text-[10px] text-amber-200 truncate"></span>
+        <button type="button" id="btnCopyAppSha1" class="daw-btn py-1 px-2.5 text-[10px] shrink-0 inline-flex items-center gap-1"><svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-clip"/></svg><span>Copy SHA-1</span></button>
+      </div>
+    </div>
+
     <!-- Firebase Cloud Firestore Real-Time Sync / Restore -->
-    <div class="bg-cyan-950/25 border border-cyan-500/35 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
+    <div class="bg-cyan-950/25 border border-cyan-500/35 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
       <span class="text-[11px] mono text-cyan-300 font-semibold inline-flex items-center gap-1.5"><svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-flame"/></svg><span>Firebase Cloud Sync:</span></span>
       <div class="flex items-center gap-1.5">
         <button type="button" id="btnSyncFirebaseCloud" class="daw-btn daw-btn-emerald py-1.5 px-3 text-[10px] font-bold inline-flex items-center gap-1"><svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-flame"/></svg><span>Sync Now</span></button>
@@ -4189,7 +4203,7 @@ html.low-ram-guard *::after {
     </div>
 
     <!-- Single-File Google Drive Backup / Restore -->
-    <div class="bg-emerald-950/25 border border-emerald-500/35 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
+    <div class="bg-emerald-950/25 border border-emerald-500/35 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
       <span class="text-[11px] mono text-emerald-300 font-semibold inline-flex items-center gap-1.5"><svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-cloud"/></svg><span>Google Drive (1 Backup File):</span></span>
       <div class="flex items-center gap-1.5">
         <button type="button" id="btnBackupGoogleDrive" class="daw-btn daw-btn-emerald py-1.5 px-3 text-[10px] font-bold inline-flex items-center gap-1"><svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-cloud"/></svg><span>Back Up Now</span></button>
@@ -4198,26 +4212,13 @@ html.low-ram-guard *::after {
     </div>
 
     <!-- Local Backup Export / Import -->
-    <div class="bg-slate-950/55 border border-slate-800 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
+    <div class="bg-slate-950/55 border border-slate-800 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
       <span class="text-[11px] mono text-amber-300 inline-flex items-center gap-1.5"><svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-file"/></svg><span>Local Save File (.JSON):</span></span>
       <div class="flex items-center gap-1.5">
         <button type="button" id="btnExportProfileJson" class="daw-btn py-1 px-2.5 text-[10px] inline-flex items-center gap-1"><svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-converter"/></svg><span>Export (.JSON)</span></button>
         <input type="file" id="importProfileInput" accept=".json,application/json" class="fixed -left-[9999px] w-px h-px opacity-0" aria-label="Import studio profile JSON">
         <button type="button" id="btnImportProfileJson" class="daw-btn py-1 px-2.5 text-[10px] inline-flex items-center gap-1.5"><svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-file"/></svg><span>Import</span></button>
       </div>
-    </div>
-
-    <div id="gAuthErrorBox" class="hidden bg-rose-950/55 border border-rose-400/50 rounded-lg p-3 text-[11px] text-rose-100 leading-relaxed flex-col gap-2">
-      <div id="gAuthErrorText" class="break-words"></div>
-      <div id="gAuthShaRow" class="hidden items-center justify-between gap-2 pt-1 border-t border-rose-400/25">
-        <span id="gAuthShaText" class="mono text-[10px] text-amber-200 truncate"></span>
-        <button type="button" id="btnCopyAppSha1" class="daw-btn py-1 px-2.5 text-[10px] shrink-0 inline-flex items-center gap-1"><svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-clip"/></svg><span>Copy SHA-1</span></button>
-      </div>
-    </div>
-
-    <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
-      <button type="button" id="btnBrowserGoogleLogin" class="daw-btn py-2 px-3.5 text-xs font-bold tracking-wider inline-flex items-center gap-1.5"><svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-globe"/></svg><span>BROWSER SIGN-IN</span></button>
-      <button type="button" id="btnSaveGoogleProfile" class="daw-btn daw-btn-emerald py-2 px-5 text-xs font-extrabold tracking-wider">SIGN IN WITH GOOGLE</button>
     </div>
   </div>
 </div>
