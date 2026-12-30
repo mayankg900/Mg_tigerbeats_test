@@ -13,13 +13,13 @@ These rules are mandatory for all future edits, pull requests, CI workflows, AI 
 - Baseline release configuration: `versionCode = 2`, `versionName = "1.0.0"`.
 - GitHub Actions automatically reads `versionName` from `app/build.gradle.kts`, stages `dist/TigerBeats-Studio-v<VERSION>.apk`, and publishes the GitHub Release tagged `v<VERSION>`.
 
-## Rule 3 — Persistent Signing
-- **Never** delete, regenerate, overwrite, or `.gitignore` the root `debug.keystore`.
-- Every GitHub Actions, Antigravity, local, and AI Studio debug build must sign with the exact same committed root `debug.keystore` (`alias = "androiddebugkey"`, `storepass = "android"`, `keypass = "android"`) so APK upgrades install cleanly without signature conflicts.
-- **Never** modify `signingConfigs` (`release` or `debugConfig`) or `buildTypes.*.signingConfig` assignments in `app/build.gradle.kts`.
+## Rule 3 — Persistent Secret-Based Signing
+- **Never** commit `debug.keystore`, any `.jks`/`.keystore`/`.p12` file, or hardcoded keystore passwords to this repository (all are gitignored).
+- Every GitHub Actions build must restore the permanent signing keystore from the `DEBUG_KEYSTORE_BASE64` secret and supply `$KEYSTORE_PASSWORD`, `$KEY_ALIAS`, and `$KEY_PASSWORD` via secrets/environment variables so APK upgrades install cleanly without signature conflicts.
+- Local/AI Studio builds should supply a local gitignored `debug.keystore` with `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` env vars (optional `DEBUG_KEYSTORE_PATH` override). If unset, debug builds fall back to AGP's default debug keystore.
 - **Never** remove `android:extractNativeLibs="true"` from `app/src/main/AndroidManifest.xml`.
-- Verify permanent signing certificate fingerprints locally (never commit or print them in public logs/docs/UI):
-  - Run `keytool -list -v -keystore debug.keystore -alias androiddebugkey` locally when configuring OAuth/Firebase.
+- Verify signing certificate fingerprints locally only (never commit or print them in public logs/docs/UI):
+  - Run `keytool -list -v -keystore "$DEBUG_KEYSTORE_PATH" -alias "$KEY_ALIAS"` locally when configuring OAuth/Firebase.
 
 ## Rule 4 — Safe Room Migrations
 - **Never** add `fallbackToDestructiveMigration()` (or any destructive fallback variant) to `app/src/main/java/com/example/queue/DownloadQueueDatabase.kt`.

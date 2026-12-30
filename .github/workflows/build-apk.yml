@@ -85,13 +85,18 @@ jobs:
             KEYSTORE_SOURCE="secret:DEBUG_KEYSTORE_BASE64"
           fi
           if [ -f debug.keystore ]; then
-            if ! keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey > /dev/null 2>&1; then
-              echo "::error::Root debug.keystore is invalid or corrupted! Refusing to regenerate an ephemeral keystore."
+            if [ -n "${KEYSTORE_PASSWORD:-}" ] && [ -n "${KEY_ALIAS:-}" ]; then
+              if ! keytool -list -keystore debug.keystore -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null 2>&1; then
+                echo "::error::Restored debug.keystore failed validation against KEYSTORE_PASSWORD/KEY_ALIAS!"
+                exit 1
+              fi
+            else
+              echo "::error::KEYSTORE_PASSWORD or KEY_ALIAS secret is unset!"
               exit 1
             fi
           fi
           if [ ! -f debug.keystore ]; then
-            echo "::error::Permanent root debug.keystore is missing! Refusing to generate an ephemeral keystore because that breaks conflict-less APK updates."
+            echo "::error::Permanent debug.keystore is missing and DEBUG_KEYSTORE_BASE64 secret is unset! Refusing to generate an ephemeral keystore."
             exit 1
           fi
           echo "KEYSTORE_SOURCE=$KEYSTORE_SOURCE" >> "$GITHUB_ENV"
@@ -115,12 +120,17 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
 
       - name: Run Unit Tests & Build Debug APK
         shell: bash
         env:
           GRADLE_OPTS: "-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
           FIREBASE_APPCHECK_DEBUG_TOKEN: ${{ secrets.FIREBASE_APPCHECK_DEBUG_TOKEN }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "${FIREBASE_APPCHECK_DEBUG_TOKEN:-}" ]; then
             echo "Firebase App Check debug token: configured-from-secret"
@@ -171,4 +181,4 @@ jobs:
       - name: Clean up temporary secret files
         if: always()
         shell: bash
-        run: rm -f app/google-services.json .env
+        run: rm -f app/google-services.json .env debug.keystore

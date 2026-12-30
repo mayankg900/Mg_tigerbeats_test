@@ -19,6 +19,7 @@ local.properties
 !.env.example
 google-services.json
 app/google-services.json
+debug.keystore
 debug.keystore.base64
 my-upload-key.jks
 *.jks

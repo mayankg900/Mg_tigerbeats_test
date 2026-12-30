@@ -20,8 +20,8 @@ android {
     applicationId = "com.aistudio.tigerbeats.armaco"
     minSdk = 24
     targetSdk = 36
-    versionCode = 12
-    versionName = "1.2.4"
+    versionCode = 13
+    versionName = "1.2.5"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     val arm64Only = (project.findProperty("arm64Only")?.toString()?.toBoolean() == true)
@@ -89,10 +89,17 @@ android {
       keyPassword = System.getenv("KEY_PASSWORD")
     }
     create("debugConfig") {
-      storeFile = file("${rootDir}/debug.keystore")
-      storePassword = "android"
-      keyAlias = "androiddebugkey"
-      keyPassword = "android"
+      val keystorePath = System.getenv("DEBUG_KEYSTORE_PATH") ?: "${rootDir}/debug.keystore"
+      val keystoreFile = file(keystorePath)
+      val storePass = System.getenv("KEYSTORE_PASSWORD")
+      val alias = System.getenv("KEY_ALIAS")
+      val keyPass = System.getenv("KEY_PASSWORD")
+      if (keystoreFile.isFile && !storePass.isNullOrBlank() && !alias.isNullOrBlank() && !keyPass.isNullOrBlank()) {
+        storeFile = keystoreFile
+        storePassword = storePass
+        keyAlias = alias
+        keyPassword = keyPass
+      }
     }
   }
 
@@ -107,9 +114,11 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
-      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      // AI Studio.
-      signingConfig = signingConfigs.getByName("debugConfig")
+      // Use secret/env-provided permanent signing when configured; otherwise fall back to AGP's local debug key.
+      val debugSigning = signingConfigs.getByName("debugConfig")
+      if (debugSigning.storeFile != null) {
+        signingConfig = debugSigning
+      }
     }
   }
   compileOptions {
