@@ -251,7 +251,7 @@ class KhammaGhaniLaunchOverlay(
                 setProgressImmediate(0.10f)
                 onRetryRequested?.invoke()
                 mainHandler.removeCallbacks(slowLoadRecoveryRunnable)
-                mainHandler.postDelayed(slowLoadRecoveryRunnable, 5500L)
+                mainHandler.postDelayed(slowLoadRecoveryRunnable, 4500L)
             }
         }
         openNowBtn = TextView(context).apply {
@@ -304,8 +304,8 @@ class KhammaGhaniLaunchOverlay(
         // Start 4-stage flagship choreography (or settle immediately under reduced motion)
         startChoreography()
         setProgressImmediate(0.04f)
-        mainHandler.postDelayed(allowSkipRunnable, 220L)
-        mainHandler.postDelayed(slowLoadRecoveryRunnable, 5500L)
+        mainHandler.postDelayed(allowSkipRunnable, 200L)
+        mainHandler.postDelayed(slowLoadRecoveryRunnable, 4500L)
     }
 
     private fun startChoreography() {
@@ -1347,7 +1347,7 @@ class KhammaGhaniLaunchOverlay(
     }
 
     companion object {
-        private const val INTRO_TOTAL_MS = 2400f
+        private const val INTRO_TOTAL_MS = 1850f
         private const val MINOR_TICK_COUNT = 168
         private const val MAJOR_TICK_COUNT = 12
         private const val WAVE_SAMPLES = 46

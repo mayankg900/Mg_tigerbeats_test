@@ -1904,11 +1904,31 @@
       ripples.length = 0;
     }
 
+    const OVERLAY_IDS = [
+      'settingsModal', 'googleAuthModal', 'exportModal', 'v01QueueModal',
+      'v01QuickActionSheet', 'slSystemModal', 'tbProfileHubModal', 'tbNotifModal',
+      'v01LibraryPlaylistModal', 'whatsNewModal', 'tourModal', 'shortcutsModal',
+      'variantPanel', 'v01ObsidianFuryModal', 'progress'
+    ];
+    function hasOpenOverlay() {
+      for (let i = 0; i < OVERLAY_IDS.length; i++) {
+        const el = document.getElementById(OVERLAY_IDS[i]);
+        if (!el) continue;
+        if (OVERLAY_IDS[i] === 'v01ObsidianFuryModal') {
+          if (el.classList.contains('open')) return true;
+        } else if (!el.classList.contains('hidden')) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     function isAtmosphereAllowed() {
       const root = document.documentElement;
       return root.classList.contains('obsidian-fury-armaco') &&
         !root.classList.contains('low-ram-guard') &&
-        !document.hidden;
+        !document.hidden &&
+        !hasOpenOverlay();
     }
 
     function drawRainAndRipples() {
@@ -1995,6 +2015,10 @@
     try {
       const mo = new MutationObserver(syncLoop);
       mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+      OVERLAY_IDS.forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) mo.observe(el, { attributes: true, attributeFilter: ['class'] });
+      });
     } catch (_) {}
     window.__tbSyncLamboAurora = syncLoop;
     syncLoop();
@@ -2139,11 +2163,31 @@
       }
     }
 
+    const JUGNU_OVERLAY_IDS = [
+      'settingsModal', 'googleAuthModal', 'exportModal', 'v01QueueModal',
+      'v01QuickActionSheet', 'slSystemModal', 'tbProfileHubModal', 'tbNotifModal',
+      'v01LibraryPlaylistModal', 'whatsNewModal', 'tourModal', 'shortcutsModal',
+      'variantPanel', 'v01ObsidianFuryModal', 'progress'
+    ];
+    function hasOpenOverlay() {
+      for (let i = 0; i < JUGNU_OVERLAY_IDS.length; i++) {
+        const el = document.getElementById(JUGNU_OVERLAY_IDS[i]);
+        if (!el) continue;
+        if (JUGNU_OVERLAY_IDS[i] === 'v01ObsidianFuryModal') {
+          if (el.classList.contains('open')) return true;
+        } else if (!el.classList.contains('hidden')) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     function isJugnuAllowed() {
       const root = document.documentElement;
       return root.classList.contains('armaco-violet-theme') &&
         !root.classList.contains('low-ram-guard') &&
-        !document.hidden;
+        !document.hidden &&
+        !hasOpenOverlay();
     }
 
     function sampleSongBeatAndFrequency(dtSec) {
@@ -2402,6 +2446,10 @@
     try {
       const mo = new MutationObserver(syncLoop);
       mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+      JUGNU_OVERLAY_IDS.forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) mo.observe(el, { attributes: true, attributeFilter: ['class'] });
+      });
     } catch (_) {}
     window.__tbSyncAuroraJugnu = syncLoop;
     syncLoop();

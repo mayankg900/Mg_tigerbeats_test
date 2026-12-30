@@ -4185,12 +4185,8 @@ html.low-ram-guard *::after {
       <button type="button" id="btnSaveGoogleProfile" class="daw-btn daw-btn-emerald py-2.5 px-5 text-xs font-extrabold tracking-wider flex-1 sm:flex-initial">SIGN IN WITH GOOGLE</button>
     </div>
 
-    <div id="gAuthErrorBox" class="hidden bg-rose-950/55 border border-rose-400/50 rounded-lg p-3 text-[11px] text-rose-100 leading-relaxed flex-col gap-2 shrink-0">
+    <div id="gAuthErrorBox" class="hidden bg-slate-900/80 border border-slate-500/45 rounded-lg p-3 text-[11px] text-slate-200 leading-relaxed flex-col gap-1.5 shrink-0">
       <div id="gAuthErrorText" class="break-words"></div>
-      <div id="gAuthShaRow" class="hidden items-center justify-between gap-2 pt-1 border-t border-rose-400/25">
-        <span id="gAuthShaText" class="mono text-[10px] text-amber-200 truncate"></span>
-        <button type="button" id="btnCopyAppSha1" class="daw-btn py-1 px-2.5 text-[10px] shrink-0 inline-flex items-center gap-1"><svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-clip"/></svg><span>Copy SHA-1</span></button>
-      </div>
     </div>
 
     <!-- Firebase Cloud Firestore Real-Time Sync / Restore -->
@@ -14381,6 +14377,16 @@ async function scanDeviceStorageSongs(userTriggered = false) {
   }
 }
 
+const GOOGLE_GENERIC_SIGNIN_ERR = 'Google Sign-In is temporarily unavailable. Please try again later.';
+const sanitizeGoogleAuthError = (msg) => {
+  const raw = String(msg || '').trim();
+  if (!raw) return GOOGLE_GENERIC_SIGNIN_ERR;
+  if (/sha-?1|sha-?256|firebase\s+console|release\s+key|certificate|fingerprint|developer_error|not\s+authorized|\[10\]|12500|28436|28444|[0-9a-f]{2}(?::[0-9a-f]{2}){5,}/i.test(raw)) {
+    return GOOGLE_GENERIC_SIGNIN_ERR;
+  }
+  return raw;
+};
+
 function initPhase5Systems() {
   loadUserProfileProgress();
 
@@ -14476,22 +14482,6 @@ function initPhase5Systems() {
   const openGoogleModal = () => {
     refreshFirebaseGoogleUser(false);
     if ($('btnSignOutGoogle')) $('btnSignOutGoogle').classList.toggle('hidden', !S.userProfile.signedIn);
-    try {
-      const sha1 = (window.AndroidBridge && typeof window.AndroidBridge.getAppSigningSha1 === 'function')
-        ? String(window.AndroidBridge.getAppSigningSha1() || '').trim()
-        : '';
-      if (sha1 && !S.userProfile.signedIn && $('gAuthShaRow') && $('gAuthShaText')) {
-        $('gAuthShaText').textContent = `APK SHA-1: ${sha1}`;
-        $('gAuthShaRow').dataset.sha1 = sha1;
-        $('gAuthShaRow').classList.remove('hidden');
-        $('gAuthShaRow').classList.add('flex');
-        if ($('gAuthErrorBox') && !$('gAuthErrorText')?.textContent?.trim()) {
-          $('gAuthErrorText').textContent = 'Device APK signing fingerprint (must match Firebase Console for Google Sign-In):';
-          $('gAuthErrorBox').classList.remove('hidden');
-          $('gAuthErrorBox').classList.add('flex');
-        }
-      }
-    } catch (_) {}
     $('googleAuthModal').classList.remove('hidden');
     $('googleAuthModal').classList.add('flex');
   };
@@ -14507,34 +14497,12 @@ function initPhase5Systems() {
       $('gAuthErrorBox').classList.add('hidden');
       $('gAuthErrorBox').classList.remove('flex');
     }
-    if ($('gAuthShaRow')) {
-      $('gAuthShaRow').classList.add('hidden');
-      $('gAuthShaRow').classList.remove('flex');
-    }
   };
   const showGoogleAuthErrorBox = (msg) => {
-    if ($('gAuthErrorText')) $('gAuthErrorText').textContent = String(msg || 'Google sign-in failed.');
+    if ($('gAuthErrorText')) $('gAuthErrorText').textContent = sanitizeGoogleAuthError(msg);
     if ($('gAuthErrorBox')) {
       $('gAuthErrorBox').classList.remove('hidden');
       $('gAuthErrorBox').classList.add('flex');
-    }
-    let sha1 = '';
-    try {
-      if (window.AndroidBridge && typeof window.AndroidBridge.getAppSigningSha1 === 'function') {
-        sha1 = String(window.AndroidBridge.getAppSigningSha1() || '').trim();
-      }
-    } catch (_) {}
-    const needsShaHint = sha1 && /sha-1|sha1|release key|not authorized|certificate|cancelled/i.test(String(msg || ''));
-    if ($('gAuthShaRow') && $('gAuthShaText')) {
-      if (needsShaHint) {
-        $('gAuthShaText').textContent = `APK SHA-1: ${sha1}`;
-        $('gAuthShaRow').dataset.sha1 = sha1;
-        $('gAuthShaRow').classList.remove('hidden');
-        $('gAuthShaRow').classList.add('flex');
-      } else {
-        $('gAuthShaRow').classList.add('hidden');
-        $('gAuthShaRow').classList.remove('flex');
-      }
     }
   };
   const setGoogleAuthButtonsBusy = (busy, label) => {
@@ -14549,24 +14517,6 @@ function initPhase5Systems() {
       browserBtn.innerHTML = busy ? '<span>OPENING…</span>' : '<svg class="tb-sublogo tb-sublogo-xs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-globe"/></svg><span>BROWSER SIGN-IN</span>';
     }
   };
-
-  if ($('btnCopyAppSha1')) {
-    $('btnCopyAppSha1').addEventListener('click', () => {
-      const sha1 = ($('gAuthShaRow') && $('gAuthShaRow').dataset.sha1) || '';
-      if (!sha1) return;
-      let copied = false;
-      try {
-        if (window.AndroidBridge && typeof window.AndroidBridge.copyTextToClipboard === 'function') {
-          copied = !!window.AndroidBridge.copyTextToClipboard('TigerBeats APK SHA-1', sha1);
-        }
-      } catch (_) {}
-      if (!copied && navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(sha1).catch(() => {});
-        copied = true;
-      }
-      toast(copied ? `Copied APK SHA-1: ${sha1}` : sha1);
-    });
-  }
 
   if ($('btnSaveGoogleProfile')) {
     $('btnSaveGoogleProfile').addEventListener('click', () => {
@@ -14884,28 +14834,12 @@ window.onFirebaseGoogleError = message => {
   if ($('btnRestoreGoogleDrive')) $('btnRestoreGoogleDrive').disabled = false;
   if ($('btnSyncFirebaseCloud')) $('btnSyncFirebaseCloud').disabled = false;
   if ($('btnRestoreFirebaseCloud')) $('btnRestoreFirebaseCloud').disabled = false;
-  const errText = String(message || 'Google sign-in failed.');
+  const errText = sanitizeGoogleAuthError(message);
   if ($('gAuthErrorText')) $('gAuthErrorText').textContent = errText;
   if ($('gAuthErrorBox')) {
     $('gAuthErrorBox').classList.remove('hidden');
     $('gAuthErrorBox').classList.add('flex');
   }
-  try {
-    const sha1 = (window.AndroidBridge && typeof window.AndroidBridge.getAppSigningSha1 === 'function')
-      ? String(window.AndroidBridge.getAppSigningSha1() || '').trim()
-      : '';
-    if ($('gAuthShaRow') && $('gAuthShaText')) {
-      if (sha1 && /sha-1|sha1|release key|not authorized|certificate|cancelled/i.test(errText)) {
-        $('gAuthShaText').textContent = `APK SHA-1: ${sha1}`;
-        $('gAuthShaRow').dataset.sha1 = sha1;
-        $('gAuthShaRow').classList.remove('hidden');
-        $('gAuthShaRow').classList.add('flex');
-      } else {
-        $('gAuthShaRow').classList.add('hidden');
-        $('gAuthShaRow').classList.remove('flex');
-      }
-    }
-  } catch (_) {}
   toast(errText, 'err');
 };
 window.onFirebaseCloudSyncResult = (ok, message, updatedAtMs) => {
@@ -18613,8 +18547,7 @@ async function boot() {
     setTimeout(runDeferredAudioInit, 260);
   }
 
-  // Preload 518KB LAME MP3 encoder quietly during idle so offline MP3 export is instant without slowing startup
-  setTimeout(() => { ensureLameJsLoaded(); }, 2800);
+  // lame.all.js (518KB) loads lazily on-demand inside encodeMP3Buffer() only when MP3 export is triggered.
 
   // Play Cinematic THX-Style Sub-Bass Opening Sweep on Launch
   const playCinematicOpeningSweep = () => {

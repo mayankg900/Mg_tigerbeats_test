@@ -129,33 +129,6 @@ jobs:
             --stacktrace \
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
 
-      - name: Print APK Signing SHA-1 & SHA-256
-        shell: bash
-        run: |
-          CERT_INFO="$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android)"
-          SHA1="$(echo "$CERT_INFO" | awk '/SHA1:/ {print $2; exit}')"
-          SHA256="$(echo "$CERT_INFO" | awk '/SHA256:/ {print $2; exit}')"
-          echo "APK Signing Keystore Source: ${KEYSTORE_SOURCE:-unknown}"
-          echo "Firebase google-services.json: ${GS_STATUS:-unknown}"
-          echo "APK Signing SHA-1:   $SHA1"
-          echo "APK Signing SHA-256: $SHA256"
-          {
-            echo "### TigerBeats Studio APK Signing & Firebase Summary"
-            echo ""
-            echo "| Field | Value |"
-            echo "| --- | --- |"
-            echo "| Package Name | \`com.aistudio.tigerbeats.armaco\` |"
-            echo "| Version | \`${{ steps.version.outputs.tag }}\` |"
-            echo "| Keystore Source | \`${KEYSTORE_SOURCE:-unknown}\` |"
-            echo "| google-services.json | \`${GS_STATUS:-unknown}\` |"
-            echo "| **APK Signing SHA-1** | \`$SHA1\` |"
-            echo "| **APK Signing SHA-256** | \`$SHA256\` |"
-            if [ "${GS_STATUS:-}" = "missing" ]; then
-              echo ""
-              echo "> **Warning:** \`app/google-services.json\` was missing during this build. Add the \`GOOGLE_SERVICES_JSON\` repository secret in GitHub Settings -> Secrets and variables -> Actions for Google Sign-In to work."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-
       - name: Stage versioned APK
         shell: bash
         run: |

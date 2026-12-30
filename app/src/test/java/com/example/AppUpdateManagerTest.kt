@@ -104,7 +104,7 @@ class AppUpdateManagerTest {
     }
 
     @Test
-    fun `settingsModal exposes Check for Update row and installed version v1_1_2`() {
+    fun `settingsModal exposes Check for Update row and installed version v1_1_3`() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val html = ctx.assets.open("index.html").bufferedReader().use { it.readText() }
         val themeCss = ctx.assets.open("obsidian-fury-theme.css").bufferedReader().use { it.readText() }
@@ -115,13 +115,19 @@ class AppUpdateManagerTest {
         assertFalse(html.contains("id=\"settingsModal\" role=\"dialog\" aria-modal=\"true\" aria-label=\"Studio Settings\" class=\"fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-xl p-0 sm:p-5\""))
         assertTrue(html.contains("relative w-11 h-6 bg-slate-800"))
         assertTrue(html.contains("id=\"googleAuthModal\" role=\"dialog\" aria-modal=\"true\" aria-label=\"Google Profile Sign-In and Progress Sync\" class=\"fixed inset-0 z-50 hidden overflow-y-auto items-start sm:items-center justify-center bg-slate-950/80 py-4 px-3\""))
+        assertFalse(html.contains("id=\"btnCopyAppSha1\""))
+        assertFalse(html.contains("id=\"gAuthShaRow\""))
+        assertFalse(html.contains("APK SHA-1:"))
+        assertFalse(html.contains("Firebase Console"))
+        assertFalse(html.contains("getAppSigningSha1"))
+        assertFalse(html.contains("setTimeout(() => { ensureLameJsLoaded(); }, 2800);"))
         assertTrue(themeCss.contains("#settingsModal .tb-settings-switch > div"))
         assertTrue(themeCss.contains("html #googleAuthModal > .sl-system-modal-card"))
         assertTrue(themeCss.contains("max-height: 90dvh !important;"))
         assertTrue(themeCss.contains("height: min(88dvh, 760px)"))
         assertTrue(themeCss.contains("flex: 1 1 0%"))
         assertFalse(themeCss.contains("animation: tbSettingsSlideUp"))
-        assertEquals("1.1.2", BuildConfig.VERSION_NAME)
-        assertEquals(5, BuildConfig.VERSION_CODE)
+        assertEquals("1.1.3", BuildConfig.VERSION_NAME)
+        assertEquals(6, BuildConfig.VERSION_CODE)
     }
 }

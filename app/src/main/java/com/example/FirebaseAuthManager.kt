@@ -3,8 +3,6 @@ package com.example
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
@@ -35,7 +33,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -47,55 +44,23 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - Silent startup sign-in uses `GetGoogleIdOption` (single option per `GetCredentialRequest`) and
  *   also recovers any pending Firebase Google OAuth result after Activity recreation.
  * - Automatic real-device fallback: when Credential Manager fails on a physical device due to
- *   release-APK SHA-1 mismatch, OEM provider restrictions, or `NoCredentialException`, seamlessly
- *   falls back to Firebase Auth's official Google OAuth provider (`OAuthProvider("google.com")`)
- *   via Chrome Custom Tab so sign-in succeeds on both emulators and physical Android devices.
+ *   OEM provider restrictions or `NoCredentialException`, seamlessly falls back to Firebase Auth's
+ *   official Google OAuth provider (`OAuthProvider("google.com")`) via Chrome Custom Tab so sign-in
+ *   succeeds on both emulators and physical Android devices.
  * - Unwraps `ContextWrapper` recursively via `Context?.findActivity()` so Compose dialogs/sheets work safely.
  * - Resolves `R.string.default_web_client_id` directly from Google Services resources.
  */
 object FirebaseAuthManager {
 
     private const val TAG = "Auth"
+    private const val GENERIC_SIGN_IN_ERROR = "Google Sign-In is temporarily unavailable. Please try again later."
     private const val INSTANT_CANCEL_FALLBACK_THRESHOLD_MS = 1200L
-    private const val REGISTERED_DEBUG_SHA1 = "C2:2D:74:BB:6F:3C:A0:F1:1B:E2:E4:C4:AE:6C:9E:09:69:01:E3:3F"
 
     private val interactiveSignInInFlight = AtomicBoolean(false)
     @Volatile
     private var activeAutoSignInJob: Job? = null
 
     fun isInteractiveSignInInProgress(): Boolean = interactiveSignInInFlight.get()
-
-    /**
-     * Reads the live APK signing certificate SHA-1 fingerprint at runtime (colon-separated uppercase hex).
-     * Used strictly for real-device sign-in diagnostics when a Release APK is signed with a key not yet
-     * registered in Firebase Console.
-     */
-    fun getRuntimeSigningSha1(context: Context): String? = try {
-        val pm = context.packageManager
-        val pkg = context.packageName
-        val certBytes: ByteArray? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
-            val signingInfo = info.signingInfo
-            val sigs = if (signingInfo != null && signingInfo.hasMultipleSigners()) {
-                signingInfo.apkContentsSigners
-            } else {
-                signingInfo?.signingCertificateHistory
-            }
-            sigs?.firstOrNull()?.toByteArray()
-        } else {
-            @Suppress("DEPRECATION")
-            val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES)
-            @Suppress("DEPRECATION")
-            info.signatures?.firstOrNull()?.toByteArray()
-        }
-        certBytes?.let { bytes ->
-            val digest = MessageDigest.getInstance("SHA-1").digest(bytes)
-            digest.joinToString(":") { b -> String.format(Locale.US, "%02X", b.toInt() and 0xFF) }
-        }
-    } catch (e: Exception) {
-        Log.w(TAG, "Unable to inspect runtime signing SHA-1: ${e.message}")
-        null
-    }
 
     /**
      * Recovers a completed Firebase Browser OAuth result if the Activity was paused or recreated
@@ -358,10 +323,10 @@ object FirebaseAuthManager {
                 throw e
             } catch (e: FirebaseAuthException) {
                 Log.e(TAG, "Firebase Google Auth error (${e.errorCode}): ${e.message}", e)
-                onAuthError("Firebase Sign-In failed (${e.errorCode}): ${e.localizedMessage ?: "please try again."}")
+                onAuthError(GENERIC_SIGN_IN_ERROR)
             } catch (e: Exception) {
                 Log.e(TAG, "Google Sign-In failed", e)
-                onAuthError(e.localizedMessage ?: "Google Sign-In failed.")
+                onAuthError(GENERIC_SIGN_IN_ERROR)
             } finally {
                 interactiveSignInInFlight.set(false)
             }
@@ -474,32 +439,17 @@ object FirebaseAuthManager {
     }
 
     private fun formatDeviceSignInError(context: Context, errorCode: String?, rawMessage: String?): String {
-        val msg = rawMessage.orEmpty()
-        val isCertOrAuthDomainError = errorCode == "ERROR_INVALID_CERT_HASH" ||
-            errorCode == "ERROR_APP_NOT_AUTHORIZED" ||
-            msg.contains("not authorized", ignoreCase = true) ||
-            msg.contains("sha-1", ignoreCase = true) ||
-            msg.contains("sha1", ignoreCase = true) ||
-            msg.contains("certificate", ignoreCase = true) ||
-            msg.contains("cert", ignoreCase = true) ||
-            msg.contains("developer_error", ignoreCase = true)
-        val runtimeSha1 = getRuntimeSigningSha1(context)
-        if (runtimeSha1 != null && !runtimeSha1.equals(REGISTERED_DEBUG_SHA1, ignoreCase = true) &&
-            (isCertOrAuthDomainError || msg.contains("internal", ignoreCase = true) || msg.contains("network", ignoreCase = true).not())
-        ) {
-            return "This APK is signed with a release key whose SHA-1 ($runtimeSha1) is not registered in Firebase Console for ${context.packageName}. Add this SHA-1 in Firebase Console → Project Settings → Android App, or install the Debug APK."
-        }
-        val codePrefix = if (!errorCode.isNullOrBlank()) " ($errorCode)" else ""
-        return "Google Sign-In failed$codePrefix: ${msg.ifBlank { "please check your connection and try again." }}"
+        Log.w(TAG, "Google Sign-In unavailable (code=${errorCode.orEmpty()}): ${rawMessage.orEmpty()}")
+        return GENERIC_SIGN_IN_ERROR
     }
 
     internal fun shouldFallbackAfterCancellation(
         rawMessage: String?,
         elapsedMs: Long = Long.MAX_VALUE
     ): Boolean {
-        // When Google Play Services rejects an APK SHA-1 or Credential Manager config on a real device,
-        // it aborts immediately (< 1.2s) with a generic "activity is cancelled by the user." before
-        // the account picker is even usable. Automatically fall back to Browser OAuth in that case.
+        // When Google Play Services rejects a Credential Manager config on a real device,
+        // it can abort immediately (< 1.2s) with a generic cancellation before the picker appears.
+        // Automatically fall back to Browser OAuth in that case.
         if (elapsedMs in 0L until INSTANT_CANCEL_FALLBACK_THRESHOLD_MS) {
             return true
         }

@@ -305,10 +305,6 @@ class MainActivity : AppCompatActivity() {
 
         bgExecutor.submit {
             try { UBlockLiteEngine.ensureLoaded(applicationContext) } catch (_: Throwable) {}
-            try { TigerBeatsStudioWidgetProvider.ensureWidgetReceiversEnabled(applicationContext) } catch (_: Throwable) {}
-        }
-        lifecycleScope.launch(Dispatchers.IO) {
-            try { SealYtDlpEngine.updateYtDlpOnColdStart(applicationContext) } catch (_: Throwable) {}
         }
         WebViewRenderGuard.pruneInvalidVariationSeeds(applicationContext)
         val wv = createAndAttachStudioWebView(container, themeSpec.windowBgColor)
@@ -330,12 +326,12 @@ class MainActivity : AppCompatActivity() {
         splashOverlay = splash
 
         // Real loading overlay: stays until WebView genuinely paints (or SKIP/Reload).
-        // Recovery buttons auto-appear at 5.5s if stalled; hard failsafe caps at 14s so the app can never hang.
+        // Recovery buttons auto-appear at 4.5s if stalled; hard failsafe caps at 6.5s so startup never stalls.
         splash.updateLoadProgress(12, "Loading TigerBeats Studio…")
-        container.postDelayed(splashFailsafeRunnable, 14_000L)
+        container.postDelayed(splashFailsafeRunnable, 6_500L)
 
-        // Defer heavy yt-dlp/FFmpeg & visitorData warmup well past first frame so WebView cold-starts at full speed
-        container.postDelayed(deferredWarmupRunnable, 4200L)
+        // Backup deferred warmup trigger in case JS onStudioFirstPaint callback is delayed
+        container.postDelayed(deferredWarmupRunnable, 4_500L)
 
         // Single source of truth for insets across API 24–36+:
         // - rootContainer & splashOverlay stay full-bleed edge-to-edge behind bars
@@ -416,7 +412,6 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
-        registerFirebaseAuthListener()
         applySystemBarContrast(savedTheme)
         lastObservedMainFrameUrl = STUDIO_PAGE
         wv.loadUrl(STUDIO_PAGE)
@@ -426,22 +421,51 @@ class MainActivity : AppCompatActivity() {
     private var deferredWarmupScheduled = false
 
     private fun scheduleDeferredWarmup() {
-        if (deferredWarmupScheduled || isFinishing || isDestroyed || warmupExecutor.isShutdown) return
+        if (deferredWarmupScheduled || isFinishing || isDestroyed) return
         deferredWarmupScheduled = true
-        runCatching {
-            warmupExecutor.submit {
-                try {
-                    SealYtDlpEngine.ensureInitialized(applicationContext)
-                PersistentDownloadQueue.mirrorAsync {
-                    PersistentDownloadQueue.recoverAfterProcessDeath(applicationContext)
-                }
-                SealYtDlpEngine.autoUpdateYtDlpIfStale(applicationContext)
-                val status = SealYtDlpEngine.statusJson(applicationContext)
-                webView?.post {
-                    webView?.evaluateJavascript(
-                        "if(window.onSealEngineStatusUpdated){window.onSealEngineStatusUpdated($status);}",
-                        null
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                runCatching { TigerBeatsStudioWidgetProvider.ensureWidgetReceiversEnabled(applicationContext) }
+                runCatching { NewPipeExtractorEngine.ensureInitialized() }
+                runCatching {
+                    ConversionPriorityMemory.preferredId(
+                        applicationContext,
+                        ConversionPriorityMemory.BUCKET_ONLINE_ENGINE_YT_AUDIO
                     )
+                }
+                runCatching { SealYtDlpEngine.ensureInitialized(applicationContext) }
+                runCatching {
+                    PersistentDownloadQueue.mirrorAsync {
+                        PersistentDownloadQueue.recoverAfterProcessDeath(applicationContext)
+                    }
+                }
+                runCatching {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        registerFirebaseAuthListener()
+                        if (!autoSignInAttempted) {
+                            autoSignInAttempted = true
+                            FirebaseAuthManager.attemptAutoSignIn(
+                                context = this@MainActivity,
+                                scope = lifecycleScope,
+                                onAuthSuccess = { pushGoogleUserToWebView(showToast = false) },
+                                onUnauthenticated = { pushGoogleUserToWebView(showToast = false) }
+                            )
+                        } else {
+                            pushGoogleUserToWebView(showToast = false)
+                        }
+                    }
+                }
+                runCatching { SealYtDlpEngine.updateYtDlpOnColdStart(applicationContext) }
+                runCatching { SealYtDlpEngine.autoUpdateYtDlpIfStale(applicationContext) }
+                val status = runCatching { SealYtDlpEngine.statusJson(applicationContext) }.getOrNull()
+                if (!status.isNullOrBlank()) {
+                    webView?.post {
+                        webView?.evaluateJavascript(
+                            "if(window.onSealEngineStatusUpdated){window.onSealEngineStatusUpdated($status);}",
+                            null
+                        )
+                    }
                 }
                 val curPot = PoTokenManager.getCached(applicationContext)
                 if (!curPot.hasVisitorData) {
@@ -461,7 +485,6 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } catch (_: Throwable) {}
-            }
         }
     }
 
@@ -540,20 +563,10 @@ class MainActivity : AppCompatActivity() {
                     splashOverlay?.updateLoadProgress(92, "Finishing Studio UI…")
                     // Backup reveal if JS onStudioFirstPaint callback was delayed/blocked
                     rootContainer?.removeCallbacks(splashPostLoadSettleRunnable)
-                    rootContainer?.postDelayed(splashPostLoadSettleRunnable, 900L)
+                    rootContainer?.postDelayed(splashPostLoadSettleRunnable, 350L)
                     syncPlaybackPage()
                     handleIncomingAudioIntent(intent)
-                    if (!autoSignInAttempted) {
-                        autoSignInAttempted = true
-                        FirebaseAuthManager.attemptAutoSignIn(
-                            context = this@MainActivity,
-                            scope = lifecycleScope,
-                            onAuthSuccess = { pushGoogleUserToWebView(showToast = false) },
-                            onUnauthenticated = { pushGoogleUserToWebView(showToast = false) }
-                        )
-                    } else {
-                        pushGoogleUserToWebView(showToast = false)
-                    }
+                    pushGoogleUserToWebView(showToast = false)
                 }
             }
 
@@ -1764,9 +1777,9 @@ class MainActivity : AppCompatActivity() {
                 studioFirstPaintSeen = true
                 rootContainer?.removeCallbacks(splashPostLoadSettleRunnable)
                 splashOverlay?.updateLoadProgress(100, "Studio ready")
-                rootContainer?.postDelayed({ dismissSplashOverlay(force = false) }, 140L)
+                rootContainer?.postDelayed({ dismissSplashOverlay(force = false) }, 80L)
                 rootContainer?.removeCallbacks(deferredWarmupRunnable)
-                rootContainer?.postDelayed(deferredWarmupRunnable, 2200L)
+                rootContainer?.postDelayed(deferredWarmupRunnable, 250L)
             }
         }
 
@@ -1785,7 +1798,7 @@ class MainActivity : AppCompatActivity() {
                 parent.addView(overlay)
                 ViewCompat.requestApplyInsets(parent)
                 overlay.updateLoadProgress(100, "Studio ready")
-                val autoDismissDelayMs = if (areAnimatorsEnabledCompat(this@MainActivity)) 2750L else 1200L
+                val autoDismissDelayMs = if (areAnimatorsEnabledCompat(this@MainActivity)) 2200L else 1000L
                 parent.postDelayed({
                     if (splashOverlay === overlay && !splashDismissed) {
                         dismissSplashOverlay(force = false)
@@ -3028,10 +3041,6 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
-
-        @JavascriptInterface
-        fun getAppSigningSha1(): String =
-            if (isTrustedBridgeCall()) FirebaseAuthManager.getRuntimeSigningSha1(applicationContext).orEmpty() else ""
 
         @JavascriptInterface
         fun copyTextToClipboard(label: String?, text: String?): Boolean {
