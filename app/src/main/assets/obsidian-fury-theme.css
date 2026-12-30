@@ -4324,6 +4324,16 @@ html.light-theme .vibe-version-btn .tb-sublogo {
   justify-content: flex-end;
   cursor: pointer;
 }
+#settingsModal .tb-settings-switch > div {
+  position: relative;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+#settingsModal .tb-settings-switch > div::after {
+  top: 50% !important;
+  margin-top: -10px !important;
+  box-sizing: border-box !important;
+}
 #settingsModal .tb-settings-select,
 #settingsModal .tb-settings-input {
   min-height: 44px;
