@@ -3153,16 +3153,23 @@
     syncLoop();
   }
 
-  // 12. Frost Aurora 2027 — Zero-Burden Dismiss/Toggle for New Year 2027 Cinema & Calligraphy Card (zero loops)
+  // 12. Frost Aurora 2027 — Zero-Burden Dismiss/Toggle & Curtain Replay for New Year 2027 Card (zero loops)
   function initNewYear2027CardToggle() {
     const card = document.getElementById('tbNewYear2027Banner');
     const closeBtn = document.getElementById('btnCloseNewYear2027Banner');
+    const replayBtn = document.getElementById('btnReplayNewYearCurtain');
     const pillBtn = document.getElementById('btnToggleNewYear2027Banner');
     if (!card) return;
     const KEY = 'tb_ny2027_banner_hidden';
+    const replayCurtains = () => {
+      card.classList.add('is-curtain-reset');
+      void card.offsetWidth;
+      card.classList.remove('is-curtain-reset');
+    };
     const setHidden = (hidden, persist) => {
       card.classList.toggle('is-dismissed', hidden);
       if (pillBtn) pillBtn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+      if (!hidden && persist) replayCurtains();
       if (persist) {
         try {
           if (hidden) localStorage.setItem(KEY, '1');
@@ -3179,6 +3186,10 @@
           window.toast('Tap ✦ 2027 anytime to show the New Year card.');
         }
       });
+    }
+    if (replayBtn && replayBtn.dataset.tbWired !== '1') {
+      replayBtn.dataset.tbWired = '1';
+      replayBtn.addEventListener('click', replayCurtains);
     }
     if (pillBtn && pillBtn.dataset.tbWired !== '1') {
       pillBtn.dataset.tbWired = '1';

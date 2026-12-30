@@ -1511,6 +1511,63 @@ html.low-ram-guard *::after {
     <figure id="tbNewYear2027Banner" class="tb-winter-only tb-ny2027-card relative z-10 w-full" aria-label="Happy New Year 2027">
       <div class="tb-ny2027-media">
         <img src="new-year-2027-hero.webp" alt="Happy New Year 2027 cinematic skyline and sapphire globe" width="1024" height="576" loading="lazy" decoding="async" class="tb-ny2027-img" />
+        <!-- Permanent upper-side 1/4-circle royal velvet draped corner swags (after curtains open) -->
+        <svg class="tb-ny2027-swag is-left" viewBox="0 0 110 110" aria-hidden="true">
+          <defs>
+            <radialGradient id="tbNySwagGradL" cx="0%" cy="0%" r="105%">
+              <stop offset="0%" stop-color="#3A030B"/>
+              <stop offset="38%" stop-color="#7F0C1E"/>
+              <stop offset="74%" stop-color="#B91C1C"/>
+              <stop offset="100%" stop-color="#580513"/>
+            </radialGradient>
+            <linearGradient id="tbNyGoldL" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#FFFBEB"/>
+              <stop offset="48%" stop-color="#FDE68A"/>
+              <stop offset="100%" stop-color="#B45309"/>
+            </linearGradient>
+          </defs>
+          <path d="M0 0 L96 0 A96 96 0 0 1 0 96 Z" fill="url(#tbNySwagGradL)"/>
+          <path d="M0 0 Q38 14 93 24" stroke="#2D0209" stroke-opacity="0.58" stroke-width="5.5" fill="none"/>
+          <path d="M0 0 Q42 28 83 48" stroke="#DC2626" stroke-opacity="0.34" stroke-width="4" fill="none"/>
+          <path d="M0 0 Q36 42 66 70" stroke="#2D0209" stroke-opacity="0.54" stroke-width="5.5" fill="none"/>
+          <path d="M0 0 Q20 48 36 89" stroke="#DC2626" stroke-opacity="0.30" stroke-width="4" fill="none"/>
+          <path d="M96 0 A96 96 0 0 1 0 96" stroke="url(#tbNyGoldL)" stroke-width="3.2" fill="none"/>
+          <path d="M92 0 A92 92 0 0 1 0 92" stroke="#78350F" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3 3" fill="none"/>
+          <!-- Mini gold tie-back tassel -->
+          <line x1="9" y1="68" x2="9" y2="90" stroke="#FDE68A" stroke-width="1.6"/>
+          <circle cx="9" cy="91" r="2.6" fill="#FDE68A"/>
+          <path d="M6.2 93 L11.8 93 L13 103 L5 103 Z" fill="url(#tbNyGoldL)"/>
+        </svg>
+        <svg class="tb-ny2027-swag is-right" viewBox="0 0 110 110" aria-hidden="true">
+          <defs>
+            <radialGradient id="tbNySwagGradR" cx="0%" cy="0%" r="105%">
+              <stop offset="0%" stop-color="#3A030B"/>
+              <stop offset="38%" stop-color="#7F0C1E"/>
+              <stop offset="74%" stop-color="#B91C1C"/>
+              <stop offset="100%" stop-color="#580513"/>
+            </radialGradient>
+            <linearGradient id="tbNyGoldR" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#FFFBEB"/>
+              <stop offset="48%" stop-color="#FDE68A"/>
+              <stop offset="100%" stop-color="#B45309"/>
+            </linearGradient>
+          </defs>
+          <path d="M0 0 L96 0 A96 96 0 0 1 0 96 Z" fill="url(#tbNySwagGradR)"/>
+          <path d="M0 0 Q38 14 93 24" stroke="#2D0209" stroke-opacity="0.58" stroke-width="5.5" fill="none"/>
+          <path d="M0 0 Q42 28 83 48" stroke="#DC2626" stroke-opacity="0.34" stroke-width="4" fill="none"/>
+          <path d="M0 0 Q36 42 66 70" stroke="#2D0209" stroke-opacity="0.54" stroke-width="5.5" fill="none"/>
+          <path d="M0 0 Q20 48 36 89" stroke="#DC2626" stroke-opacity="0.30" stroke-width="4" fill="none"/>
+          <path d="M96 0 A96 96 0 0 1 0 96" stroke="url(#tbNyGoldR)" stroke-width="3.2" fill="none"/>
+          <path d="M92 0 A92 92 0 0 1 0 92" stroke="#78350F" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3 3" fill="none"/>
+          <!-- Mini gold tie-back tassel -->
+          <line x1="9" y1="68" x2="9" y2="90" stroke="#FDE68A" stroke-width="1.6"/>
+          <circle cx="9" cy="91" r="2.6" fill="#FDE68A"/>
+          <path d="M6.2 93 L11.8 93 L13 103 L5 103 Z" fill="url(#tbNyGoldR)"/>
+        </svg>
+        <!-- Grand opening red velvet theater curtains (pure CSS transform/opacity) -->
+        <div class="tb-ny2027-curtain is-left" aria-hidden="true"></div>
+        <div class="tb-ny2027-curtain is-right" aria-hidden="true"></div>
+        <button type="button" id="btnReplayNewYearCurtain" class="tb-ny2027-replay" aria-label="Replay red curtain opening" title="Replay red curtains">↻</button>
         <button type="button" id="btnCloseNewYear2027Banner" class="tb-ny2027-close" aria-label="Hide New Year 2027 banner" title="Hide (tap ✦ 2027 to show again)">×</button>
       </div>
       <figcaption class="tb-ny2027-ribbon">

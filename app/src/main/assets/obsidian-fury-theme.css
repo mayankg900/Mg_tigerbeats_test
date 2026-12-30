@@ -6216,11 +6216,12 @@ html.armaco-winter-theme .armaco-theme-chip[data-v01-theme="winter"].active {
   position: absolute;
   top: 8px;
   right: 8px;
+  z-index: 6;
   width: 26px;
   height: 26px;
   border-radius: 999px;
-  border: 1px solid rgba(224, 242, 254, 0.38);
-  background: rgba(5, 11, 26, 0.68);
+  border: 1px solid rgba(253, 230, 138, 0.45);
+  background: rgba(24, 4, 10, 0.72);
   color: #F0F9FF;
   font-size: 16px;
   line-height: 1;
@@ -6229,9 +6230,122 @@ html.armaco-winter-theme .armaco-theme-chip[data-v01-theme="winter"].active {
   justify-content: center;
   cursor: pointer;
 }
-.tb-ny2027-close:active {
+.tb-ny2027-close:active,
+.tb-ny2027-replay:active {
   transform: scale(0.92);
 }
+.tb-ny2027-replay {
+  position: absolute;
+  top: 8px;
+  right: 39px;
+  z-index: 6;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid rgba(253, 230, 138, 0.42);
+  background: rgba(24, 4, 10, 0.72);
+  color: #FDE68A;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+/* Permanent upper-side 1/4-circle royal red velvet corner swags */
+.tb-ny2027-swag {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  width: 24%;
+  max-width: 108px;
+  aspect-ratio: 1 / 1;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 12px rgba(28, 2, 8, 0.65));
+  opacity: 1;
+}
+.tb-ny2027-swag.is-left {
+  left: 0;
+}
+.tb-ny2027-swag.is-right {
+  right: 0;
+  transform: scaleX(-1);
+}
+
+/* Full opening royal crimson velvet theater curtains (settled off-screen by default for reduced-motion & low-ram) */
+.tb-ny2027-curtain {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 51%;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, opacity;
+  background:
+    linear-gradient(180deg, rgba(16, 1, 5, 0.56) 0%, rgba(16, 1, 5, 0.08) 42%, rgba(16, 1, 5, 0.62) 100%),
+    repeating-linear-gradient(
+      90deg,
+      #34020A 0px,
+      #6E091C 11px,
+      #A6152D 19px,
+      #C11D35 24px,
+      #680818 33px,
+      #2F0209 42px
+    );
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.6);
+}
+.tb-ny2027-curtain.is-left {
+  left: 0;
+  border-right: 2px solid rgba(253, 230, 138, 0.85);
+  transform: translate3d(-105%, 0, 0);
+}
+.tb-ny2027-curtain.is-right {
+  right: 0;
+  border-left: 2px solid rgba(253, 230, 138, 0.85);
+  transform: translate3d(105%, 0, 0);
+}
+
+@keyframes tbNyCurtainOpenL {
+  0%   { transform: translate3d(0, 0, 0); opacity: 1; }
+  16%  { transform: translate3d(0, 0, 0); opacity: 1; }
+  88%  { transform: translate3d(-98%, 0, 0); opacity: 0.96; }
+  100% { transform: translate3d(-105%, 0, 0); opacity: 0; }
+}
+@keyframes tbNyCurtainOpenR {
+  0%   { transform: translate3d(0, 0, 0); opacity: 1; }
+  16%  { transform: translate3d(0, 0, 0); opacity: 1; }
+  88%  { transform: translate3d(98%, 0, 0); opacity: 0.96; }
+  100% { transform: translate3d(105%, 0, 0); opacity: 0; }
+}
+@keyframes tbNySwagRevealL {
+  0%   { opacity: 0; transform: scale(1.06); }
+  55%  { opacity: 0.65; transform: scale(1.03); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes tbNySwagRevealR {
+  0%   { opacity: 0; transform: scaleX(-1) scale(1.06); }
+  55%  { opacity: 0.65; transform: scaleX(-1) scale(1.03); }
+  100% { opacity: 1; transform: scaleX(-1) scale(1); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html.armaco-winter-theme:not(.low-ram-guard) .tb-ny2027-card:not(.is-dismissed):not(.is-curtain-reset) .tb-ny2027-curtain.is-left {
+    animation: tbNyCurtainOpenL 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  html.armaco-winter-theme:not(.low-ram-guard) .tb-ny2027-card:not(.is-dismissed):not(.is-curtain-reset) .tb-ny2027-curtain.is-right {
+    animation: tbNyCurtainOpenR 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  html.armaco-winter-theme:not(.low-ram-guard) .tb-ny2027-card:not(.is-dismissed):not(.is-curtain-reset) .tb-ny2027-swag.is-left {
+    animation: tbNySwagRevealL 2.0s ease-out forwards;
+  }
+  html.armaco-winter-theme:not(.low-ram-guard) .tb-ny2027-card:not(.is-dismissed):not(.is-curtain-reset) .tb-ny2027-swag.is-right {
+    animation: tbNySwagRevealR 2.0s ease-out forwards;
+  }
+}
+
 .tb-ny2027-ribbon {
   display: flex;
   align-items: center;
