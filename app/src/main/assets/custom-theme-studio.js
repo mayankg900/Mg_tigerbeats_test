@@ -49,12 +49,13 @@
     activeCustom = cfg;
     var base = cfg.basePresetId || 'obsidian-fury-armaco';
     root.classList.remove(
-      'light-theme', 'armaco-gold-theme', 'armaco-violet-theme',
+      'light-theme', 'armaco-gold-theme', 'armaco-violet-theme', 'armaco-winter-theme',
       'armaco-rose-theme', 'armaco-azure-theme', 'obsidian-fury-armaco', 'flare-tiger-theme'
     );
     if (cfg.isLight || base === 'light') root.classList.add('light-theme');
     else if (base === 'gold') root.classList.add('armaco-gold-theme');
     else if (base === 'violet') root.classList.add('armaco-violet-theme');
+    else if (base === 'winter') root.classList.add('armaco-winter-theme');
     else if (base === 'obsidian-fury-armaco') root.classList.add('obsidian-fury-armaco');
 
     root.classList.add('tb-custom-theme-active');

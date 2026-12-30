@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Outer glacial frost halo -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:startColor="#70BAE6FD"
+                android:centerColor="#455EEAD4"
+                android:endColor="#55FDE68A" />
+            <corners android:radius="28dp" />
+            <stroke android:width="1dp" android:color="#80E0F2FE" />
+        </shape>
+    </item>
+    <!-- Ice-silver metallic bezel -->
+    <item android:top="1.5dp" android:bottom="1.5dp" android:left="1.5dp" android:right="1.5dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:startColor="#FFF0F9FF"
+                android:centerColor="#FF7DD3FC"
+                android:endColor="#FF99F6E4" />
+            <corners android:radius="26.5dp" />
+        </shape>
+    </item>
+    <!-- Inner Arctic Midnight Glacial glass body -->
+    <item android:top="3.5dp" android:bottom="3.5dp" android:left="3.5dp" android:right="3.5dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:startColor="#F510254A"
+                android:centerColor="#F50B1530"
+                android:endColor="#FA060E22" />
+            <corners android:radius="24.5dp" />
+            <stroke android:width="0.8dp" android:color="#66BAE6FD" />
+        </shape>
+    </item>
+    <!-- Aurora cyan-mint top specular frost sheen -->
+    <item android:top="4dp" android:left="4dp" android:right="4dp" android:bottom="60dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#42E0F2FE"
+                android:centerColor="#245EEAD4"
+                android:endColor="#0038BDF8" />
+            <corners android:topLeftRadius="24dp" android:topRightRadius="24dp" />
+        </shape>
+    </item>
+</layer-list>

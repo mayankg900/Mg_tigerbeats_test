@@ -22,15 +22,17 @@ import org.xmlpull.v1.XmlPullParser
 class LiquidWidgetAndNotificationTest {
 
     @Test
-    fun liquidThemePaletteCoversAllFiveStudioThemesAndAliases() {
-        val ids = listOf("dark", "light", "gold", "violet", "obsidian-fury-armaco")
+    fun liquidThemePaletteCoversAllSixStudioThemesAndAliases() {
+        val ids = listOf("dark", "light", "gold", "violet", "winter", "obsidian-fury-armaco")
         val specs = ids.map { LiquidThemePalette.forTheme(it) }
 
-        assertEquals(5, specs.map { it.widgetBgRes }.toSet().size)
-        assertEquals(5, specs.map { it.accentColor }.toSet().size)
+        assertEquals(6, specs.map { it.widgetBgRes }.toSet().size)
+        assertEquals(6, specs.map { it.accentColor }.toSet().size)
         assertTrue(LiquidThemePalette.forTheme("light").isLightSystemBars)
         assertFalse(LiquidThemePalette.forTheme("dark").isLightSystemBars)
+        assertFalse(LiquidThemePalette.forTheme("winter").isLightSystemBars)
         assertEquals("gold", LiquidThemePalette.forTheme("diwali").id)
+        assertEquals("winter", LiquidThemePalette.forTheme("frost-2027").id)
         assertEquals("obsidian-fury-armaco", LiquidThemePalette.forTheme("unknown_theme").id)
     }
 
@@ -55,7 +57,7 @@ class LiquidWidgetAndNotificationTest {
     fun widgetRemoteViewsInflatesAndSyncsLiquidThemesCleanly() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val parent = FrameLayout(ctx)
-        val themes = listOf("dark", "light", "gold", "violet", "rose", "azure", "obsidian-fury-armaco")
+        val themes = listOf("dark", "light", "gold", "violet", "winter", "rose", "azure", "obsidian-fury-armaco")
 
         for (themeId in themes) {
             val spec = LiquidThemePalette.forTheme(themeId)
@@ -81,20 +83,23 @@ class LiquidWidgetAndNotificationTest {
     }
 
     @Test
-    fun fiveCuratedThemesResolveWithDistinctAccentsAndLegacyAliases() {
-        val curatedIds = listOf("obsidian-fury-armaco", "dark", "violet", "gold", "light")
+    fun sixCuratedThemesResolveWithDistinctAccentsAndLegacyAliases() {
+        val curatedIds = listOf("obsidian-fury-armaco", "dark", "violet", "gold", "light", "winter")
         val specs = curatedIds.map { LiquidThemePalette.forTheme(it) }
-        assertEquals(5, specs.map { it.id }.toSet().size)
-        assertEquals(5, specs.map { it.accentColor }.toSet().size)
+        assertEquals(6, specs.map { it.id }.toSet().size)
+        assertEquals(6, specs.map { it.accentColor }.toSet().size)
         assertEquals("Lambo Aurora", LiquidThemePalette.forTheme("obsidian-fury-armaco").displayLabel)
         assertEquals("Obsidian 3D", LiquidThemePalette.forTheme("dark").displayLabel)
         assertEquals(Color.parseColor("#00F2FE"), LiquidThemePalette.forTheme("dark").accentColor)
         assertEquals("Aurora Sakura", LiquidThemePalette.forTheme("violet").displayLabel)
         assertEquals("Royal Gold", LiquidThemePalette.forTheme("gold").displayLabel)
         assertEquals("Creamy Rose", LiquidThemePalette.forTheme("light").displayLabel)
-        // Legacy aliases normalize cleanly into the 5 curated themes
+        assertEquals("Frost Aurora 2027", LiquidThemePalette.forTheme("winter").displayLabel)
+        assertEquals(Color.parseColor("#7DD3FC"), LiquidThemePalette.forTheme("winter").accentColor)
+        // Legacy aliases normalize cleanly into the 6 curated themes
         assertEquals("light", LiquidThemePalette.forTheme("rose").id)
         assertEquals("obsidian-fury-armaco", LiquidThemePalette.forTheme("azure").id)
+        assertEquals("winter", LiquidThemePalette.forTheme("frost").id)
     }
 
     @Test

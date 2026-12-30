@@ -59,6 +59,7 @@ object LiquidThemePalette {
         "light", "rose", "rose-edition", "creamy-rose" -> "light"
         "gold", "diwali", "royal-gold" -> "gold"
         "violet", "aurora", "aurora-sakura" -> "violet"
+        "winter", "frost", "frost-2027", "frost-aurora", "frost-aurora-2027", "new-year-2027" -> "winter"
         "obsidian-fury-armaco", "fury", "red-lambo", "azure", "azure-chrome" -> "obsidian-fury-armaco"
         else -> "obsidian-fury-armaco"
     }
@@ -130,6 +131,25 @@ object LiquidThemePalette {
             widgetPlayBtnRes = R.drawable.widget_btn_primary_violet,
             widgetSecondaryBtnRes = R.drawable.widget_btn_secondary_dark,
             widgetBadgeBgRes = R.drawable.widget_badge_violet
+        )
+        "winter" -> Spec(
+            id = "winter",
+            displayLabel = "Frost Aurora 2027",
+            windowBgColor = Color.parseColor("#071024"),
+            surfaceStartColor = Color.parseColor("#0E2242"),
+            surfaceEndColor = Color.parseColor("#071024"),
+            accentColor = Color.parseColor("#7DD3FC"),
+            secondaryAccentColor = Color.parseColor("#5EEAD4"),
+            titleColor = Color.parseColor("#F0F9FF"),
+            subtitleColor = Color.parseColor("#BAE6FD"),
+            badgeTextColor = Color.parseColor("#FDE68A"),
+            iconTintColor = Color.parseColor("#F0F9FF"),
+            playIconTintColor = Color.parseColor("#061426"),
+            isLightSystemBars = false,
+            widgetBgRes = R.drawable.widget_bg_winter,
+            widgetPlayBtnRes = R.drawable.widget_btn_primary_winter,
+            widgetSecondaryBtnRes = R.drawable.widget_btn_secondary_dark,
+            widgetBadgeBgRes = R.drawable.widget_badge_winter
         )
         "obsidian-fury-armaco" -> Spec(
             id = "obsidian-fury-armaco",

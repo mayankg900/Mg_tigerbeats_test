@@ -104,14 +104,23 @@ class AppUpdateManagerTest {
     }
 
     @Test
-    fun `settingsModal exposes Check for Update row and installed version v1_2_0`() {
+    fun `settingsModal exposes Check for Update row and installed version v1_2_1`() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val html = ctx.assets.open("index.html").bufferedReader().use { it.readText() }
         val themeCss = ctx.assets.open("obsidian-fury-theme.css").bufferedReader().use { it.readText() }
         val compiledTwCss = ctx.assets.open("tailwind-compiled.css").bufferedReader().use { it.readText() }
+        val enhancementsJs = ctx.assets.open("armaco-enhancements.js").bufferedReader().use { it.readText() }
         assertTrue(html.contains("<link rel=\"stylesheet\" href=\"tailwind-compiled.css\" />"))
         assertFalse(html.contains("tailwindcss.js"))
         assertTrue(compiledTwCss.length > 10_000)
+        assertTrue(html.contains("data-v01-theme=\"winter\""))
+        assertTrue(html.contains("<option value=\"winter\">Frost Aurora 2027</option>"))
+        assertTrue(html.contains("6 Editions"))
+        assertFalse(html.contains("5 Editions"))
+        assertTrue(html.contains("tb-winter-only"))
+        assertTrue(themeCss.contains("html.armaco-winter-theme"))
+        assertTrue(themeCss.contains("#tbWinterSnowCanvas"))
+        assertTrue(enhancementsJs.contains("initWinterSnowAtmosphere"))
         assertTrue(html.contains("id=\"btnSettingsCheckUpdate\""))
         assertTrue(html.contains("Check for Update"))
         assertTrue(html.contains("id=\"settingsAppVersionLabel\""))
@@ -131,7 +140,7 @@ class AppUpdateManagerTest {
         assertTrue(themeCss.contains("height: min(88dvh, 760px)"))
         assertTrue(themeCss.contains("flex: 1 1 0%"))
         assertFalse(themeCss.contains("animation: tbSettingsSlideUp"))
-        assertEquals("1.2.0", BuildConfig.VERSION_NAME)
-        assertEquals(8, BuildConfig.VERSION_CODE)
+        assertEquals("1.2.1", BuildConfig.VERSION_NAME)
+        assertEquals(9, BuildConfig.VERSION_CODE)
     }
 }

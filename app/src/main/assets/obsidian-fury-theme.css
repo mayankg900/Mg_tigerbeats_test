@@ -95,14 +95,16 @@ html, body {
 .tb-obsidian3d-svg,
 .tb-sakura-corner-svg,
 .tb-gold-corner-svg,
-.tb-rose-corner-svg {
+.tb-rose-corner-svg,
+.tb-winter-corner-svg {
   display: none;
 }
 html.obsidian-fury-armaco .tb-lambo-svg { display: block; }
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) .tb-obsidian3d-svg { display: block; }
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) .tb-obsidian3d-svg { display: block; }
 html.armaco-violet-theme .tb-sakura-corner-svg { display: block; }
 html.armaco-gold-theme .tb-gold-corner-svg { display: block; }
 html.light-theme .tb-rose-corner-svg { display: block; }
+html.armaco-winter-theme .tb-winter-corner-svg { display: block; }
 
 /* Hide duplicate legacy rose circle next to original TigerBeats logo */
 .obsidian-player-rose-badge {
@@ -865,18 +867,18 @@ html.obsidian-fury-armaco #v01ReverbSlider {
       TOP-NOTCH 8K OBSIDIAN FORMULA 1 CAR ALIGNED WITH PLAYER ON MIDDLE ROOF
       Electric Cyan × Emerald aero light trails · Zero blur · Silky 60fps glass
    ============================================================================ */
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) {
   background-color: #030712 !important;
 }
 
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) body {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) body {
   background-color: #030712 !important;
   background-image: none !important;
   position: relative;
 }
 
 /* Full-bleed ultra-sharp Obsidian Carbon Acoustic Studio & aerodynamic hypercar backdrop */
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) body::before {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) body::before {
   content: "";
   position: fixed;
   inset: 0;
@@ -890,13 +892,13 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
 }
 
 @media (min-aspect-ratio: 4/5) {
-  html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) body::before {
+  html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) body::before {
     background: url('/res/drawable/img_bg_obsidian_studio_uhd_1797128053030.jpg') center 42% / cover no-repeat, #030712;
   }
 }
 
 /* Crisp obsidian-cyan-emerald rim vignette keeping 8K-style acoustic studio & mirror reflections tack-sharp */
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) body::after {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) body::after {
   content: "";
   position: fixed;
   inset: 0;
@@ -908,15 +910,15 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
     linear-gradient(180deg, rgba(3, 7, 18, 0.16) 0%, rgba(3, 7, 18, 0.03) 36%, rgba(3, 7, 18, 0.24) 68%, rgba(3, 7, 18, 0.72) 100%);
 }
 
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01MeshBackdrop {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) #v01MeshBackdrop {
   display: none !important;
 }
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) .tb-obsidian3d-svg {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) .tb-obsidian3d-svg {
   opacity: 0.12 !important;
 }
 
 /* Crystal-clear cockpit stage panel (ZERO blur) so the F1 car shines razor-sharp with Player seated on middle roof */
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01ScreenPlayer > .studio-panel {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) #v01ScreenPlayer > .studio-panel {
   background:
     linear-gradient(180deg, rgba(4, 11, 24, 0.28) 0%, rgba(3, 8, 18, 0.10) 35%, rgba(3, 9, 20, 0.38) 60%, rgba(3, 7, 18, 0.80) 100%) !important;
   backdrop-filter: none !important;
@@ -930,7 +932,7 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
     0 0 38px -12px rgba(0, 242, 254, 0.30) !important;
 }
 
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01ScreenPlayer > .studio-panel::before {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) #v01ScreenPlayer > .studio-panel::before {
   content: "";
   position: absolute;
   top: 0;
@@ -942,7 +944,7 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
   z-index: 4;
 }
 
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01PlayerBrandRow .font-display {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) #v01PlayerBrandRow .font-display {
   background: linear-gradient(95deg, #F8FAFC 0%, #DCE8F5 30%, #22D3EE 66%, #34D399 100%) !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
@@ -951,7 +953,7 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
 }
 
 /* Translucent carbon-cyan turntable bezel seated directly onto the F1 middle roof */
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01Deck {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) #v01Deck {
   background:
     radial-gradient(circle at 28% 20%, rgba(0, 242, 254, 0.24), transparent 52%),
     radial-gradient(circle at 76% 80%, rgba(16, 185, 129, 0.22), transparent 52%),
@@ -964,7 +966,7 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
     inset 0 -10px 24px rgba(16, 185, 129, 0.18) !important;
 }
 
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01Deck.is-playing-deck {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) #v01Deck.is-playing-deck {
   border-color: rgba(0, 242, 254, 0.90) !important;
   box-shadow:
     0 26px 56px rgba(0, 0, 0, 0.88),
@@ -974,18 +976,18 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
 }
 
 /* Crisp low-overhead glass for Obsidian 3D dock, card & bottom nav (fast rendering) */
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #armacoThemeDock,
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01ModernGlassCard,
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01MainBottomNav {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) #armacoThemeDock,
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) #v01ModernGlassCard,
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) #v01MainBottomNav {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   background: linear-gradient(168deg, rgba(6, 16, 34, 0.74) 0%, rgba(3, 8, 18, 0.88) 100%) !important;
 }
 
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #btnBackToPortalPlayer,
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01PlayerActions .daw-btn,
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #btnV01ActionSheet,
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #btnSettingsQuick {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) #btnBackToPortalPlayer,
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) #v01PlayerActions .daw-btn,
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) #btnV01ActionSheet,
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) #btnSettingsQuick {
   background: rgba(8, 14, 26, 0.74) !important;
   border-color: rgba(186, 214, 248, 0.24) !important;
   color: #E8F1FF !important;
@@ -993,7 +995,7 @@ html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(
 }
 
 /* Restored iconic Obsidian 3D glowing cyan-emerald spinning hub ring! */
-html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme) #v01CenterMgSpin {
+html:not(.light-theme):not(.obsidian-fury-armaco):not(.armaco-violet-theme):not(.armaco-gold-theme):not(.armaco-winter-theme) #v01CenterMgSpin {
   background: linear-gradient(135deg, #ECFEFF 0%, #00F2FE 36%, #43E8D2 68%, #10B981 100%) !important;
   box-shadow:
     0 0 0 2px rgba(4, 10, 22, 0.88),
@@ -1922,7 +1924,7 @@ html.armaco-gold-theme .tb-royal-moustache-ornament {
   box-shadow: 0 4px 14px rgba(215, 25, 53, 0.36);
 }
 html.armaco-dark-theme .tb-stage-tab.is-active,
-html:not(.obsidian-fury-armaco):not(.armaco-gold-theme):not(.armaco-violet-theme):not(.light-theme) .tb-stage-tab.is-active {
+html:not(.obsidian-fury-armaco):not(.armaco-gold-theme):not(.armaco-violet-theme):not(.light-theme):not(.armaco-winter-theme) .tb-stage-tab.is-active {
   color: #031118;
   background: linear-gradient(135deg, #00F2FE, #10B981);
   box-shadow: 0 4px 14px rgba(0, 242, 254, 0.34);
@@ -2960,23 +2962,23 @@ html.light-theme .tb-yt-script-line {
 
 /* Per-Theme Bespoke Palette for the Two Square YouTube Cards */
 html.armaco-dark-theme .tb-yt-sq-watch,
-html:not(.obsidian-fury-armaco):not(.armaco-gold-theme):not(.armaco-violet-theme):not(.light-theme) .tb-yt-sq-watch {
+html:not(.obsidian-fury-armaco):not(.armaco-gold-theme):not(.armaco-violet-theme):not(.light-theme):not(.armaco-winter-theme) .tb-yt-sq-watch {
   color: #00F2FE;
   border-color: rgba(0, 242, 254, 0.48);
   box-shadow: inset 0 1px 0 rgba(224, 255, 255, 0.24), 0 14px 28px rgba(0, 0, 0, 0.56), 0 0 18px rgba(0, 242, 254, 0.14);
 }
 html.armaco-dark-theme .tb-yt-sq-watch .tb-yt-sq-glow,
-html:not(.obsidian-fury-armaco):not(.armaco-gold-theme):not(.armaco-violet-theme):not(.light-theme) .tb-yt-sq-watch .tb-yt-sq-glow {
+html:not(.obsidian-fury-armaco):not(.armaco-gold-theme):not(.armaco-violet-theme):not(.light-theme):not(.armaco-winter-theme) .tb-yt-sq-watch .tb-yt-sq-glow {
   background: radial-gradient(circle at 50% 18%, #00F2FE, transparent 62%);
 }
 html.armaco-dark-theme .tb-yt-sq-convert,
-html:not(.obsidian-fury-armaco):not(.armaco-gold-theme):not(.armaco-violet-theme):not(.light-theme) .tb-yt-sq-convert {
+html:not(.obsidian-fury-armaco):not(.armaco-gold-theme):not(.armaco-violet-theme):not(.light-theme):not(.armaco-winter-theme) .tb-yt-sq-convert {
   color: #10B981;
   border-color: rgba(16, 185, 129, 0.48);
   box-shadow: inset 0 1px 0 rgba(220, 255, 242, 0.22), 0 14px 28px rgba(0, 0, 0, 0.56), 0 0 18px rgba(16, 185, 129, 0.14);
 }
 html.armaco-dark-theme .tb-yt-sq-convert .tb-yt-sq-glow,
-html:not(.obsidian-fury-armaco):not(.armaco-gold-theme):not(.armaco-violet-theme):not(.light-theme) .tb-yt-sq-convert .tb-yt-sq-glow {
+html:not(.obsidian-fury-armaco):not(.armaco-gold-theme):not(.armaco-violet-theme):not(.light-theme):not(.armaco-winter-theme) .tb-yt-sq-convert .tb-yt-sq-glow {
   background: radial-gradient(circle at 50% 18%, #10B981, transparent 62%);
 }
 
@@ -5797,3 +5799,363 @@ html #googleAuthModal > .sl-system-modal-card > * {
 
 
 
+
+
+/* ============================================================================
+   THEME #6: FROST AURORA 2027 (html.armaco-winter-theme)
+   GLACIAL ARCTIC GLASS · MIDNIGHT SNOW SKYLINE · AURORA BOREALIS · CHAMPAGNE 2027
+   Strictly GPU-safe translucent glacial gradients (ZERO nested backdrop-filter blurs)
+   ============================================================================ */
+html.armaco-winter-theme {
+  background-color: #060E22 !important;
+  --tb-bg-deep: #060E22;
+  --tb-bg-carbon: #0B1530;
+  --tb-surface-1: rgba(11, 25, 54, 0.84);
+  --tb-surface-2: rgba(6, 14, 34, 0.92);
+  --tb-surface-glass: rgba(10, 22, 48, 0.86);
+  --tb-chrome: #F0F9FF;
+  --tb-chrome-dim: rgba(186, 230, 253, 0.30);
+  --tb-accent: #7DD3FC;
+  --tb-accent-rgb: 125, 211, 252;
+  --tb-accent-deep: #0369A1;
+  --tb-accent-2: #5EEAD4;
+  --tb-accent-2-rgb: 94, 234, 212;
+  --tb-accent-3: #FDE68A;
+  --tb-accent-aurora: #38BDF8;
+  --tb-text: #F0F9FF;
+  --tb-text-muted: #BAE6FD;
+  --tb-play-bg: linear-gradient(135deg, #7DD3FC 0%, #5EEAD4 52%, #FDE68A 100%);
+  --tb-play-text: #061426;
+  --tb-slider-grad: linear-gradient(90deg, #7DD3FC 0%, #5EEAD4 54%, #FDE68A 100%);
+  --tb-radius-stage: 28px;
+  --tb-radius-card: 24px;
+  --tb-radius-deck: 34px;
+  --tb-radius-play: 999px;
+  --tb-radius-btn: 18px;
+  --tb-radius-chip: 999px;
+  --tb-radius-nav: 26px;
+  --tb-radius-nav-tab: 16px;
+  --tb-radius-dock: 24px;
+  --tb-stage-blur: 0px;
+  --tb-brand-tracking: 0.16em;
+  --liquid-rim: 125, 211, 252;
+  --liquid-rim-2: 94, 234, 212;
+  --liquid-light: #F0F9FF;
+  --liquid-specular: rgba(224, 242, 254, 0.42);
+  --liquid-panel-1: rgba(11, 26, 56, 0.86);
+  --liquid-panel-2: rgba(6, 15, 36, 0.93);
+  --liquid-panel-3: rgba(9, 21, 46, 0.90);
+  --liquid-deck-core: rgba(6, 14, 34, 0.92);
+  --liquid-nav-1: rgba(9, 22, 48, 0.90);
+  --liquid-nav-2: rgba(5, 12, 28, 0.96);
+  --liquid-card-1: rgba(12, 28, 58, 0.86);
+  --liquid-card-2: rgba(7, 17, 38, 0.93);
+  --liquid-card-3: rgba(5, 12, 28, 0.96);
+  --liquid-card-safe-1: rgba(10, 24, 52, 0.93);
+  --liquid-card-safe-2: rgba(5, 12, 28, 0.97);
+  --liquid-orb-1: #7DD3FC;
+  --liquid-orb-2: #5EEAD4;
+  --liquid-orb-text: #061426;
+  --liquid-pill-bg: rgba(10, 24, 52, 0.86);
+}
+
+html.armaco-winter-theme body {
+  background-color: #060E22 !important;
+  background-image: none !important;
+  position: relative;
+}
+
+/* Snowy Midnight Skyline Backdrop (reuses bundled cinema-cybercity-snow.jpg) */
+html.armaco-winter-theme body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: url('cinema-cybercity-snow.jpg') center 38% / cover no-repeat;
+  opacity: 0.72;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+/* Animated Soft Aurora Borealis Top Sky Ribbons (#38BDF8 + #5EEAD4 + Champagne Mist) */
+@keyframes tbWinterAuroraDrift {
+  0%   { transform: translate3d(-4%, -2%, 0) scale(1.04); opacity: 0.82; }
+  50%  { transform: translate3d(4%, 2%, 0) scale(1.10); opacity: 1.00; }
+  100% { transform: translate3d(-4%, -2%, 0) scale(1.04); opacity: 0.82; }
+}
+
+html.armaco-winter-theme body::after {
+  content: "";
+  position: fixed;
+  inset: -8% -8% 0 -8%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(66% 32% at 20% 10%, rgba(56, 189, 248, 0.28), transparent 64%),
+    radial-gradient(60% 30% at 78% 12%, rgba(94, 234, 212, 0.24), transparent 62%),
+    radial-gradient(46% 24% at 50% 4%, rgba(253, 230, 138, 0.14), transparent 66%),
+    linear-gradient(180deg, rgba(6, 14, 34, 0.42) 0%, rgba(11, 21, 48, 0.56) 46%, rgba(5, 11, 26, 0.82) 100%);
+  transform: translate3d(0, 0, 0);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.armaco-winter-theme:not(.low-ram-guard) body::after {
+    animation: tbWinterAuroraDrift 18s ease-in-out infinite;
+  }
+}
+
+/* Parallax Snow & Champagne-Gold 2027 Sparkle Canvas */
+#tbWinterSnowCanvas {
+  display: none;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+html.armaco-winter-theme #tbWinterSnowCanvas {
+  display: block;
+}
+html.low-ram-guard #tbWinterSnowCanvas {
+  display: none !important;
+}
+
+/* Hide legacy mesh wash in favor of midnight snow skyline + aurora ribbons */
+html.armaco-winter-theme #v01MeshBackdrop {
+  display: none !important;
+}
+html.armaco-winter-theme .tb-winter-corner-svg {
+  opacity: 0.78;
+}
+
+/* Frosted Header "✦ 2027" Pill */
+.tb-winter-year-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.10em;
+  line-height: 1.25;
+  color: #FDE68A;
+  background: linear-gradient(135deg, rgba(14, 34, 68, 0.90), rgba(8, 22, 48, 0.94));
+  border: 1px solid rgba(186, 230, 253, 0.45);
+  box-shadow: 0 0 12px rgba(94, 234, 212, 0.24), inset 0 1px 0 rgba(240, 249, 255, 0.42);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* Player Panel — Glacial Frosted Glass (Zero nested backdrop-filter) */
+html.armaco-winter-theme #v01ScreenPlayer > .studio-panel {
+  background:
+    radial-gradient(ellipse 84% 30% at 22% 0%, rgba(56, 189, 248, 0.20), transparent 62%),
+    radial-gradient(ellipse 72% 26% at 84% 0%, rgba(94, 234, 212, 0.16), transparent 62%),
+    radial-gradient(ellipse 56% 18% at 52% 0%, rgba(253, 230, 138, 0.10), transparent 65%),
+    linear-gradient(170deg, rgba(12, 27, 58, 0.84) 0%, rgba(6, 15, 36, 0.91) 100%) !important;
+  border: 1px solid rgba(186, 230, 253, 0.34) !important;
+  border-top: 1.5px solid rgba(224, 242, 254, 0.62) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(240, 249, 255, 0.42),
+    0 24px 54px -22px rgba(2, 8, 22, 0.88),
+    0 0 36px -10px rgba(56, 189, 248, 0.28) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.armaco-winter-theme #v01ScreenPlayer > .studio-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  border-radius: 26px 26px 0 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 4%, #7DD3FC 28%, #5EEAD4 54%, #FDE68A 78%, transparent 96%);
+  opacity: 0.85;
+}
+
+html.armaco-winter-theme #v01PlayerBrandRow .font-display {
+  background: linear-gradient(90deg, #F0F9FF 0%, #7DD3FC 38%, #5EEAD4 68%, #FDE68A 100%) !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+}
+
+/* Sculpted Snow-Draped Top-Edge Frost Cap on #v01Deck and #v01ModernGlassCard */
+html.armaco-winter-theme #v01Deck,
+html.armaco-winter-theme #v01ModernGlassCard {
+  position: relative;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.armaco-winter-theme #v01Deck::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 10px;
+  right: 10px;
+  height: 16px;
+  pointer-events: none;
+  z-index: 6;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 220 18' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23FFFFFF' stop-opacity='0.95'/%3E%3Cstop offset='0.55' stop-color='%23E0F2FE' stop-opacity='0.88'/%3E%3Cstop offset='1' stop-color='%237DD3FC' stop-opacity='0.20'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 7 C18 0,34 11,54 6 C72 1,86 14,108 7 C128 0,144 12,166 6 C186 0,202 10,220 6 L220 12 C202 16,184 9,166 13 C144 17,128 9,108 13 C86 18,70 10,52 13 C32 16,16 11,0 13 Z' fill='url(%23g)'/%3E%3C/svg%3E") center top / 100% 100% no-repeat;
+  filter: drop-shadow(0 2px 5px rgba(125, 211, 252, 0.35));
+}
+
+html.armaco-winter-theme #v01ModernGlassCard::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 16px;
+  right: 16px;
+  height: 11px;
+  pointer-events: none;
+  z-index: 4;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 14' preserveAspectRatio='none'%3E%3Cpath d='M0 6 C28 0,52 9,82 5 C112 1,142 10,174 5 C206 0,236 9,268 5 C290 2,306 7,320 5 L320 9 C304 11,288 7,268 9 C236 13,204 7,174 9 C142 13,110 7,80 9 C52 12,26 8,0 10 Z' fill='%23E0F2FE' fill-opacity='0.68'/%3E%3C/svg%3E") center top / 100% 100% no-repeat;
+}
+
+/* Glacial Deck & Vinyl Disc Glow */
+html.armaco-winter-theme #v01Deck {
+  background:
+    radial-gradient(circle at 50% 10%, rgba(125, 211, 252, 0.22), transparent 62%),
+    linear-gradient(162deg, rgba(13, 30, 62, 0.90) 0%, rgba(6, 14, 34, 0.95) 100%) !important;
+  border: 1px solid rgba(186, 230, 253, 0.50) !important;
+  border-top-color: rgba(240, 249, 255, 0.78) !important;
+  box-shadow:
+    0 24px 52px rgba(2, 8, 22, 0.82),
+    0 0 34px rgba(125, 211, 252, 0.26),
+    inset 0 2px 1px rgba(240, 249, 255, 0.42) !important;
+}
+
+html.armaco-winter-theme #v01Deck.is-playing-deck {
+  border-color: rgba(94, 234, 212, 0.76) !important;
+  box-shadow:
+    0 26px 58px rgba(2, 8, 22, 0.86),
+    0 0 42px rgba(125, 211, 252, 0.36),
+    0 0 30px rgba(94, 234, 212, 0.28),
+    0 0 22px rgba(253, 230, 138, 0.16),
+    inset 0 2px 2px rgba(240, 249, 255, 0.52) !important;
+}
+
+html.armaco-winter-theme #v01CenterMgSpin {
+  background: linear-gradient(135deg, #F0F9FF 0%, #7DD3FC 36%, #5EEAD4 70%, #FDE68A 100%) !important;
+  box-shadow:
+    0 0 0 2px rgba(6, 14, 34, 0.88),
+    0 0 24px rgba(125, 211, 252, 0.50),
+    0 0 20px rgba(94, 234, 212, 0.34) !important;
+}
+
+/* Override late dark-mode surface defaults so Glacial Frost Glass stands out */
+html.armaco-winter-theme #v01ModernGlassCard {
+  background:
+    radial-gradient(ellipse 72% 40% at 50% 0%, rgba(125, 211, 252, 0.16), transparent 64%),
+    linear-gradient(168deg, rgba(12, 28, 58, 0.88) 0%, rgba(6, 15, 36, 0.94) 100%) !important;
+  border: 1px solid rgba(186, 230, 253, 0.34) !important;
+  border-top: 1.5px solid rgba(240, 249, 255, 0.58) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(240, 249, 255, 0.36),
+    0 16px 34px -18px rgba(2, 8, 22, 0.85),
+    0 0 22px -10px rgba(94, 234, 212, 0.25) !important;
+}
+
+html.armaco-winter-theme #v01UtilityDock .v01-util-pill {
+  background: linear-gradient(160deg, rgba(13, 30, 62, 0.88) 0%, rgba(7, 17, 38, 0.94) 100%) !important;
+  border-color: rgba(186, 230, 253, 0.34) !important;
+  color: #E0F2FE !important;
+  box-shadow: 0 4px 12px -4px rgba(2, 8, 22, 0.55), inset 0 1px 0 rgba(240, 249, 255, 0.22) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.armaco-winter-theme #armacoThemeDock,
+html.armaco-winter-theme #v01MainBottomNav {
+  background: linear-gradient(168deg, rgba(10, 24, 52, 0.90) 0%, rgba(5, 12, 28, 0.96) 100%) !important;
+  border: 1px solid rgba(186, 230, 253, 0.30) !important;
+  border-top-color: rgba(224, 242, 254, 0.50) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.armaco-winter-theme #v01MainBottomNav .v01-nav-tab.is-active,
+html.armaco-winter-theme .tb-stage-tab.is-active {
+  color: #061426 !important;
+  background: linear-gradient(135deg, #7DD3FC 0%, #5EEAD4 58%, #FDE68A 100%) !important;
+  box-shadow: 0 4px 16px rgba(94, 234, 212, 0.38), 0 0 12px rgba(253, 230, 138, 0.22) !important;
+}
+
+/* Primary Play Orb & Progress/Slider Fill */
+html.armaco-winter-theme #btnV01Play,
+html.armaco-winter-theme .v01-play-orb {
+  background: linear-gradient(135deg, #7DD3FC 0%, #5EEAD4 54%, #FDE68A 100%) !important;
+  color: #061426 !important;
+  box-shadow: 0 10px 26px rgba(125, 211, 252, 0.36), 0 0 20px rgba(94, 234, 212, 0.26), inset 0 1px 1px rgba(255, 255, 255, 0.55) !important;
+}
+
+html.armaco-winter-theme #v01SeekFill,
+html.armaco-winter-theme #v01MiniProgressFill,
+html.armaco-winter-theme .tb-leveler-fill {
+  background: linear-gradient(90deg, #7DD3FC 0%, #5EEAD4 54%, #FDE68A 100%) !important;
+  box-shadow: 0 0 10px rgba(94, 234, 212, 0.48) !important;
+}
+
+html.armaco-winter-theme #btnBackToPortalPlayer,
+html.armaco-winter-theme #v01PlayerActions .daw-btn,
+html.armaco-winter-theme #btnV01ActionSheet,
+html.armaco-winter-theme #btnSettingsQuick {
+  background: linear-gradient(160deg, rgba(13, 30, 62, 0.88), rgba(7, 16, 36, 0.94)) !important;
+  border-color: rgba(186, 230, 253, 0.34) !important;
+  color: #E0F2FE !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Lyrics, Leveler, YouTube Hub & Settings Studio Harmony */
+html.armaco-winter-theme .tb-lyrics-stage {
+  background: linear-gradient(168deg, rgba(11, 26, 56, 0.88), rgba(6, 14, 34, 0.94)) !important;
+  border-color: rgba(125, 211, 252, 0.34) !important;
+}
+html.armaco-winter-theme .tb-lyric-font-chip.is-active,
+html.armaco-winter-theme .tb-lvl-btn.is-active {
+  background: linear-gradient(135deg, rgba(125, 211, 252, 0.28), rgba(94, 234, 212, 0.22)) !important;
+  border-color: rgba(125, 211, 252, 0.72) !important;
+  color: #F0F9FF !important;
+}
+html.armaco-winter-theme .tb-leveler-icon { color: #7DD3FC !important; }
+html.armaco-winter-theme .tb-yt-sq-watch {
+  color: #7DD3FC;
+  border-color: rgba(125, 211, 252, 0.48);
+}
+html.armaco-winter-theme .tb-yt-sq-watch .tb-yt-sq-glow {
+  background: radial-gradient(circle at 50% 18%, #7DD3FC, transparent 62%);
+}
+html.armaco-winter-theme .tb-yt-sq-convert {
+  color: #5EEAD4;
+  border-color: rgba(94, 234, 212, 0.48);
+}
+html.armaco-winter-theme .tb-yt-sq-convert .tb-yt-sq-glow {
+  background: radial-gradient(circle at 50% 18%, #5EEAD4, transparent 62%);
+}
+html.armaco-winter-theme .tb-yt-cinema-card {
+  border-color: rgba(125, 211, 252, 0.42) !important;
+}
+html.armaco-winter-theme #settingsModal > .tb-settings-shell.studio-panel {
+  border-top-color: rgba(125, 211, 252, 0.88) !important;
+  background:
+    radial-gradient(ellipse 84% 26% at 50% 0%, rgba(125, 211, 252, 0.16), rgba(94, 234, 212, 0.08) 46%, transparent 72%),
+    linear-gradient(166deg, rgba(10, 24, 52, 0.96) 0%, rgba(5, 12, 28, 0.98) 100%) !important;
+}
+html.armaco-winter-theme #settingsModal .tb-settings-header,
+html.armaco-winter-theme #settingsModal .tb-settings-tabs {
+  background: rgba(8, 19, 42, 0.94) !important;
+  border-bottom-color: rgba(186, 230, 253, 0.24) !important;
+}
+html.armaco-winter-theme #settingsModal .tb-settings-section {
+  background: rgba(11, 25, 54, 0.84) !important;
+  border-color: rgba(186, 230, 253, 0.24) !important;
+}
+html.armaco-winter-theme .armaco-theme-chip[data-v01-theme="winter"].active {
+  border-color: rgba(253, 230, 138, 0.80) !important;
+  box-shadow: 0 0 18px rgba(125, 211, 252, 0.35), inset 0 1px 0 rgba(240, 249, 255, 0.45) !important;
+}

@@ -2855,11 +2855,310 @@
     window.__tbSetYtHubMode = setYtHubMode;
   }
 
+  // 11. Frost Aurora 2027 — 3-Layer Parallax Snow & Beat-Reactive Champagne-Gold New Year Sparks (#tbWinterSnowCanvas)
+  //     Auto-pauses off-theme, under Low-RAM Audio Survival Mode, when document.hidden, or while modals/overlays are open.
+  function initWinterSnowAtmosphere() {
+    if (document.getElementById('tbWinterSnowCanvas')) return;
+    const canvas = document.createElement('canvas');
+    canvas.id = 'tbWinterSnowCanvas';
+    canvas.setAttribute('aria-hidden', 'true');
+    document.body.prepend(canvas);
+
+    const ctx = canvas.getContext('2d', { alpha: true });
+    if (!ctx) return;
+
+    let W = 360;
+    let H = 640;
+    let rafId = null;
+    let lastFrameMs = 0;
+    let clockSec = 0;
+    let beatEnergy = 0;
+    let fftBins = new Uint8Array(64);
+    const reducedMotionMq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+
+    const OVERLAY_IDS = [
+      'settingsModal', 'googleAuthModal', 'exportModal', 'v01QueueModal',
+      'v01QuickActionSheet', 'slSystemModal', 'tbProfileHubModal', 'tbNotifModal',
+      'v01LibraryPlaylistModal', 'whatsNewModal', 'tourModal', 'shortcutsModal',
+      'variantPanel', 'v01ObsidianFuryModal', 'progress'
+    ];
+
+    const farFlakes = [];
+    const midCrystals = [];
+    const nearFlakes = [];
+    const sparks = [];
+
+    function hasOpenOverlay() {
+      for (let i = 0; i < OVERLAY_IDS.length; i++) {
+        const el = document.getElementById(OVERLAY_IDS[i]);
+        if (!el) continue;
+        if (OVERLAY_IDS[i] === 'v01ObsidianFuryModal') {
+          if (el.classList.contains('open')) return true;
+        } else if (!el.classList.contains('hidden')) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function isWinterAllowed() {
+      const root = document.documentElement;
+      return root.classList.contains('armaco-winter-theme') &&
+        !root.classList.contains('low-ram-guard') &&
+        !document.hidden &&
+        !hasOpenOverlay();
+    }
+
+    function resize() {
+      W = Math.max(240, Math.min(720, Math.round(window.innerWidth || 360)));
+      H = Math.max(420, Math.min(1280, Math.round(window.innerHeight || 640)));
+      canvas.width = W;
+      canvas.height = H;
+    }
+
+    function seedParticles() {
+      farFlakes.length = 0;
+      midCrystals.length = 0;
+      nearFlakes.length = 0;
+      sparks.length = 0;
+      for (let i = 0; i < 24; i++) {
+        farFlakes.push({
+          x: Math.random() * W, y: Math.random() * H,
+          r: 1.4 + Math.random() * 2.2, vy: 12 + Math.random() * 10,
+          vx: -4 + Math.random() * 8, phase: Math.random() * Math.PI * 2,
+          alpha: 0.14 + Math.random() * 0.18
+        });
+      }
+      for (let i = 0; i < 16; i++) {
+        midCrystals.push({
+          x: Math.random() * W, y: Math.random() * H,
+          r: 3.0 + Math.random() * 2.6, vy: 24 + Math.random() * 18,
+          amp: 12 + Math.random() * 16, freq: 0.55 + Math.random() * 0.5,
+          phase: Math.random() * Math.PI * 2, rot: Math.random() * Math.PI,
+          vRot: (Math.random() - 0.5) * 0.65,
+          mint: i % 4 === 0, alpha: 0.34 + Math.random() * 0.30
+        });
+      }
+      for (let i = 0; i < 12; i++) {
+        nearFlakes.push({
+          x: Math.random() * W, y: Math.random() * H,
+          r: 2.8 + Math.random() * 3.0, vy: 42 + Math.random() * 28,
+          amp: 18 + Math.random() * 20, freq: 0.75 + Math.random() * 0.45,
+          phase: Math.random() * Math.PI * 2, alpha: 0.24 + Math.random() * 0.24
+        });
+      }
+      for (let i = 0; i < 18; i++) {
+        sparks.push({
+          x: Math.random() * W, y: H * (0.08 + Math.random() * 0.84),
+          r: 1.6 + Math.random() * 2.2, vy: 6 + Math.random() * 10,
+          phase: Math.random() * Math.PI * 2, twinkleSpeed: 1.4 + Math.random() * 1.6,
+          baseAlpha: 0.28 + Math.random() * 0.38
+        });
+      }
+    }
+
+    function sampleBeat(dtSec) {
+      let target = 0;
+      try {
+        const S = window.S;
+        const playing = !!(
+          (S && (S.playing || S.isPlaying)) ||
+          window.__armacoGeminiSynthPlaying ||
+          document.querySelector('#v01Deck.is-playing-deck')
+        );
+        if (playing) {
+          const analyser = S && (S.analyserOut || S.analyser);
+          let gotFft = false;
+          if (analyser && typeof analyser.getByteFrequencyData === 'function') {
+            const bins = analyser.frequencyBinCount || 64;
+            if (fftBins.length !== bins) fftBins = new Uint8Array(bins);
+            analyser.getByteFrequencyData(fftBins);
+            const end = Math.min(bins, 14);
+            let sum = 0;
+            for (let i = 1; i < end; i++) sum += fftBins[i];
+            const val = end > 1 ? sum / ((end - 1) * 255) : 0;
+            if (val > 0.025) { target = val; gotFft = true; }
+          }
+          if (!gotFft) {
+            const nb = Number(S && S.curBass);
+            if (Number.isFinite(nb) && nb > 0.02) {
+              target = Math.min(1, nb);
+            } else {
+              target = 0.22 + 0.45 * Math.exp(-(((clockSec * 1.98) % 1.0) * 6.0));
+            }
+          }
+        }
+      } catch (_) {}
+      const lerp = target > beatEnergy ? Math.min(1, dtSec * 10) : Math.min(1, dtSec * 4.5);
+      beatEnergy += (target - beatEnergy) * lerp;
+    }
+
+    function drawCrystal(x, y, r, rot, color, alpha) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = 1.05;
+      ctx.lineCap = 'round';
+      for (let arm = 0; arm < 3; arm++) {
+        ctx.beginPath();
+        ctx.moveTo(0, -r);
+        ctx.lineTo(0, r);
+        ctx.stroke();
+        ctx.rotate(Math.PI / 3);
+      }
+      ctx.restore();
+    }
+
+    function drawSpark(x, y, r, alpha) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#FDE68A';
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.75);
+      ctx.lineTo(r * 0.48, -r * 0.48);
+      ctx.lineTo(r * 1.75, 0);
+      ctx.lineTo(r * 0.48, r * 0.48);
+      ctx.lineTo(0, r * 1.75);
+      ctx.lineTo(-r * 0.48, r * 0.48);
+      ctx.lineTo(-r * 1.75, 0);
+      ctx.lineTo(-r * 0.48, -r * 0.48);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function renderFrame(dtSec, animate) {
+      ctx.clearRect(0, 0, W, H);
+      if (animate) {
+        clockSec += dtSec;
+        sampleBeat(dtSec);
+      }
+
+      // Layer 1: Far bokeh mist flakes
+      ctx.fillStyle = '#E0F2FE';
+      for (let i = 0; i < farFlakes.length; i++) {
+        const f = farFlakes[i];
+        if (animate) {
+          f.y += f.vy * dtSec;
+          f.x += (f.vx + Math.sin(clockSec * 0.35 + f.phase) * 5) * dtSec;
+          if (f.y > H + 10) { f.y = -10; f.x = Math.random() * W; }
+          if (f.x < -12) f.x = W + 12;
+          else if (f.x > W + 12) f.x = -12;
+        }
+        ctx.globalAlpha = f.alpha;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Layer 2: Mid crystalline snowflakes with gentle sine-wave wind
+      for (let i = 0; i < midCrystals.length; i++) {
+        const c = midCrystals[i];
+        if (animate) {
+          c.y += c.vy * dtSec;
+          c.rot += c.vRot * dtSec;
+          if (c.y > H + 16) { c.y = -16; c.x = Math.random() * W; }
+        }
+        const swayX = c.x + Math.sin(clockSec * c.freq + c.phase) * c.amp;
+        drawCrystal(swayX, c.y, c.r, c.rot, c.mint ? '#99F6E4' : '#E0F2FE', c.alpha);
+      }
+
+      // Champagne-gold New Year 2027 starlight sparks (lift gently on live beats)
+      const beatLift = animate ? beatEnergy : 0;
+      for (let i = 0; i < sparks.length; i++) {
+        const s = sparks[i];
+        if (animate) {
+          s.y -= (s.vy * 0.45 + beatLift * 28) * dtSec;
+          if (s.y < -14) { s.y = H + 14; s.x = Math.random() * W; }
+        }
+        const twinkle = 0.55 + 0.45 * Math.sin(clockSec * s.twinkleSpeed + s.phase);
+        const alpha = Math.min(0.95, s.baseAlpha * twinkle + beatLift * 0.28);
+        const size = s.r * (0.9 + beatLift * 0.42);
+        drawSpark(s.x, s.y, size, alpha);
+      }
+
+      // Layer 3: Soft foreground depth flakes
+      ctx.fillStyle = '#F0F9FF';
+      for (let i = 0; i < nearFlakes.length; i++) {
+        const n = nearFlakes[i];
+        if (animate) {
+          n.y += n.vy * dtSec;
+          if (n.y > H + 16) { n.y = -16; n.x = Math.random() * W; }
+        }
+        const nx = n.x + Math.sin(clockSec * n.freq + n.phase) * n.amp;
+        ctx.globalAlpha = n.alpha;
+        ctx.beginPath();
+        ctx.arc(nx, n.y, n.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function tick(now) {
+      if (!isWinterAllowed() || (reducedMotionMq && reducedMotionMq.matches)) {
+        rafId = null;
+        return;
+      }
+      rafId = requestAnimationFrame(tick);
+      if (lastFrameMs && now - lastFrameMs < 38) return;
+      const dtSec = lastFrameMs ? Math.min(0.08, (now - lastFrameMs) / 1000) : 0.033;
+      lastFrameMs = now;
+      renderFrame(dtSec, true);
+    }
+
+    function syncLoop() {
+      if (!isWinterAllowed()) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        ctx.clearRect(0, 0, W, H);
+        return;
+      }
+      resize();
+      if (!farFlakes.length) seedParticles();
+      if (reducedMotionMq && reducedMotionMq.matches) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        renderFrame(0, false);
+        return;
+      }
+      if (!rafId) {
+        lastFrameMs = 0;
+        rafId = requestAnimationFrame(tick);
+      }
+    }
+
+    resize();
+    seedParticles();
+    window.addEventListener('resize', resize, { passive: true });
+    document.addEventListener('visibilitychange', syncLoop);
+    if (reducedMotionMq && typeof reducedMotionMq.addEventListener === 'function') {
+      reducedMotionMq.addEventListener('change', syncLoop);
+    }
+    try {
+      const mo = new MutationObserver(syncLoop);
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+      OVERLAY_IDS.forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) mo.observe(el, { attributes: true, attributeFilter: ['class'] });
+      });
+    } catch (_) {}
+    window.__tbSyncWinterSnow = syncLoop;
+    syncLoop();
+  }
+
   const boot = () => {
     initUpperBarCollapseArrow();
     initMgArmacoSystemAudioButton();
     initLamboAuroraAtmosphere();
     initAuroraSakuraJugnuGroups();
+    initWinterSnowAtmosphere();
     initSakuroStatsHud();
     wireMiniPlayerProgressRail();
     wireShortcuts();
