@@ -18,9 +18,8 @@ These rules are mandatory for all future edits, pull requests, CI workflows, AI 
 - Every GitHub Actions, Antigravity, local, and AI Studio debug build must sign with the exact same committed root `debug.keystore` (`alias = "androiddebugkey"`, `storepass = "android"`, `keypass = "android"`) so APK upgrades install cleanly without signature conflicts.
 - **Never** modify `signingConfigs` (`release` or `debugConfig`) or `buildTypes.*.signingConfig` assignments in `app/build.gradle.kts`.
 - **Never** remove `android:extractNativeLibs="true"` from `app/src/main/AndroidManifest.xml`.
-- Permanent signing certificate fingerprints:
-  - **SHA-1:** `3B:BA:34:BC:68:5F:A6:CC:EE:42:7F:E7:CE:20:ED:65:51:DB:93:00`
-  - **SHA-256:** `0E:A0:AA:4F:FD:1A:FA:E0:F2:FD:1F:CC:4E:29:32:5A:ED:83:56:18:E1:35:CD:18:7B:18:F5:AE:FC:9A:18:FC`
+- Verify permanent signing certificate fingerprints locally (never commit or print them in public logs/docs/UI):
+  - Run `keytool -list -v -keystore debug.keystore -alias androiddebugkey` locally when configuring OAuth/Firebase.
 
 ## Rule 4 — Safe Room Migrations
 - **Never** add `fallbackToDestructiveMigration()` (or any destructive fallback variant) to `app/src/main/java/com/example/queue/DownloadQueueDatabase.kt`.
