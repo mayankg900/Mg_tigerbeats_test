@@ -6159,3 +6159,108 @@ html.armaco-winter-theme .armaco-theme-chip[data-v01-theme="winter"].active {
   border-color: rgba(253, 230, 138, 0.80) !important;
   box-shadow: 0 0 18px rgba(125, 211, 252, 0.35), inset 0 1px 0 rgba(240, 249, 255, 0.45) !important;
 }
+
+/* Interactive "✦ 2027" Header Toggle Pill */
+.tb-winter-year-pill {
+  pointer-events: auto !important;
+  cursor: pointer;
+}
+.tb-winter-year-pill:active {
+  transform: scale(0.96);
+}
+
+/* Zero-Burden Cinematic Visual & Calligraphy Card (Frost Aurora 2027 only; ZERO backdrop-filter, ZERO JS loop) */
+@keyframes tbNy2027Drift {
+  0%   { transform: scale(1.0); }
+  50%  { transform: scale(1.045); }
+  100% { transform: scale(1.0); }
+}
+
+.tb-ny2027-card {
+  margin: 2px 0 0;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(186, 230, 253, 0.34);
+  border-top: 1.5px solid rgba(253, 230, 138, 0.56);
+  background: linear-gradient(168deg, rgba(10, 22, 48, 0.92), rgba(5, 11, 26, 0.96));
+  box-shadow:
+    0 14px 34px -16px rgba(2, 8, 22, 0.88),
+    0 0 24px -10px rgba(56, 189, 248, 0.24),
+    inset 0 1px 0 rgba(240, 249, 255, 0.34);
+}
+.tb-ny2027-card.is-dismissed {
+  display: none !important;
+}
+.tb-ny2027-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 210px;
+  overflow: hidden;
+  background: #040916;
+}
+.tb-ny2027-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 46%;
+  display: block;
+  transform: translateZ(0);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.armaco-winter-theme:not(.low-ram-guard) .tb-ny2027-img {
+    animation: tbNy2027Drift 24s ease-in-out infinite;
+  }
+}
+.tb-ny2027-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid rgba(224, 242, 254, 0.38);
+  background: rgba(5, 11, 26, 0.68);
+  color: #F0F9FF;
+  font-size: 16px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.tb-ny2027-close:active {
+  transform: scale(0.92);
+}
+.tb-ny2027-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 14px 7px;
+  border-top: 1px solid rgba(186, 230, 253, 0.20);
+  background: linear-gradient(90deg, rgba(8, 19, 42, 0.94) 0%, rgba(12, 27, 56, 0.92) 55%, rgba(8, 19, 42, 0.94) 100%);
+}
+.tb-ny2027-script {
+  font-family: 'ArmacoCalligraphy', 'Great Vibes', 'ArmacoEditorial', Georgia, cursive;
+  font-size: clamp(19px, 5vw, 24px);
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+  background: linear-gradient(95deg, #F8FAFC 0%, #FDE68A 48%, #7DD3FC 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tb-ny2027-edition {
+  flex: 0 0 auto;
+  font-family: 'ArmacoEditorial', Georgia, serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.26em;
+  color: rgba(253, 230, 138, 0.86);
+  text-transform: uppercase;
+  white-space: nowrap;
+}

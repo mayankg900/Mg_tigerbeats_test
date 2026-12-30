@@ -104,12 +104,21 @@ class AppUpdateManagerTest {
     }
 
     @Test
-    fun `settingsModal exposes Check for Update row and installed version v1_2_1`() {
+    fun `settingsModal exposes Check for Update row and installed version v1_2_2`() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val html = ctx.assets.open("index.html").bufferedReader().use { it.readText() }
         val themeCss = ctx.assets.open("obsidian-fury-theme.css").bufferedReader().use { it.readText() }
         val compiledTwCss = ctx.assets.open("tailwind-compiled.css").bufferedReader().use { it.readText() }
         val enhancementsJs = ctx.assets.open("armaco-enhancements.js").bufferedReader().use { it.readText() }
+        val heroBytes = ctx.assets.open("new-year-2027-hero.webp").use { it.readBytes() }
+        assertTrue(heroBytes.size in 10_000..150_000)
+        assertTrue(html.contains("id=\"tbNewYear2027Banner\""))
+        assertTrue(html.contains("src=\"new-year-2027-hero.webp\""))
+        assertTrue(html.contains("loading=\"lazy\" decoding=\"async\""))
+        assertTrue(html.contains("tb-ny2027-script"))
+        assertTrue(themeCss.contains("ArmacoCalligraphy"))
+        assertTrue(themeCss.contains(".tb-ny2027-card"))
+        assertTrue(enhancementsJs.contains("initNewYear2027CardToggle"))
         assertTrue(html.contains("<link rel=\"stylesheet\" href=\"tailwind-compiled.css\" />"))
         assertFalse(html.contains("tailwindcss.js"))
         assertTrue(compiledTwCss.length > 10_000)
@@ -140,7 +149,7 @@ class AppUpdateManagerTest {
         assertTrue(themeCss.contains("height: min(88dvh, 760px)"))
         assertTrue(themeCss.contains("flex: 1 1 0%"))
         assertFalse(themeCss.contains("animation: tbSettingsSlideUp"))
-        assertEquals("1.2.1", BuildConfig.VERSION_NAME)
-        assertEquals(9, BuildConfig.VERSION_CODE)
+        assertEquals("1.2.2", BuildConfig.VERSION_NAME)
+        assertEquals(10, BuildConfig.VERSION_CODE)
     }
 }

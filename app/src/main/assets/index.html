@@ -1461,7 +1461,7 @@ html.low-ram-guard *::after {
         <div class="tb-upper-brand-meta min-w-0 flex-1">
           <div class="flex items-center gap-1.5 min-w-0">
             <div class="font-display font-black text-xs sm:text-sm tracking-[0.2em] bg-gradient-to-r from-cyan-300 via-emerald-300 to-amber-300 bg-clip-text text-transparent truncate">MGarmac-o EDITION</div>
-            <span class="tb-winter-only tb-winter-year-pill" aria-hidden="true">✦ 2027</span>
+            <button type="button" id="btnToggleNewYear2027Banner" class="tb-winter-only tb-winter-year-pill" aria-controls="tbNewYear2027Banner" aria-expanded="true" title="Show or hide Happy New Year 2027 card">✦ 2027</button>
           </div>
           <div class="tb-upper-status-row text-[10px] mono text-emerald-300 flex items-center gap-1.5 min-w-0 overflow-hidden">
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
@@ -1506,6 +1506,18 @@ html.low-ram-guard *::after {
     </div>
 
     <!-- Theme Dock moved above panel for screenshot lining look -->
+
+    <!-- Frost Aurora 2027 — Zero-Burden Cinematic Visual & Calligraphy Card (lazy-loaded only in winter theme) -->
+    <figure id="tbNewYear2027Banner" class="tb-winter-only tb-ny2027-card relative z-10 w-full" aria-label="Happy New Year 2027">
+      <div class="tb-ny2027-media">
+        <img src="new-year-2027-hero.webp" alt="Happy New Year 2027 cinematic skyline and sapphire globe" width="1024" height="576" loading="lazy" decoding="async" class="tb-ny2027-img" />
+        <button type="button" id="btnCloseNewYear2027Banner" class="tb-ny2027-close" aria-label="Hide New Year 2027 banner" title="Hide (tap ✦ 2027 to show again)">×</button>
+      </div>
+      <figcaption class="tb-ny2027-ribbon">
+        <span class="tb-ny2027-script">Cheers to Brighter Horizons</span>
+        <span class="tb-ny2027-edition">MMXXVII</span>
+      </figcaption>
+    </figure>
 
     <!-- Modern Player Stage Switcher: Deck | Lyrics | Up Next -->
     <div id="tbPlayerStageTabs" class="tb-stage-tabs relative z-20" role="tablist" aria-label="Player stage view">
