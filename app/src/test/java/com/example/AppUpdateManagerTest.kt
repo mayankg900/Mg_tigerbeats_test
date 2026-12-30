@@ -104,7 +104,7 @@ class AppUpdateManagerTest {
     }
 
     @Test
-    fun `settingsModal exposes Check for Update row and installed version v1_1_3`() {
+    fun `settingsModal exposes Check for Update row and installed version v1_1_4`() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val html = ctx.assets.open("index.html").bufferedReader().use { it.readText() }
         val themeCss = ctx.assets.open("obsidian-fury-theme.css").bufferedReader().use { it.readText() }
@@ -127,7 +127,7 @@ class AppUpdateManagerTest {
         assertTrue(themeCss.contains("height: min(88dvh, 760px)"))
         assertTrue(themeCss.contains("flex: 1 1 0%"))
         assertFalse(themeCss.contains("animation: tbSettingsSlideUp"))
-        assertEquals("1.1.3", BuildConfig.VERSION_NAME)
-        assertEquals(6, BuildConfig.VERSION_CODE)
+        assertEquals("1.1.4", BuildConfig.VERSION_NAME)
+        assertEquals(7, BuildConfig.VERSION_CODE)
     }
 }

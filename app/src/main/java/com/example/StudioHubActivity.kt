@@ -1060,13 +1060,24 @@ private fun EngineHealthTab(
 
     fun runAppCheckTokenTest() {
         isRefreshing = true
+        val forceRefresh = tryAcquireManualAppCheckRefresh()
+        val waitSec = ((remainingAppCheckRefreshCooldownMs() + 999L) / 1000L).coerceAtLeast(1L)
         activeAction = "Verifying Firebase App Check token…"
-        updateNote = "Requesting fresh attestation token (5s timeout)…"
+        updateNote = if (forceRefresh) {
+            "Requesting fresh attestation token (5s timeout)…"
+        } else {
+            "Reusing cached attestation token (${waitSec}s refresh cooldown)…"
+        }
         scope.launch {
             val diag = withContext(Dispatchers.IO) {
-                diagnoseAppCheckToken(ctx, forceRefresh = true)
+                diagnoseAppCheckToken(ctx, forceRefresh = forceRefresh)
             }
-            updateNote = diag.detail
+            updateNote = if (forceRefresh) {
+                diag.detail
+            } else {
+                val leftSec = ((remainingAppCheckRefreshCooldownMs() + 999L) / 1000L).coerceAtLeast(1L)
+                "${diag.detail} (cached · next forced refresh in ${leftSec}s)"
+            }
             checks = withContext(Dispatchers.IO) { EngineDiagnosticsHelper.runChecks(ctx) }
             activeAction = null
             isRefreshing = false

@@ -114,7 +114,13 @@ jobs:
         shell: bash
         env:
           GRADLE_OPTS: "-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+          FIREBASE_APPCHECK_DEBUG_TOKEN: ${{ secrets.FIREBASE_APPCHECK_DEBUG_TOKEN }}
         run: |
+          if [ -n "${FIREBASE_APPCHECK_DEBUG_TOKEN:-}" ]; then
+            echo "Firebase App Check debug token: configured-from-secret"
+          else
+            echo "::warning::FIREBASE_APPCHECK_DEBUG_TOKEN secret is unset; debug APK will fall back to Intent/persisted token."
+          fi
           if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             sed -i 's/\r$//' gradlew
             chmod +x gradlew

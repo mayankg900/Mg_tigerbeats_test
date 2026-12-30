@@ -8,8 +8,39 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicLong
 
 private const val TAG = "AppCheckInit"
+internal const val APP_CHECK_MANUAL_REFRESH_COOLDOWN_MS = 30_000L
+private val lastForcedRefreshAtMs = AtomicLong(0L)
+
+internal fun remainingAppCheckRefreshCooldownMs(
+    nowMs: Long = System.currentTimeMillis(),
+    cooldownMs: Long = APP_CHECK_MANUAL_REFRESH_COOLDOWN_MS
+): Long {
+    val prev = lastForcedRefreshAtMs.get()
+    if (prev <= 0L || nowMs < prev) return 0L
+    return (cooldownMs - (nowMs - prev)).coerceAtLeast(0L)
+}
+
+internal fun tryAcquireManualAppCheckRefresh(
+    nowMs: Long = System.currentTimeMillis(),
+    cooldownMs: Long = APP_CHECK_MANUAL_REFRESH_COOLDOWN_MS
+): Boolean {
+    while (true) {
+        val prev = lastForcedRefreshAtMs.get()
+        if (prev > 0L && nowMs >= prev && nowMs - prev < cooldownMs) {
+            return false
+        }
+        if (lastForcedRefreshAtMs.compareAndSet(prev, nowMs)) {
+            return true
+        }
+    }
+}
+
+internal fun resetAppCheckRefreshCooldownForTests() {
+    lastForcedRefreshAtMs.set(0L)
+}
 
 /**
  * Live diagnostic result for Firebase initialization, App Check provider setup,
