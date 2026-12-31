@@ -164,9 +164,41 @@ class AppUpdateManagerTest {
         assertTrue(themeCss.contains("height: min(88dvh, 760px)"))
         assertTrue(themeCss.contains("flex: 1 1 0%"))
         assertFalse(themeCss.contains("animation: tbSettingsSlideUp"))
-        assertEquals("1.2.6", BuildConfig.VERSION_NAME)
-        assertEquals(14, BuildConfig.VERSION_CODE)
+        assertEquals("1.2.7", BuildConfig.VERSION_NAME)
+        assertEquals(15, BuildConfig.VERSION_CODE)
         assertTrue(html.contains("isBluetoothAudioOutput"))
         assertTrue(html.contains("lightMode: useBtLightLimiter"))
+    }
+
+    @Test
+    fun `strict updater allowlist rejects wildcard subdomains and non-https schemes`() {
+        assertFalse(AppUpdateManager.isSafeGitHubAssetUrl("https://evil.githubusercontent.com/app.apk"))
+        assertFalse(AppUpdateManager.isSafeGitHubAssetUrl("file:///data/local/tmp/app.apk"))
+        assertFalse(AppUpdateManager.isSafeGitHubAssetUrl("javascript:alert(1)"))
+        assertTrue(AppUpdateManager.isSafeGitHubAssetUrl("https://api.github.com/repos/mayankg900/Mg_tigerbeats_test/releases/latest"))
+
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val validApk = java.io.File(java.io.File(ctx.cacheDir, AppUpdateManager.UPDATE_CACHE_DIR), "TigerBeats-Studio-v1.2.7.apk")
+        val nonApk = java.io.File(java.io.File(ctx.cacheDir, AppUpdateManager.UPDATE_CACHE_DIR), "payload.sh")
+        val outside = java.io.File(ctx.cacheDir, "TigerBeats-Studio-v1.2.7.apk")
+        assertTrue(AppUpdateManager.isInsideUpdatesCache(ctx, validApk))
+        assertFalse(AppUpdateManager.isInsideUpdatesCache(ctx, nonApk))
+        assertFalse(AppUpdateManager.isInsideUpdatesCache(ctx, outside))
+    }
+
+    @Test
+    fun `SystemArmacoSessionReceiver validates actions, session ids, and package names`() {
+        assertTrue(com.tigerbeats.armaco.SystemArmacoSessionReceiver.isAllowedAction(android.media.audiofx.AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION))
+        assertTrue(com.tigerbeats.armaco.SystemArmacoSessionReceiver.isAllowedAction(android.media.audiofx.AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION))
+        assertFalse(com.tigerbeats.armaco.SystemArmacoSessionReceiver.isAllowedAction("com.evil.SPOOFED_ACTION"))
+        assertFalse(com.tigerbeats.armaco.SystemArmacoSessionReceiver.isAllowedAction(null))
+
+        assertTrue(com.tigerbeats.armaco.SystemArmacoSessionReceiver.isValidSessionId(42))
+        assertFalse(com.tigerbeats.armaco.SystemArmacoSessionReceiver.isValidSessionId(0))
+        assertFalse(com.tigerbeats.armaco.SystemArmacoSessionReceiver.isValidSessionId(-1))
+
+        assertEquals("com.spotify.music", com.tigerbeats.armaco.SystemArmacoSessionReceiver.sanitizePackageName("com.spotify.music"))
+        assertEquals(null, com.tigerbeats.armaco.SystemArmacoSessionReceiver.sanitizePackageName("bad package\nname"))
+        assertEquals(null, com.tigerbeats.armaco.SystemArmacoSessionReceiver.sanitizePackageName(""))
     }
 }

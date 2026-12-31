@@ -20,15 +20,14 @@ class SystemArmacoSessionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         val ctx = context?.applicationContext ?: return
         val action = intent?.action ?: return
-        if (action != AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION &&
-            action != AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION
-        ) {
+        if (!isAllowedAction(action)) {
             return
         }
 
+        if (!intent.hasExtra(AudioEffect.EXTRA_AUDIO_SESSION)) return
         val sessionId = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, AudioEffect.ERROR)
-        if (sessionId <= 0 || sessionId == AudioManager.ERROR) return
-        val packageName = intent.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME)
+        if (!isValidSessionId(sessionId)) return
+        val packageName = sanitizePackageName(intent.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME))
 
         // Fast path: record & deliver directly to the live running service without an extra Intent hop
         if (SystemArmacoEngine.dispatchSessionBroadcast(action, sessionId, packageName)) {
@@ -43,7 +42,9 @@ class SystemArmacoSessionReceiver : BroadcastReceiver() {
                 this.action = SystemArmacoService.ACTION_SESSION_EVENT
                 putExtra(SystemArmacoService.EXTRA_ORIGINAL_ACTION, action)
                 putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
-                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+                if (packageName != null) {
+                    putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+                }
             }
             try {
                 ContextCompat.startForegroundService(ctx, forward)
@@ -56,5 +57,19 @@ class SystemArmacoSessionReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "SystemArmacoReceiver"
+        private val SAFE_PACKAGE_REGEX = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
+
+        internal fun isAllowedAction(action: String?): Boolean =
+            action == AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION ||
+                action == AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION
+
+        internal fun isValidSessionId(sessionId: Int): Boolean =
+            sessionId > 0 && sessionId != AudioManager.ERROR && sessionId != AudioEffect.ERROR
+
+        internal fun sanitizePackageName(raw: String?): String? {
+            val clean = raw?.trim().orEmpty()
+            if (clean.isEmpty() || clean.length > 255) return null
+            return clean.takeIf { SAFE_PACKAGE_REGEX.matches(it) }
+        }
     }
 }

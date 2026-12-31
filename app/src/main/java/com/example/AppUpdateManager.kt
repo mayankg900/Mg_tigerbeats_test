@@ -47,8 +47,8 @@ object AppUpdateManager {
         OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
     }
 
@@ -56,8 +56,8 @@ object AppUpdateManager {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
     }
 
@@ -184,11 +184,56 @@ object AppUpdateManager {
         val host = uri.host?.lowercase(Locale.ROOT) ?: return false
         val port = uri.port
         if (scheme != "https" || uri.userInfo != null || (port != -1 && port != 443)) return false
-        return host == "github.com" ||
-            host == "api.github.com" ||
+        return host == "api.github.com" ||
+            host == "github.com" ||
             host == "objects.githubusercontent.com" ||
-            host == "release-assets.githubusercontent.com" ||
-            host.endsWith(".githubusercontent.com")
+            host == "release-assets.githubusercontent.com"
+    }
+
+    fun isInsideUpdatesCache(context: Context, file: File): Boolean {
+        return runCatching {
+            val updatesRoot = File(context.cacheDir, UPDATE_CACHE_DIR).canonicalFile
+            val candidate = file.canonicalFile
+            candidate.parentFile == updatesRoot &&
+                candidate.name.lowercase(Locale.ROOT).endsWith(".apk")
+        }.getOrDefault(false)
+    }
+
+    private fun executeWithVerifiedRedirects(
+        client: OkHttpClient,
+        initialRequest: Request,
+        maxHops: Int = 5
+    ): okhttp3.Response {
+        var req = initialRequest
+        var hops = 0
+        while (true) {
+            if (!isSafeGitHubAssetUrl(req.url.toString())) {
+                throw SecurityException("Refusing untrusted URL or redirect target.")
+            }
+            val resp = client.newCall(req).execute()
+            if (resp.code == 301 || resp.code == 302 || resp.code == 303 || resp.code == 307 || resp.code == 308) {
+                val location = resp.header("Location")
+                resp.close()
+                if (location.isNullOrBlank()) {
+                    throw SecurityException("Redirect missing Location header.")
+                }
+                if (++hops > maxHops) {
+                    throw SecurityException("Too many redirects while contacting GitHub.")
+                }
+                val resolved = req.url.resolve(location)
+                    ?: throw SecurityException("Malformed redirect URL.")
+                if (!isSafeGitHubAssetUrl(resolved.toString())) {
+                    throw SecurityException("Download redirected to an untrusted host or scheme.")
+                }
+                req = Request.Builder()
+                    .url(resolved)
+                    .header("Accept", req.header("Accept") ?: "application/octet-stream")
+                    .header("User-Agent", req.header("User-Agent") ?: "TigerBeats-Studio")
+                    .build()
+                continue
+            }
+            return resp
+        }
     }
 
     fun sanitizeApkFileName(rawName: String?, fallbackTag: String): String {
@@ -220,7 +265,7 @@ object AppUpdateManager {
             val releaseName = json.optString("name").trim().ifEmpty { "TigerBeats Studio $tagName" }
             val releaseNotes = json.optString("body").trim().take(600)
             val htmlUrl = json.optString("html_url").trim()
-                .takeIf { it.startsWith("https://github.com/") }
+                .takeIf { isSafeGitHubAssetUrl(it) && it.startsWith("https://github.com/") }
                 ?: RELEASES_PAGE_URL
 
             val assets = json.optJSONArray("assets")
@@ -271,6 +316,9 @@ object AppUpdateManager {
         currentVersion: String = BuildConfig.VERSION_NAME,
         currentVersionCode: Int = BuildConfig.VERSION_CODE
     ): CheckResult {
+        if (!isSafeGitHubAssetUrl(RELEASES_LATEST_API_URL)) {
+            return CheckResult.Error("Refusing untrusted update API URL.")
+        }
         val request = Request.Builder()
             .url(RELEASES_LATEST_API_URL)
             .header("Accept", "application/vnd.github+json")
@@ -279,7 +327,7 @@ object AppUpdateManager {
             .build()
 
         return try {
-            apiClient.newCall(request).execute().use { response ->
+            executeWithVerifiedRedirects(apiClient, request).use { response ->
                 when (response.code) {
                     200 -> {
                         val body = response.body?.string().orEmpty()
@@ -351,6 +399,12 @@ object AppUpdateManager {
         val fileName = sanitizeApkFileName(update.apkName, update.tagName)
         val targetFile = File(updatesDir, fileName)
         val partFile = File(updatesDir, "$fileName.part")
+        if (!isInsideUpdatesCache(context, targetFile) ||
+            runCatching { partFile.canonicalFile.parentFile != updatesDir.canonicalFile }.getOrDefault(true)
+        ) {
+            downloadInFlight.set(false)
+            return Result.failure(SecurityException("Refusing unsafe update cache path."))
+        }
 
         return try {
             if (!updatesDir.exists()) updatesDir.mkdirs()
@@ -366,7 +420,7 @@ object AppUpdateManager {
                 .header("User-Agent", "TigerBeats-Studio/${update.currentVersion}")
                 .build()
 
-            downloadClient.newCall(req).execute().use { response ->
+            executeWithVerifiedRedirects(downloadClient, req).use { response ->
                 if (!response.isSuccessful) {
                     return Result.failure(IllegalStateException("Download failed (HTTP ${response.code})."))
                 }
@@ -450,7 +504,7 @@ object AppUpdateManager {
 
     fun launchApkInstaller(activity: Activity, apkFile: File? = getDownloadedApkFile()): InstallResult {
         val file = apkFile ?: return InstallResult.MISSING_FILE
-        if (!file.isFile || file.length() < MIN_VALID_APK_BYTES) {
+        if (!isInsideUpdatesCache(activity, file) || !file.isFile || file.length() < MIN_VALID_APK_BYTES) {
             return InstallResult.MISSING_FILE
         }
 
@@ -499,8 +553,9 @@ object AppUpdateManager {
     }
 
     fun openReleasesPage(activity: Activity, rawUrl: String? = cachedLatestUpdate?.releasePageUrl): Boolean {
-        val safeUrl = rawUrl?.takeIf { it.startsWith("https://github.com/$REPO_OWNER/$REPO_NAME") }
-            ?: RELEASES_PAGE_URL
+        val safeUrl = rawUrl?.takeIf {
+            isSafeGitHubAssetUrl(it) && it.startsWith("https://github.com/$REPO_OWNER/$REPO_NAME")
+        } ?: RELEASES_PAGE_URL
         return try {
             activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
             true
