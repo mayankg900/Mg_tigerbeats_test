@@ -4665,6 +4665,7 @@ class TruePeakLimiterProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
     const sr = sampleRate || 48000;
+    this.lightMode = Boolean(options && options.processorOptions && options.processorOptions.lightMode);
     this.ceiling = Math.pow(10, -1.0 / 20); // -1.0 dBTP = 0.891250938
     this.lookahead = Math.max(16, Math.round(0.002 * sr)); // 2 ms lookahead
     this.bufSize = 512;
@@ -4694,15 +4695,23 @@ class TruePeakLimiterProcessor extends AudioWorkletProcessor {
     const mask = this.bufSize - 1;
     const ceil = this.ceiling;
     const la = this.lookahead;
+    const light = this.lightMode;
 
     for (let i = 0; i < n; i++) {
       const sL = inL ? inL[i] : 0;
       const sR = inR ? inR[i] : sL;
 
-      this.histPos = (this.histPos + 1) & 15;
-      const tpL = detectTruePeak4x(this.histL, this.histPos, sL);
-      const tpR = detectTruePeak4x(this.histR, this.histPos, sR);
-      const tp = tpL > tpR ? tpL : tpR;
+      let tp;
+      if (light) {
+        const aL = sL < 0 ? -sL : sL;
+        const aR = sR < 0 ? -sR : sR;
+        tp = aL > aR ? aL : aR;
+      } else {
+        this.histPos = (this.histPos + 1) & 15;
+        const tpL = detectTruePeak4x(this.histL, this.histPos, sL);
+        const tpR = detectTruePeak4x(this.histR, this.histPos, sR);
+        tp = tpL > tpR ? tpL : tpR;
+      }
 
       const reqG = tp > ceil ? (ceil / tp) : 1.0;
       const wIdx = this.writeIdx;
@@ -5795,13 +5804,15 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
     S.liveMeter.holdMasterR = Math.max(d.peakR, S.liveMeter.holdMasterR * 0.96);
   };
 
+  const useBtLightLimiter = isRealtime && isBluetoothAudioOutputActive();
   if (!window.__FORCE_LIMITER_WORKLET_FAIL) {
     if (S.workletReady && typeof AudioWorkletNode !== 'undefined') {
       try {
         limiterNode = new AudioWorkletNode(ctx, 'true-peak-limiter', {
           numberOfInputs: 1,
           numberOfOutputs: 1,
-          outputChannelCount: [2]
+          outputChannelCount: [2],
+          processorOptions: { lightMode: useBtLightLimiter }
         });
       } catch (err) {}
       if (isRealtime) {
@@ -5816,7 +5827,7 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
       }
     }
     // If running in an environment where ctx.audioWorklet is restricted (e.g. local file:// or data: iframe),
-    // host the exact same 4x Oversampled True-Peak Limiter & BS.1770-4 MeterTap in a real-time ScriptProcessorNode
+    // host the 4x Oversampled True-Peak Limiter (or lightweight 1x peak limiter on live Bluetooth) & MeterTap
     if (!limiterNode && isRealtime && ctx.createScriptProcessor) {
       const sp = ctx.createScriptProcessor(2048, 2, 2);
       const sr = ctx.sampleRate || 48000;
@@ -5853,10 +5864,17 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
         const n = inL.length;
         for (let i = 0; i < n; i++) {
           const sL = inL[i], sR = inR[i];
-          histPos = (histPos + 1) & 15;
-          const tpL = detect4x(histL, histPos, sL);
-          const tpR = detect4x(histR, histPos, sR);
-          const tp = tpL > tpR ? tpL : tpR;
+          let tp;
+          if (useBtLightLimiter) {
+            const aL0 = sL < 0 ? -sL : sL;
+            const aR0 = sR < 0 ? -sR : sR;
+            tp = aL0 > aR0 ? aL0 : aR0;
+          } else {
+            histPos = (histPos + 1) & 15;
+            const tpL = detect4x(histL, histPos, sL);
+            const tpR = detect4x(histR, histPos, sR);
+            tp = tpL > tpR ? tpL : tpR;
+          }
           const reqG = tp > ceil ? (ceil / tp) : 1.0;
           const wIdx = writeIdx;
           delayL[wIdx] = sL; delayR[wIdx] = sR; reqGainBuf[wIdx] = reqG;
@@ -5966,6 +5984,14 @@ function handleLimiterWorkletFailure(err) {
   toast('True-Peak Limiter AudioWorklet failed to load — export disabled (no soft-clip fallback)', 'err');
 }
 
+function isBluetoothAudioOutputActive() {
+  try {
+    return Boolean(window.AndroidBridge && typeof window.AndroidBridge.isBluetoothAudioOutput === 'function' && window.AndroidBridge.isBluetoothAudioOutput());
+  } catch (_) {
+    return false;
+  }
+}
+
 async function initRealtimeAudioContext(targetSr = S.projectSampleRate) {
   return safeAudioOp('Initialize Audio Engine', async () => {
     if (S.ctx) {
@@ -5973,9 +5999,13 @@ async function initRealtimeAudioContext(targetSr = S.projectSampleRate) {
       S.ctx = null;
     }
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const isBt = isBluetoothAudioOutputActive();
     let ctx;
     try {
-      ctx = new AudioCtx({ sampleRate: targetSr, latencyHint: 'playback' });
+      // Match Bluetooth A2DP hardware clock 1:1 to prevent buffer underrun repeats
+      ctx = isBt
+        ? new AudioCtx({ latencyHint: 'playback' })
+        : new AudioCtx({ sampleRate: targetSr, latencyHint: 'playback' });
     } catch (e) {
       try {
         ctx = new AudioCtx({ latencyHint: 'playback' });
@@ -10310,7 +10340,8 @@ function stopSource(keepServiceAlive = false) {
   S.sourceFadeGain = null;
   if (oldSrc) {
     try { oldSrc.onended = null; } catch (_) {}
-    if (oldFade && S.ctx && S.ctx.state === 'running') {
+    const useImmediateStop = isBluetoothAudioOutputActive();
+    if (!useImmediateStop && oldFade && S.ctx && S.ctx.state === 'running') {
       try {
         const t0 = S.ctx.currentTime;
         oldFade.gain.cancelScheduledValues(t0);
@@ -10340,7 +10371,7 @@ function stopSource(keepServiceAlive = false) {
   if (typeof window.__syncTonearmNow === 'function') window.__syncTonearmNow();
 }
 
-async function play() {
+async function play(fadeInSec = 0.025) {
   if (window.__armacoRoundYt && typeof window.__armacoRoundYt.isActive === 'function' && window.__armacoRoundYt.isActive()) {
     window.__armacoRoundYt.togglePlayPause();
     return;
@@ -10371,11 +10402,12 @@ async function play() {
     const src = ctx.createBufferSource();
     src.buffer = S.playBuf;
 
-    // 25ms click-free micro fade-in eliminates pops on playback start, scrub, and Native->Studio Mix handoff
+    // Click-free linear fade-in (25ms default; 60ms on Bluetooth ExoPlayer->WebAudio handoff)
+    const fadeSec = (typeof fadeInSec === 'number' && Number.isFinite(fadeInSec) && fadeInSec > 0) ? fadeInSec : 0.025;
     const fadeGain = ctx.createGain();
     const t0 = ctx.currentTime;
     fadeGain.gain.setValueAtTime(0.001, t0);
-    fadeGain.gain.linearRampToValueAtTime(1.0, t0 + 0.025);
+    fadeGain.gain.linearRampToValueAtTime(1.0, t0 + fadeSec);
     src.connect(fadeGain);
     fadeGain.connect(S.sourceInNode);
 
@@ -14240,26 +14272,60 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
     // Capture live native playback timestamp RIGHT BEFORE handoff so track never jumps backwards after decode
     const liveResumePosSec = upgradingCurrentNative ? Math.max(0, getPos() || 0) : 0;
     const shouldAutoResume = upgradingCurrentNative ? (S.playing || wasNativePlaying) : true;
-    onAudioReady(buf, label);
-    if (liveResumePosSec > 0.2 && buf && liveResumePosSec < Math.max(0, buf.duration - 0.5)) {
-      S.playPos = liveResumePosSec;
-    }
-    if (S._preserveManualMixOnHandoff) {
-      S._preserveManualMixOnHandoff = false;
-      if (nativeProfileForMix && Number.isFinite(nativeProfileForMix.speed)) {
-        setPlaybackRateSmooth(nativeProfileForMix.speed);
+    const isBtHandoff = upgradingCurrentNative && shouldAutoResume && isBluetoothAudioOutputActive();
+
+    const finalizeLoad = (resumePosSec, fadeInSec) => {
+      onAudioReady(buf, label);
+      if (isBtHandoff && S.releasingNativeTrack && !S._nativeReleaseTimer) {
+        const pendingRel = S.releasingNativeTrack;
+        S._nativeReleaseTimer = setTimeout(() => {
+          S._nativeReleaseTimer = null;
+          if (S.releasingNativeTrack === pendingRel) S.releasingNativeTrack = null;
+        }, 1500);
       }
-      syncAllControlsFromState();
-      syncDspGraph();
-    } else if (nativeProfileForMix) {
-      activateSongPlayerVersion(nativeProfileForMix.id);
-      setPlaybackRateSmooth(nativeProfileForMix.speed);
-    } else setPresetButtonState(S.vibeMode);
-    syncV01PlayerUI();
-    // Start WebAudio immediately (0ms gap, 25ms anti-click micro fade-in) so handoff is silky smooth
-    if (shouldAutoResume && request === crateLoadRequest && !S.nativeDevicePlayback && !S.playing && S.playBuf) {
-      play();
+      if (resumePosSec > 0.2 && buf && resumePosSec < Math.max(0, buf.duration - 0.5)) {
+        S.playPos = resumePosSec;
+      }
+      if (S._preserveManualMixOnHandoff) {
+        S._preserveManualMixOnHandoff = false;
+        if (nativeProfileForMix && Number.isFinite(nativeProfileForMix.speed)) {
+          setPlaybackRateSmooth(nativeProfileForMix.speed);
+        }
+        syncAllControlsFromState();
+        syncDspGraph();
+      } else if (nativeProfileForMix) {
+        activateSongPlayerVersion(nativeProfileForMix.id);
+        setPlaybackRateSmooth(nativeProfileForMix.speed);
+      } else setPresetButtonState(S.vibeMode);
+      syncV01PlayerUI();
+      if (shouldAutoResume && request === crateLoadRequest && !S.nativeDevicePlayback && !S.playing && S.playBuf) {
+        play(fadeInSec);
+      }
+    };
+
+    if (isBtHandoff) {
+      const handoffStartMs = performance.now();
+      const pendingRelease = { uri: S.nativeUri, requestId: S.nativeRequest };
+      if (window.AndroidBridge && typeof window.AndroidBridge.stopDeviceSongPlayback === 'function') {
+        try { window.AndroidBridge.stopDeviceSongPlayback(S.nativeUri, S.nativeRequest); } catch (_) {}
+      } else if (window.AndroidBridge && typeof window.AndroidBridge.pauseDeviceSongPlayback === 'function') {
+        try { window.AndroidBridge.pauseDeviceSongPlayback(); } catch (_) {}
+      }
+      S.releasingNativeTrack = pendingRelease;
+      S.playAfterNativeRelease = false;
+      S.nativeDevicePlayback = false;
+      stopSource(true);
+      // Wait 200ms for ExoPlayer's Bluetooth A2DP tail buffer to drain so ExoPlayer and WebAudio never overlap
+      setTimeout(() => {
+        if (request !== crateLoadRequest) return;
+        const drainElapsedSec = Math.max(0, (performance.now() - handoffStartMs) / 1000);
+        const btLatencySec = Math.min(0.35, (S.ctx && S.ctx.outputLatency) || 0.20);
+        finalizeLoad(liveResumePosSec + drainElapsedSec + btLatencySec, 0.060);
+      }, 200);
+      return;
     }
+
+    finalizeLoad(liveResumePosSec, 0.025);
   };
   const stillCurrent = () => request === crateLoadRequest
     && (!S.nativeDevicePlayback || (S.nativeUri === previousNativeTrack && S.nativeRequest === previousNativeRequest));

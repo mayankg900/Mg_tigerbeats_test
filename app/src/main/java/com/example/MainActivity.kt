@@ -3378,6 +3378,36 @@ class MainActivity : AppCompatActivity() {
             return "speaker"
         }
 
+        @SuppressLint("SwitchIntDef")
+        @JavascriptInterface
+        fun isBluetoothAudioOutput(): Boolean {
+            if (!isTrustedBridgeCall()) return false
+            return try {
+                val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+                val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                var hasWiredOrUsb = false
+                var hasBt = false
+                for (dev in devices) {
+                    when (dev.type) {
+                        AudioDeviceInfo.TYPE_USB_HEADSET,
+                        AudioDeviceInfo.TYPE_USB_DEVICE,
+                        AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                        AudioDeviceInfo.TYPE_WIRED_HEADSET -> hasWiredOrUsb = true
+                        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> hasBt = true
+                        else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                            (dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET || dev.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+                        ) hasBt = true
+                    }
+                }
+                if (hasBt && !hasWiredOrUsb) return true
+                @Suppress("DEPRECATION")
+                am.isBluetoothA2dpOn
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         @JavascriptInterface
         fun performHaptic(kind: String?) {
             if (!isTrustedBridgeCall()) return

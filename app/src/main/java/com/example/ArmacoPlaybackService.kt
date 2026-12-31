@@ -1012,7 +1012,7 @@ class ArmacoPlaybackService : Service() {
                     .setPcmBufferMultiplicationFactor(4)
                     .build()
                 return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(!forcePcm16Fallback)
+                    .setEnableFloatOutput(!forcePcm16Fallback && !isBluetoothOutputActive())
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioTrackBufferSizeProvider(bufferSizeProvider)
                     .setAudioProcessors(arrayOf(floatDspProcessor))
@@ -1207,7 +1207,7 @@ class ArmacoPlaybackService : Service() {
                 if (isRemoteStreamUri(activeUri) && !backup.isNullOrBlank()) {
                     fallbackStreamUrl = null
                     currentUserAgent = fallbackUserAgent ?: YouTubeGatewayClient.UA_CHROME_MOBILE
-                    playUri(Uri.parse(backup), currentTitle, currentArtist, artworkUrl, initialSeekMs = resumePosMs)
+                    playUri(Uri.parse(backup), currentTitle, currentArtist, artworkUrl, initialSeekMs = resumePosMs, isRetry = true)
                     return
                 }
                 val vid = currentVideoId
@@ -1233,7 +1233,8 @@ class ArmacoPlaybackService : Service() {
                                     currentTitle.ifBlank { recovered.title },
                                     currentArtist.ifBlank { recovered.author },
                                     artworkUrl,
-                                    initialSeekMs = resumePosMs
+                                    initialSeekMs = resumePosMs,
+                                    isRetry = true
                                 )
                             } else {
                                 failPlayback("Could not buffer this ad-free audio stream. Try Preview or MP3 Convert.")
@@ -1245,11 +1246,7 @@ class ArmacoPlaybackService : Service() {
                 // Harsh-condition 1-shot sink recovery for local/mixed tracks (e.g. transient AudioTrack/decoder or float HAL pressure)
                 if (!isRemoteStreamUri(activeUri) && activeUri != null && !localSinkRetryUsed) {
                     localSinkRetryUsed = true
-                    val isAudioSinkError = error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
-                        error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
-                    if (isAudioSinkError) {
-                        forcePcm16Fallback = true
-                    }
+                    forcePcm16Fallback = true
                     val reqId = currentRequestId
                     val retryTitle = currentTitle
                     val retryArtist = currentArtist
@@ -1257,7 +1254,14 @@ class ArmacoPlaybackService : Service() {
                     releasePlayer()
                     mainHandler.postDelayed({
                         if (currentRequestId == reqId) {
-                            playUri(activeUri, retryTitle, retryArtist, artworkUrl, initialSeekMs = resumePosMs)
+                            playUri(
+                                activeUri,
+                                retryTitle,
+                                retryArtist,
+                                artworkUrl,
+                                initialSeekMs = resumePosMs,
+                                isRetry = true
+                            )
                         }
                     }, 420L)
                     return
@@ -1270,6 +1274,35 @@ class ArmacoPlaybackService : Service() {
                 failPlayback(msg)
             }
         })
+    }
+
+    private fun isBluetoothOutputActive(): Boolean {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        return try {
+            val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            var hasWiredOrUsb = false
+            var hasBt = false
+            for (dev in outputs) {
+                when (dev.type) {
+                    AudioDeviceInfo.TYPE_USB_HEADSET,
+                    AudioDeviceInfo.TYPE_USB_DEVICE,
+                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET -> hasWiredOrUsb = true
+                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> hasBt = true
+                    else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        (dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET || dev.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+                    ) {
+                        hasBt = true
+                    }
+                }
+            }
+            if (hasBt && !hasWiredOrUsb) return true
+            @Suppress("DEPRECATION")
+            am.isBluetoothA2dpOn
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun isConstrainedMemory(): Boolean {
@@ -1585,7 +1618,8 @@ class ArmacoPlaybackService : Service() {
         artist: String?,
         artworkUrl: String? = null,
         initialSeekMs: Long = 0L,
-        isSpeechOverride: Boolean? = null
+        isSpeechOverride: Boolean? = null,
+        isRetry: Boolean = false
     ) {
         val idx = queueUris.indexOf(uri)
         if (idx >= 0) {
@@ -1601,7 +1635,7 @@ class ArmacoPlaybackService : Service() {
         currentContentIsSpeech = isSpeechOverride ?: isLikelySpeechTrack(currentTitle, currentArtist)
         activePlaybackUri = uri
         activeArtworkUrl = artworkUrl
-        if (initialSeekMs <= 0L) localSinkRetryUsed = false
+        if (!isRetry) localSinkRetryUsed = false
 
         val effectiveUa = currentUserAgent?.takeIf { it.isNotBlank() } ?: YouTubeGatewayClient.UA_CHROME_MOBILE
         val canReuse = player != null && playerUserAgent == effectiveUa
