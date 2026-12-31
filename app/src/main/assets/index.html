@@ -5996,7 +5996,9 @@ function isBluetoothAudioOutputActive() {
 }
 
 async function initRealtimeAudioContext(targetSr = S.projectSampleRate) {
-  return safeAudioOp('Initialize Audio Engine', async () => {
+  if (S._initCtxPromise) return S._initCtxPromise;
+  const runInit = safeAudioOp('Initialize Audio Engine', async () => {
+    stopSource(true);
     if (S.ctx) {
       try { await S.ctx.close(); } catch (e) {}
       S.ctx = null;
@@ -6005,9 +6007,9 @@ async function initRealtimeAudioContext(targetSr = S.projectSampleRate) {
     const isBt = isBluetoothAudioOutputActive();
     let ctx;
     try {
-      // Explicit ~250ms Bluetooth A2DP playback buffer matching hardware clock to prevent underrun stutter
+      // Standard Chromium-safe 'playback' enum matching Bluetooth A2DP hardware clock (no numeric latencyHint crash)
       ctx = isBt
-        ? new AudioCtx({ latencyHint: 0.25 })
+        ? new AudioCtx({ latencyHint: 'playback' })
         : new AudioCtx({ sampleRate: targetSr, latencyHint: 'playback' });
     } catch (e) {
       try {
@@ -6066,6 +6068,12 @@ async function initRealtimeAudioContext(targetSr = S.projectSampleRate) {
     updateStatusLine();
     return ctx;
   });
+  S._initCtxPromise = runInit;
+  try {
+    return await runInit;
+  } finally {
+    if (S._initCtxPromise === runInit) S._initCtxPromise = null;
+  }
 }
 
 function getCtx() {
@@ -7260,7 +7268,10 @@ async function renderProcessedBufferOffline(sourceBuf, includeDsp = true, target
   }
 
   const t0 = performance.now();
-  const sr = targetSr || S.projectSampleRate || sourceBuf.sampleRate;
+  const rawSr = targetSr || S.projectSampleRate || sourceBuf.sampleRate;
+  const sr = (window.AndroidBridge && (isBluetoothAudioOutputActive() || sourceBuf.duration > 240))
+    ? Math.min(rawSr, 44100)
+    : rawSr;
   const dur = sourceBuf.duration;
   const len = Math.max(1, Math.round(dur * sr));
   const octx = new OfflineAudioContext(2, len, sr);
@@ -8484,8 +8495,11 @@ $('sampleRateSel').addEventListener('change', async e => {
     for (let i = 0; i < S.segments.length; i++) {
       const seg = S.segments[i];
       const oldBuf = seg.buffer;
-      const newLen = Math.max(1, Math.round(oldBuf.duration * S.projectSampleRate));
-      const octx = new OfflineAudioContext(oldBuf.numberOfChannels, newLen, S.projectSampleRate);
+      const targetSegSr = (window.AndroidBridge && (isBluetoothAudioOutputActive() || oldBuf.duration > 240))
+        ? Math.min(S.projectSampleRate, 44100)
+        : S.projectSampleRate;
+      const newLen = Math.max(1, Math.round(oldBuf.duration * targetSegSr));
+      const octx = new OfflineAudioContext(oldBuf.numberOfChannels, newLen, targetSegSr);
       const src = octx.createBufferSource();
       src.buffer = oldBuf;
       src.connect(octx.destination);
@@ -12132,7 +12146,8 @@ window.__TB_BUILTIN_LYRICS = Object.assign(window.__TB_BUILTIN_LYRICS || {}, {
  * - Intimate studio tabla/djembe pocket & silky brush shaker
  */
 async function generateGuzaarishStudioSession(targetBars = 16) {
-  const sr = S.projectSampleRate || 48000;
+  const rawSr = S.projectSampleRate || 48000;
+  const sr = (window.AndroidBridge && isBluetoothAudioOutputActive()) ? Math.min(rawSr, 44100) : rawSr;
   const bpm = 88;
   const beatsPerBar = 4;
   const spb = 60 / bpm;
@@ -12793,8 +12808,8 @@ $('btnDiagSmokeTest').addEventListener('click', runAutomatedSmokeTest);
 /* File & URL Loading */
 async function loadFile(file) {
   if (!file) return;
-  if (window.AndroidBridge && file.size > 46 * 1024 * 1024) {
-    toast('This file exceeds 46 MB safe in-memory Studio decode limit. Use instant playback or trim first.', 'err');
+  if (window.AndroidBridge && file.size > 24 * 1024 * 1024) {
+    toast('This file exceeds 24 MB safe in-memory Studio decode limit. Use instant playback or trim first.', 'err');
     return;
   }
   if (file.size > 400 * 1024 * 1024) {
@@ -12804,10 +12819,12 @@ async function loadFile(file) {
   showProgress('LOADING INTO STUDIO');
   setProgress(18, `Reading ${file.name}…`);
   try {
-    const ctx = S.ctx || await initRealtimeAudioContext(S.projectSampleRate);
-    const ab = await file.arrayBuffer();
+    const ctx = (S.ctx && S._ctxBuiltForBluetooth === isBluetoothAudioOutputActive()) ? S.ctx : await initRealtimeAudioContext(S.projectSampleRate);
+    let ab = await file.arrayBuffer();
+    _releaseRamBeforeDecode();
     setProgress(62, 'Decoding PCM waveform at high speed…');
     const buf = await ctx.decodeAudioData(ab);
+    ab = null;
     setProgress(96, 'Calibrating Studio Deck…');
     onAudioReady(buf, file.name.replace(/\.[^.]+$/, ''));
     hideProgress();
@@ -14154,7 +14171,7 @@ function _touchDecodedCrateLru(id, buf) {
   const idx = _decodedCrateLru.findIndex(e => e.id === id);
   if (idx >= 0) _decodedCrateLru.splice(idx, 1);
   _decodedCrateLru.push({ id, buf });
-  const maxKeep = isLowRamListening() ? 1 : 2;
+  const maxKeep = (window.AndroidBridge || isLowRamListening()) ? 1 : 2;
   while (_decodedCrateLru.length > maxKeep) {
     const evicted = _decodedCrateLru.shift();
     const oldItem = S.storageCrateSongs.get(evicted.id);
@@ -14164,6 +14181,22 @@ function _touchDecodedCrateLru(id, buf) {
 function _getDecodedCrateLru(id) {
   const hit = _decodedCrateLru.find(e => e.id === id);
   return hit ? hit.buf : null;
+}
+function _releaseRamBeforeDecode(keepId = null) {
+  for (let i = _decodedCrateLru.length - 1; i >= 0; i--) {
+    const entry = _decodedCrateLru[i];
+    if (keepId && entry.id === keepId) continue;
+    _decodedCrateLru.splice(i, 1);
+    const oldItem = S.storageCrateSongs && S.storageCrateSongs.get(entry.id);
+    if (oldItem && oldItem.audioBuffer === entry.buf) oldItem.audioBuffer = null;
+  }
+  S.diffRenderedBuf = null;
+  if (S.variants) {
+    try { S.variants.forEach(v => { if (v) { v.buffer = null; v.sourceBuf = null; } }); } catch (_) {}
+  }
+  S.variants = null;
+  S.variantPreviewBuf = null;
+  S.variantPreviewLetter = null;
 }
 
 window.__cancelActiveCrateLoad = function(userInitiated = false) {
@@ -14416,6 +14449,7 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
     if (item.arrayBuffer) {
       ctx = (ctx && S._ctxBuiltForBluetooth === isBluetoothAudioOutputActive()) ? ctx : await initRealtimeAudioContext(S.projectSampleRate);
       if (ctx && ctx.state === 'suspended') { try { await ctx.resume(); } catch (_) {} }
+      _releaseRamBeforeDecode(val);
       const decoded = await ctx.decodeAudioData(item.arrayBuffer.slice(0));
       if (!stillCurrent()) return false;
       item.audioBuffer = decoded;
@@ -14428,7 +14462,7 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
     if (item.androidUri && window.AndroidBridge) {
       const estimatedBytes = Number(item.duration) * (S.projectSampleRate || 48000) * 2 * 4;
       const knownFileSize = Number(item.size) || 0;
-      const tooBigForWebAudio = (knownFileSize > 46 * 1024 * 1024) || (isLowRamListening() && estimatedBytes > 180 * 1024 * 1024);
+      const tooBigForWebAudio = (knownFileSize > 24 * 1024 * 1024) || (isLowRamListening() && estimatedBytes > 180 * 1024 * 1024);
       if (tooBigForWebAudio) {
         if (!S.nativeDevicePlayback) startInstantNativeDevicePlayback(item);
         toast('Large track playing via instant Android 32-bit DSP.');
@@ -14490,15 +14524,17 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
           arrayBuf = bytes.buffer;
         }
       }
-      if (!stillCurrent()) { S.studioUpgrading = false; if (showBlockingModal) hideProgress(); syncV01PlayerUI(); return false; }
+      if (!stillCurrent()) { arrayBuf = null; S.studioUpgrading = false; if (showBlockingModal) hideProgress(); syncV01PlayerUI(); return false; }
       if (!arrayBuf || !arrayBuf.byteLength) throw new Error('Could not read the selected audio.');
-      if (!ctx) throw new Error('Audio engine unavailable');
+      if (!ctx) { arrayBuf = null; throw new Error('Audio engine unavailable'); }
       if (showBlockingModal) setProgress(76, 'Decoding PCM audio…');
-      if (!stillCurrent()) { S.studioUpgrading = false; if (showBlockingModal) hideProgress(); syncV01PlayerUI(); return false; }
+      if (!stillCurrent()) { arrayBuf = null; S.studioUpgrading = false; if (showBlockingModal) hideProgress(); syncV01PlayerUI(); return false; }
+      _releaseRamBeforeDecode(val);
       const decoded = await Promise.race([
         ctx.decodeAudioData(arrayBuf),
         new Promise((_, reject) => setTimeout(() => reject(new Error('DECODE_TIMEOUT')), 25000))
       ]);
+      arrayBuf = null;
       if (showBlockingModal) setProgress(98, autoSwitchToStudio ? 'Launching Studio DAW…' : 'Studio Mix Ready…');
       if (!stillCurrent()) { S.studioUpgrading = false; if (showBlockingModal) hideProgress(); syncV01PlayerUI(); return false; }
       if (ctx && ctx.state === 'suspended') { try { await ctx.resume(); } catch (_) {} }
@@ -18006,10 +18042,12 @@ async function v01LoadNativeMp3IntoStudio(targetScreen, customUri, customName) {
     }
     setProgress(74, target === 'studio' ? 'Decoding into Studio DAW…' : 'Decoding audio…');
     const ctx = await ctxPromise;
+    _releaseRamBeforeDecode();
     const decoded = await Promise.race([
       ctx.decodeAudioData(arrayBuf),
       new Promise((_, reject) => setTimeout(() => reject(new Error('DECODE_TIMEOUT')), 25000))
     ]);
+    arrayBuf = null;
     if (ctx && ctx.state === 'suspended') { try { await ctx.resume(); } catch (_) {} }
     onAudioReady(decoded, cleanTitle);
     if (typeof switchV01Screen === 'function') switchV01Screen(target);

@@ -255,6 +255,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun installLightweightCrashTrace() {
+        if (!crashHandlerInstalled.compareAndSet(false, true)) return
+        val appCacheDir = applicationContext.cacheDir
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                val traceFile = java.io.File(appCacheDir, "last_crash.txt")
+                val topFrames = throwable.stackTrace.take(6).joinToString("\n") { "  at $it" }
+                val payload = buildString {
+                    appendLine("timeMs=${System.currentTimeMillis()}")
+                    appendLine("thread=${thread.name}")
+                    appendLine("exception=${throwable.javaClass.name}")
+                    appendLine("message=${throwable.message.orEmpty().take(300)}")
+                    append(topFrames)
+                    appendLine()
+                }
+                traceFile.writeText(payload, StandardCharsets.UTF_8)
+            } catch (_: Throwable) {
+                // Never mask original crash while persisting diagnostics.
+            } finally {
+                previousHandler?.uncaughtException(thread, throwable)
+            }
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         val savedTheme = getSharedPreferences(THEME_PREFS, MODE_PRIVATE).getString("studio_theme", "obsidian-fury-armaco") ?: "obsidian-fury-armaco"
@@ -271,6 +296,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         super.onCreate(savedInstanceState)
+        installLightweightCrashTrace()
         configureAppCheck(this, intent)
         // Deep-route optional launcher aliases (.BrowserLauncherAlias / .YouTubeLauncherAlias)
         // before creating the Studio WebView or splash overlay for instant, zero-flicker opening.
@@ -4716,8 +4742,9 @@ class MainActivity : AppCompatActivity() {
         internal const val STUDIO_ORIGIN = "https://appassets.androidplatform.net"
         private const val STUDIO_HOST = "appassets.androidplatform.net"
         private const val STUDIO_PAGE = "$STUDIO_ORIGIN/assets/index.html"
-        internal const val MAX_STUDIO_DECODE_BYTES = 48L * 1024L * 1024L
+        internal const val MAX_STUDIO_DECODE_BYTES = 24L * 1024L * 1024L
         internal const val MAX_BASE64_FALLBACK_BYTES = 12 * 1024 * 1024
+        private val crashHandlerInstalled = java.util.concurrent.atomic.AtomicBoolean(false)
 
         internal fun isTrustedStudioOrigin(value: String?): Boolean {
             if (value.isNullOrBlank()) return false

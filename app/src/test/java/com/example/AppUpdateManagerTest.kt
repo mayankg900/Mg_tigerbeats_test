@@ -164,14 +164,17 @@ class AppUpdateManagerTest {
         assertTrue(themeCss.contains("height: min(88dvh, 760px)"))
         assertTrue(themeCss.contains("flex: 1 1 0%"))
         assertFalse(themeCss.contains("animation: tbSettingsSlideUp"))
-        assertEquals("1.2.9", BuildConfig.VERSION_NAME)
-        assertEquals(17, BuildConfig.VERSION_CODE)
+        assertEquals("1.2.10", BuildConfig.VERSION_NAME)
+        assertEquals(18, BuildConfig.VERSION_CODE)
         assertTrue(html.contains("isBluetoothAudioOutput"))
         assertTrue(html.contains("isBtRealtime"))
-        assertTrue(html.contains("latencyHint: 0.25"))
+        assertFalse(html.contains("latencyHint: 0.25"))
+        assertTrue(html.contains("S._initCtxPromise"))
+        assertTrue(html.contains("_releaseRamBeforeDecode"))
         assertTrue(html.contains("_ctxBuiltForBluetooth"))
         assertTrue(html.contains("ctx.createDynamicsCompressor()"))
         assertFalse(html.contains("useBtLightLimiter"))
+        assertEquals(24L * 1024L * 1024L, MainActivity.MAX_STUDIO_DECODE_BYTES)
     }
 
     @Test
@@ -201,9 +204,9 @@ class AppUpdateManagerTest {
         assertTrue(AppUpdateManager.isSafeGitHubAssetUrl("https://api.github.com/repos/mayankg900/Mg_tigerbeats_test/releases/latest"))
 
         val ctx = ApplicationProvider.getApplicationContext<Context>()
-        val validApk = java.io.File(java.io.File(ctx.cacheDir, AppUpdateManager.UPDATE_CACHE_DIR), "TigerBeats-Studio-v1.2.9.apk")
+        val validApk = java.io.File(java.io.File(ctx.cacheDir, AppUpdateManager.UPDATE_CACHE_DIR), "TigerBeats-Studio-v1.2.10.apk")
         val nonApk = java.io.File(java.io.File(ctx.cacheDir, AppUpdateManager.UPDATE_CACHE_DIR), "payload.sh")
-        val outside = java.io.File(ctx.cacheDir, "TigerBeats-Studio-v1.2.9.apk")
+        val outside = java.io.File(ctx.cacheDir, "TigerBeats-Studio-v1.2.10.apk")
         assertTrue(AppUpdateManager.isInsideUpdatesCache(ctx, validApk))
         assertFalse(AppUpdateManager.isInsideUpdatesCache(ctx, nonApk))
         assertFalse(AppUpdateManager.isInsideUpdatesCache(ctx, outside))
