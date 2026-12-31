@@ -5503,6 +5503,7 @@ function getEffectiveMasterLinearGain() {
 
 /* Build the complete signal graph on any BaseAudioContext (AudioContext or OfflineAudioContext) */
 function buildDspGraphOnContext(ctx, isRealtime = true) {
+  const isBtRealtime = isRealtime && isBluetoothAudioOutputActive();
   const setGainSmooth = (param, target) => {
     if (isRealtime) param.setTargetAtTime(target, ctx.currentTime, 0.015);
     else param.setValueAtTime(target, ctx.currentTime);
@@ -5607,7 +5608,7 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
     gNode.connect(pNode);
     pNode.connect(stemSumNode);
 
-    if (isRealtime) {
+    if (isRealtime && !isBtRealtime) {
       const an = ctx.createAnalyser();
       an.fftSize = 256;
       pNode.connect(an);
@@ -5640,7 +5641,7 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
   // WaveShaper Exciter
   const exciterNode = ctx.createWaveShaper();
   exciterNode.curve = makeExciterCurve(bypass ? 0 : S.spatial.drive);
-  exciterNode.oversample = '2x';
+  exciterNode.oversample = isBtRealtime ? 'none' : '2x';
 
   // DynamicsCompressor
   const compNode = ctx.createDynamicsCompressor();
@@ -5687,7 +5688,7 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
 
   // Real-Time & Offline 3-Band Adaptive Noise Canceler + 50/60 Hz Hum Notch AudioWorklet
   let noiseCancelNode = null;
-  if (typeof AudioWorkletNode !== 'undefined' && (S.workletReady || !isRealtime)) {
+  if (!isBtRealtime && typeof AudioWorkletNode !== 'undefined' && (S.workletReady || !isRealtime)) {
     try {
       noiseCancelNode = new AudioWorkletNode(ctx, 'noise-cancel-processor', {
         numberOfInputs: 1,
@@ -5804,7 +5805,7 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
     S.liveMeter.holdMasterR = Math.max(d.peakR, S.liveMeter.holdMasterR * 0.96);
   };
 
-  const useBtNativeLimiter = isRealtime && isBluetoothAudioOutputActive();
+  const useBtNativeLimiter = isBtRealtime;
   if (useBtNativeLimiter) {
     // 100% native C++ limiter on live Bluetooth: zero JS AudioWorklet / ScriptProcessor callbacks or main-thread stalls
     const natLim = ctx.createDynamicsCompressor();
@@ -5933,7 +5934,7 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
   let variantPreviewGain = null;
   if (isRealtime) {
     analyser = ctx.createAnalyser();
-    analyser.fftSize = 2048;
+    analyser.fftSize = isBtRealtime ? 1024 : 2048;
     analyser.smoothingTimeConstant = 0.78;
     postMasterHead.connect(analyser);
     analyser.connect(ctx.destination);
@@ -6004,9 +6005,9 @@ async function initRealtimeAudioContext(targetSr = S.projectSampleRate) {
     const isBt = isBluetoothAudioOutputActive();
     let ctx;
     try {
-      // Match Bluetooth A2DP hardware clock 1:1 to prevent buffer underrun repeats
+      // Explicit ~250ms Bluetooth A2DP playback buffer matching hardware clock to prevent underrun stutter
       ctx = isBt
-        ? new AudioCtx({ latencyHint: 'playback' })
+        ? new AudioCtx({ latencyHint: 0.25 })
         : new AudioCtx({ sampleRate: targetSr, latencyHint: 'playback' });
     } catch (e) {
       try {
@@ -6016,6 +6017,7 @@ async function initRealtimeAudioContext(targetSr = S.projectSampleRate) {
       }
     }
     S.ctx = ctx;
+    S._ctxBuiltForBluetooth = isBt;
     S.projectSampleRate = ctx.sampleRate;
     // Instant auto-recovery if Android OS momentarily suspends/interrupts WebAudio on route change or screen-off
     ctx.onstatechange = () => {
@@ -6026,24 +6028,31 @@ async function initRealtimeAudioContext(targetSr = S.projectSampleRate) {
       }
     };
 
-    try {
-      if (window.__FORCE_LIMITER_WORKLET_FAIL) throw new Error('Forced worklet failure');
-      if (ctx.audioWorklet) {
-        try {
-          await ctx.audioWorklet.addModule(getWorkletBlobUrl());
-        } catch (e1) {
-          const b64Url = 'data:application/javascript;base64,' + btoa(WORKLET_CODE);
-          await ctx.audioWorklet.addModule(b64Url);
-        }
-        S.workletReady = true;
-      }
+    if (isBt) {
+      // Skip AudioWorklet module loading on live Bluetooth — 100% native C++ audio graph
+      S.workletReady = false;
       S.limiterFailed = false;
       $('limiterErrorBanner').classList.add('hidden');
-    } catch (err) {
-      if (window.__FORCE_LIMITER_WORKLET_FAIL) {
-        handleLimiterWorkletFailure(err);
-      } else {
-        S.workletReady = false;
+    } else {
+      try {
+        if (window.__FORCE_LIMITER_WORKLET_FAIL) throw new Error('Forced worklet failure');
+        if (ctx.audioWorklet) {
+          try {
+            await ctx.audioWorklet.addModule(getWorkletBlobUrl());
+          } catch (e1) {
+            const b64Url = 'data:application/javascript;base64,' + btoa(WORKLET_CODE);
+            await ctx.audioWorklet.addModule(b64Url);
+          }
+          S.workletReady = true;
+        }
+        S.limiterFailed = false;
+        $('limiterErrorBanner').classList.add('hidden');
+      } catch (err) {
+        if (window.__FORCE_LIMITER_WORKLET_FAIL) {
+          handleLimiterWorkletFailure(err);
+        } else {
+          S.workletReady = false;
+        }
       }
     }
 
@@ -10393,7 +10402,7 @@ async function play(fadeInSec = 0.025) {
   S._userPaused = false;
   try {
     let ctx = S.ctx;
-    if (!ctx) ctx = await initRealtimeAudioContext(S.projectSampleRate);
+    if (!ctx || S._ctxBuiltForBluetooth !== isBluetoothAudioOutputActive()) ctx = await initRealtimeAudioContext(S.projectSampleRate);
     if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted')) await ctx.resume();
     // Guard against rapid double-taps, seek races, or pause/stop occurring while AudioContext resumed
     if (seq !== S._playSeq || S.nativeDevicePlayback || !S.playBuf) return;
@@ -12969,7 +12978,7 @@ async function loadURL(rawUrl) {
     toast('Paste a single YouTube video link (pure playlist URLs without a video ID are not supported).', 'err');
     return false;
   }
-  if (!ctx) ctx = await initRealtimeAudioContext(S.projectSampleRate);
+  if (!ctx || S._ctxBuiltForBluetooth !== isBluetoothAudioOutputActive()) ctx = await initRealtimeAudioContext(S.projectSampleRate);
   if (ctx.state === 'suspended') await ctx.resume();
   // Direct audio URL: request the URL from its actual host. No external CORS relay is used.
   showProgress('DOWNLOADING AUDIO URL');
@@ -13016,7 +13025,7 @@ async function toggleTabAudioCapture(maxDurationSec = 300) {
       return;
     }
     let ctx = S.ctx;
-    if (!ctx) ctx = await initRealtimeAudioContext(S.projectSampleRate);
+    if (!ctx || S._ctxBuiltForBluetooth !== isBluetoothAudioOutputActive()) ctx = await initRealtimeAudioContext(S.projectSampleRate);
     if (ctx.state === 'suspended') await ctx.resume();
 
     const srcNode = ctx.createMediaStreamSource(new MediaStream([audioTracks[0]]));
@@ -14392,7 +14401,7 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
     if (lruBuf) {
       item.audioBuffer = lruBuf;
       _touchDecodedCrateLru(val, lruBuf);
-      ctx = ctx || await initRealtimeAudioContext(S.projectSampleRate);
+      ctx = (ctx && S._ctxBuiltForBluetooth === isBluetoothAudioOutputActive()) ? ctx : await initRealtimeAudioContext(S.projectSampleRate);
       if (ctx && ctx.state === 'suspended') { try { await ctx.resume(); } catch (_) {} }
       loadInStudio(lruBuf, item.name);
       completeStudioQuest('q_load');
@@ -14405,7 +14414,7 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
       return true;
     }
     if (item.arrayBuffer) {
-      ctx = ctx || await initRealtimeAudioContext(S.projectSampleRate);
+      ctx = (ctx && S._ctxBuiltForBluetooth === isBluetoothAudioOutputActive()) ? ctx : await initRealtimeAudioContext(S.projectSampleRate);
       if (ctx && ctx.state === 'suspended') { try { await ctx.resume(); } catch (_) {} }
       const decoded = await ctx.decodeAudioData(item.arrayBuffer.slice(0));
       if (!stillCurrent()) return false;
@@ -14435,7 +14444,7 @@ async function selectSongFromCrate(val, forceStudioDecode = false, autoSwitchToS
         syncV01PlayerUI();
       }
       // Overlap AudioContext setup immediately with native binary stream fetch (zero wasted rAF stall)
-      const ctxPromise = ctx ? Promise.resolve(ctx) : initRealtimeAudioContext(S.projectSampleRate);
+      const ctxPromise = (ctx && S._ctxBuiltForBluetooth === isBluetoothAudioOutputActive()) ? Promise.resolve(ctx) : initRealtimeAudioContext(S.projectSampleRate);
       let arrayBuf = null;
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
       activeCrateAbortController = controller;
@@ -17960,7 +17969,7 @@ async function v01LoadNativeMp3IntoStudio(targetScreen, customUri, customName) {
   setProgress(18, 'Streaming saved Android audio…');
   try {
     const cleanTitle = (nameToLoad || 'Converted Audio').replace(/\.[A-Za-z0-9]{2,5}$/, '');
-    const ctxPromise = S.ctx ? Promise.resolve(S.ctx) : initRealtimeAudioContext(S.projectSampleRate);
+    const ctxPromise = (S.ctx && S._ctxBuiltForBluetooth === isBluetoothAudioOutputActive()) ? Promise.resolve(S.ctx) : initRealtimeAudioContext(S.projectSampleRate);
     let arrayBuf = null;
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const fetchTimer = setTimeout(() => { try { ctrl && ctrl.abort(); } catch (_) {} }, 10000);
