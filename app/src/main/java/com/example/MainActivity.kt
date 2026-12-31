@@ -280,6 +280,75 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val lastCrashReportRunnable = Runnable {
+        checkAndShowLastCrashReport()
+    }
+
+    private fun checkAndShowLastCrashReport() {
+        if (isFinishing || isDestroyed) return
+        val sections = mutableListOf<String>()
+        try {
+            val traceFile = java.io.File(cacheDir, "last_crash.txt")
+            if (traceFile.isFile) {
+                val content = runCatching { traceFile.readText(StandardCharsets.UTF_8).trim() }.getOrDefault("")
+                runCatching { traceFile.delete() }
+                if (content.isNotEmpty()) {
+                    sections.add(content.take(2000))
+                }
+            }
+        } catch (_: Throwable) {}
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                val latest = am?.getHistoricalProcessExitReasons(packageName, 0, 1)?.firstOrNull()
+                if (latest != null) {
+                    val prefs = getSharedPreferences(THEME_PREFS, MODE_PRIVATE)
+                    val lastShownTs = prefs.getLong("last_shown_exit_ts", 0L)
+                    val reasonName = when (latest.reason) {
+                        android.app.ApplicationExitInfo.REASON_CRASH -> "REASON_CRASH"
+                        android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "REASON_CRASH_NATIVE"
+                        android.app.ApplicationExitInfo.REASON_ANR -> "REASON_ANR"
+                        android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "REASON_LOW_MEMORY"
+                        android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "REASON_EXCESSIVE_RESOURCE_USAGE"
+                        else -> null
+                    }
+                    if (reasonName != null && latest.timestamp > lastShownTs) {
+                        prefs.edit().putLong("last_shown_exit_ts", latest.timestamp).apply()
+                        val pssMb = String.format(Locale.US, "%.1f", latest.pss / 1024.0)
+                        val rssMb = String.format(Locale.US, "%.1f", latest.rss / 1024.0)
+                        val desc = latest.description?.trim().orEmpty().ifEmpty { "(none)" }
+                        sections.add(
+                            buildString {
+                                appendLine("OS Exit Reason: $reasonName")
+                                appendLine("Description: $desc")
+                                appendLine("Memory: PSS=${pssMb} MB, RSS=${rssMb} MB")
+                                append("Importance: ${latest.importance}")
+                            }
+                        )
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+
+        if (sections.isEmpty() || isFinishing || isDestroyed) return
+        val report = sections.joinToString("\n\n---\n\n")
+        try {
+            AlertDialog.Builder(this)
+                .setTitle("Last Crash Report")
+                .setMessage(report)
+                .setPositiveButton("Copy") { _, _ ->
+                    try {
+                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("TigerBeats Crash Report", report))
+                        Toast.makeText(this, "Crash report copied", Toast.LENGTH_SHORT).show()
+                    } catch (_: Throwable) {}
+                }
+                .setNegativeButton("Close", null)
+                .show()
+        } catch (_: Throwable) {}
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         val savedTheme = getSharedPreferences(THEME_PREFS, MODE_PRIVATE).getString("studio_theme", "obsidian-fury-armaco") ?: "obsidian-fury-armaco"
@@ -358,6 +427,7 @@ class MainActivity : AppCompatActivity() {
 
         // Backup deferred warmup trigger in case JS onStudioFirstPaint callback is delayed
         container.postDelayed(deferredWarmupRunnable, 4_500L)
+        container.postDelayed(lastCrashReportRunnable, 900L)
 
         // Single source of truth for insets across API 24–36+:
         // - rootContainer & splashOverlay stay full-bleed edge-to-edge behind bars
@@ -623,6 +693,17 @@ class MainActivity : AppCompatActivity() {
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 if (view != webView) return true
+                runCatching {
+                    val infoLine = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        "WebView renderer gone: didCrash=${detail.didCrash()} priority=${detail.rendererPriorityAtExit()}"
+                    } else {
+                        "WebView renderer gone"
+                    }
+                    java.io.File(cacheDir, "last_crash.txt").writeText(
+                        "timeMs=${System.currentTimeMillis()}\n$infoLine\n",
+                        StandardCharsets.UTF_8
+                    )
+                }
                 playbackPageReady = false
                 studioFirstPaintSeen = false
                 lastObservedMainFrameUrl = null
@@ -1483,6 +1564,7 @@ class MainActivity : AppCompatActivity() {
         rootContainer?.removeCallbacks(splashPostLoadSettleRunnable)
         rootContainer?.removeCallbacks(splashFailsafeRunnable)
         rootContainer?.removeCallbacks(deferredWarmupRunnable)
+        rootContainer?.removeCallbacks(lastCrashReportRunnable)
         splashOverlay?.animate()?.cancel()
         splashOverlay?.cancelAndCleanup()
         splashOverlay = null
@@ -2656,20 +2738,28 @@ class MainActivity : AppCompatActivity() {
         fun setWebAudioPlaybackActive(active: Boolean, title: String?, artist: String?) {
             if (!isTrustedBridgeCall()) return
             webAudioActive = active
-            BackgroundPlayCardController.updateWebAudioState(
-                active = active,
-                title = title?.take(180),
-                artist = artist?.take(120)
-            )
-            updateWebViewRendererPriority(
-                keepAliveInBackground = active && BackgroundPlayCardController.isBackgroundPlayEnabled(this@MainActivity)
-            )
-            ArmacoPlaybackService.setWebAudioKeepAlive(
-                this@MainActivity,
-                active,
-                title?.take(180),
-                artist?.take(120)
-            )
+            val safeTitle = title?.take(180)
+            val safeArtist = artist?.take(120)
+            runOnUiThread {
+                try {
+                    BackgroundPlayCardController.updateWebAudioState(
+                        active = active,
+                        title = safeTitle,
+                        artist = safeArtist
+                    )
+                    updateWebViewRendererPriority(
+                        keepAliveInBackground = active && BackgroundPlayCardController.isBackgroundPlayEnabled(this@MainActivity)
+                    )
+                    ArmacoPlaybackService.setWebAudioKeepAlive(
+                        this@MainActivity,
+                        active,
+                        safeTitle,
+                        safeArtist
+                    )
+                } catch (t: Throwable) {
+                    Log.e("MainActivity", "setWebAudioPlaybackActive failed", t)
+                }
+            }
         }
 
         @JavascriptInterface

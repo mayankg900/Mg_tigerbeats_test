@@ -2,7 +2,7 @@
 
 **TigerBeats Studio** (`com.aistudio.tigerbeats.armaco`) is a flagship Android audio studio, media player, visualizer, and converter built with Kotlin, Jetpack Compose, Material 3, Android WebView (Liquid Glass UI), Room, FFmpeg, and Firebase.
 
-> **Current Version:** `v1.2.10` (`versionCode = 18`)
+> **Current Version:** `v1.2.11` (`versionCode = 19`)
 
 ---
 
