@@ -1000,16 +1000,14 @@ class BackgroundPlayCardService : Service() {
 
     private fun sendServiceAction(action: String) {
         val intent = Intent(this, ArmacoPlaybackService::class.java).setAction(action)
-        runCatching {
+        try {
+            startService(intent)
+        } catch (_: IllegalStateException) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 intent.putExtra(ArmacoPlaybackService.EXTRA_FOREGROUND_START, true)
-                ContextCompat.startForegroundService(this, intent)
-            } else {
-                startService(intent)
+                runCatching { ContextCompat.startForegroundService(this, intent) }
             }
-        }.onFailure {
-            runCatching { startService(intent) }
-        }
+        } catch (_: Exception) {}
     }
 
     private fun formatTime(ms: Long): String {

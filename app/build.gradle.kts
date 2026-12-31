@@ -20,8 +20,8 @@ android {
     applicationId = "com.aistudio.tigerbeats.armaco"
     minSdk = 24
     targetSdk = 36
-    versionCode = 20
-    versionName = "1.2.12"
+    versionCode = 21
+    versionName = "1.2.13"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     val arm64Only = (project.findProperty("arm64Only")?.toString()?.toBoolean() == true)

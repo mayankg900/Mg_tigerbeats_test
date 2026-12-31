@@ -3822,6 +3822,19 @@ html.low-ram-guard *::after {
               <button id="btnTrimRamNow" type="button" class="daw-btn daw-btn-emerald font-bold inline-flex items-center gap-1.5"><svg class="tb-sublogo tb-sublogo-xxs" viewBox="0 0 32 32" aria-hidden="true"><use href="#tb-logo-sparkle"/></svg><span>TRIM</span></button>
             </div>
           </div>
+          <div id="tbHealthCrashCard" class="tb-settings-subcard flex flex-col gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="tb-settings-row-label text-amber-300">Android Crash &amp; Exit Log</div>
+                <span id="tbHealthCrashStatus" class="tb-settings-row-sub mono">Healthy — No recent crashes</span>
+              </div>
+              <div id="tbHealthCrashActions" class="hidden gap-2 shrink-0">
+                <button id="btnTbHealthCrashCopy" type="button" class="daw-btn daw-btn-blue font-bold">COPY</button>
+                <button id="btnTbHealthCrashClear" type="button" class="daw-btn font-bold text-rose-300 border-rose-500/40">CLEAR</button>
+              </div>
+            </div>
+            <pre id="tbHealthCrashText" class="hidden mono" style="white-space:pre-wrap;word-break:break-word;max-height:160px;overflow-y:auto;padding:10px;color:#fef3c7;background:rgba(2,6,23,0.72);border:1px solid rgba(245,158,11,0.35);border-radius:8px;margin:0;font-size:10px;line-height:1.45;"></pre>
+          </div>
           <div class="tb-settings-subcard flex flex-col gap-2.5">
             <div class="min-w-0">
               <div class="tb-settings-row-label text-cyan-300" data-i18n="label_cors_gateway">Custom Stream Gateway</div>
@@ -8548,6 +8561,76 @@ function measureBuffer(buf) {
   return measureLR(L, R);
 }
 
+function fetchAndroidCrashReport() {
+  try {
+    if (window.AndroidBridge && typeof window.AndroidBridge.getLastCrashReport === 'function') {
+      return String(window.AndroidBridge.getLastCrashReport() || '').trim();
+    }
+  } catch (_) {}
+  return '';
+}
+
+function renderDiagCrashReport() {
+  const body = $('diagBody');
+  if (!body) return;
+  const existing = $('diagAndroidCrashSection');
+  if (existing) existing.remove();
+  const report = fetchAndroidCrashReport();
+  if (!report) return;
+  const sec = document.createElement('div');
+  sec.id = 'diagAndroidCrashSection';
+  sec.style.cssText = 'margin-top:8px;padding:8px;border-radius:8px;border:1px solid rgba(245,158,11,0.45);background:rgba(15,23,42,0.85);';
+  const hdr = document.createElement('div');
+  hdr.style.cssText = 'font-size:10px;font-weight:700;letter-spacing:0.08em;color:#fbbf24;text-transform:uppercase;margin-bottom:4px;';
+  hdr.textContent = 'ANDROID CRASH & EXIT LOG';
+  const pre = document.createElement('pre');
+  pre.style.cssText = 'margin:0;white-space:pre-wrap;word-break:break-word;font-size:10px;line-height:1.45;color:#fef3c7;max-height:180px;overflow-y:auto;';
+  pre.textContent = report;
+  sec.appendChild(hdr);
+  sec.appendChild(pre);
+  body.appendChild(sec);
+}
+
+function refreshAndroidCrashLogUi() {
+  const report = fetchAndroidCrashReport();
+  const statusEl = $('tbHealthCrashStatus');
+  const actionsEl = $('tbHealthCrashActions');
+  const textEl = $('tbHealthCrashText');
+  if (statusEl) {
+    statusEl.textContent = report ? 'Recent crash / exit trace recorded' : 'Healthy — No recent crashes';
+    statusEl.style.color = report ? '#fbbf24' : '#34d399';
+  }
+  if (actionsEl) {
+    if (report) {
+      actionsEl.classList.remove('hidden');
+      actionsEl.style.display = 'flex';
+    } else {
+      actionsEl.classList.add('hidden');
+      actionsEl.style.display = 'none';
+    }
+  }
+  if (textEl) {
+    if (report) {
+      textEl.textContent = report;
+      textEl.classList.remove('hidden');
+    } else {
+      textEl.textContent = '';
+      textEl.classList.add('hidden');
+    }
+  }
+  renderDiagCrashReport();
+}
+window.refreshAndroidCrashLogUi = refreshAndroidCrashLogUi;
+
+function getCombinedDiagText() {
+  const bodyTxt = ($('diagBody') && $('diagBody').innerText) ? $('diagBody').innerText.trim() : '';
+  const crash = fetchAndroidCrashReport();
+  if (crash && !bodyTxt.includes(crash)) {
+    return (bodyTxt ? bodyTxt + '\n\n' : '') + '=== ANDROID CRASH & EXIT LOG ===\n' + crash;
+  }
+  return bodyTxt || 'Diagnostic Log';
+}
+
 function diagInit() {
   DIAG.rowEls = {}; DIAG.silentStep = null; DIAG.failedSteps = 0;
   DIAG.startTime = performance.now();
@@ -8556,6 +8639,7 @@ function diagInit() {
   $('dTotal').textContent = '0'; $('dFailed').textContent = '0';
   $('dTime').textContent = '—'; $('dRms').textContent = '—';
   updateStatusLine();
+  renderDiagCrashReport();
 }
 
 function addDiagSection(t) {
@@ -8600,15 +8684,16 @@ function diagFinalize(bestVariant) {
   $('dTime').textContent = (totalMs / 1000).toFixed(2) + 's';
   $('dRms').textContent = bestVariant ? `${bestVariant.letter} · ${bestVariant.metrics.rmsDb.toFixed(1)} dB` : '—';
   $('diagBadge').textContent = DIAG.failedSteps === 0 ? 'PASS' : 'WARN';
+  renderDiagCrashReport();
   updateStatusLine();
 }
-function diagShow() { updateStatusLine(); $('diagPanel').classList.remove('hidden'); $('diagPanel').classList.add('flex'); }
+function diagShow() { updateStatusLine(); renderDiagCrashReport(); $('diagPanel').classList.remove('hidden'); $('diagPanel').classList.add('flex'); }
 function diagHide() { $('diagPanel').classList.add('hidden'); $('diagPanel').classList.remove('flex'); }
 
 $('diagBtn').addEventListener('click', () => $('diagPanel').classList.contains('hidden') ? diagShow() : diagHide());
 $('diagClose').addEventListener('click', diagHide);
 $('diagCopy').addEventListener('click', () => {
-  const txt = $('diagBody').innerText || 'Diagnostic Log';
+  const txt = getCombinedDiagText();
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(() => toast('📋 Diagnostic log copied'));
   else {
     const ta = document.createElement('textarea');
@@ -8617,9 +8702,33 @@ $('diagCopy').addEventListener('click', () => {
   }
 });
 $('diagSave').addEventListener('click', () => {
-  const blob = new Blob([$('diagBody').innerText || 'Log'], { type: 'text/plain' });
+  const blob = new Blob([getCombinedDiagText()], { type: 'text/plain' });
   triggerBlobDownload(blob, 'MG_Studio_v01_Diagnostics.txt');
 });
+if ($('btnTbHealthCrashCopy')) {
+  $('btnTbHealthCrashCopy').addEventListener('click', () => {
+    const txt = fetchAndroidCrashReport();
+    if (!txt) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(() => toast('📋 Crash log copied'));
+    else {
+      const ta = document.createElement('textarea');
+      ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+      toast('📋 Crash log copied');
+    }
+  });
+}
+if ($('btnTbHealthCrashClear')) {
+  $('btnTbHealthCrashClear').addEventListener('click', () => {
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.clearLastCrashReport === 'function') {
+        window.AndroidBridge.clearLastCrashReport();
+      }
+    } catch (_) {}
+    refreshAndroidCrashLogUi();
+    toast('Crash log cleared');
+  });
+}
+refreshAndroidCrashLogUi();
 
 /* P1.8: Built-In 48 kHz Null Test (Real-Time Graph Path vs Offline Render Path at 128-sample quantum) */
 async function runNullTest48k() {
@@ -11845,6 +11954,9 @@ function setSettingsTab(tabKey) {
     const show = pane.getAttribute('data-settings-pane') === target;
     pane.classList.toggle('hidden', !show);
   });
+  if (target === 'storage' && typeof window.refreshAndroidCrashLogUi === 'function') {
+    window.refreshAndroidCrashLogUi();
+  }
 }
 window.setSettingsTab = setSettingsTab;
 

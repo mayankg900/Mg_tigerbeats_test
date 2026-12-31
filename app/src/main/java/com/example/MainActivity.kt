@@ -280,18 +280,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val lastCrashReportRunnable = Runnable {
-        checkAndShowLastCrashReport()
-    }
-
-    private fun checkAndShowLastCrashReport() {
-        if (isFinishing || isDestroyed) return
+    private fun readLastCrashReportText(): String {
         val sections = mutableListOf<String>()
         try {
             val traceFile = java.io.File(cacheDir, "last_crash.txt")
             if (traceFile.isFile) {
                 val content = runCatching { traceFile.readText(StandardCharsets.UTF_8).trim() }.getOrDefault("")
-                runCatching { traceFile.delete() }
                 if (content.isNotEmpty()) {
                     sections.add(content.take(2000))
                 }
@@ -304,7 +298,7 @@ class MainActivity : AppCompatActivity() {
                 val latest = am?.getHistoricalProcessExitReasons(packageName, 0, 1)?.firstOrNull()
                 if (latest != null) {
                     val prefs = getSharedPreferences(THEME_PREFS, MODE_PRIVATE)
-                    val lastShownTs = prefs.getLong("last_shown_exit_ts", 0L)
+                    val lastClearedTs = prefs.getLong("last_cleared_exit_ts", 0L)
                     val reasonName = when (latest.reason) {
                         android.app.ApplicationExitInfo.REASON_CRASH -> "REASON_CRASH"
                         android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "REASON_CRASH_NATIVE"
@@ -313,8 +307,7 @@ class MainActivity : AppCompatActivity() {
                         android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "REASON_EXCESSIVE_RESOURCE_USAGE"
                         else -> null
                     }
-                    if (reasonName != null && latest.timestamp > lastShownTs) {
-                        prefs.edit().putLong("last_shown_exit_ts", latest.timestamp).apply()
+                    if (reasonName != null && latest.timestamp > lastClearedTs) {
                         val pssMb = String.format(Locale.US, "%.1f", latest.pss / 1024.0)
                         val rssMb = String.format(Locale.US, "%.1f", latest.rss / 1024.0)
                         val desc = latest.description?.trim().orEmpty().ifEmpty { "(none)" }
@@ -331,22 +324,30 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Throwable) {}
         }
 
-        if (sections.isEmpty() || isFinishing || isDestroyed) return
-        val report = sections.joinToString("\n\n---\n\n")
-        try {
-            AlertDialog.Builder(this)
-                .setTitle("Last Crash Report")
-                .setMessage(report)
-                .setPositiveButton("Copy") { _, _ ->
-                    try {
-                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("TigerBeats Crash Report", report))
-                        Toast.makeText(this, "Crash report copied", Toast.LENGTH_SHORT).show()
-                    } catch (_: Throwable) {}
-                }
-                .setNegativeButton("Close", null)
-                .show()
-        } catch (_: Throwable) {}
+        return sections.joinToString("\n\n---\n\n")
+    }
+
+    private fun clearLastCrashReportData(): Boolean {
+        return try {
+            val traceFile = java.io.File(cacheDir, "last_crash.txt")
+            if (traceFile.isFile) {
+                runCatching { traceFile.delete() }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                val latestTs = runCatching {
+                    am?.getHistoricalProcessExitReasons(packageName, 0, 1)?.firstOrNull()?.timestamp ?: 0L
+                }.getOrDefault(0L)
+                val markTs = maxOf(latestTs, System.currentTimeMillis())
+                getSharedPreferences(THEME_PREFS, MODE_PRIVATE)
+                    .edit()
+                    .putLong("last_cleared_exit_ts", markTs)
+                    .apply()
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -427,7 +428,6 @@ class MainActivity : AppCompatActivity() {
 
         // Backup deferred warmup trigger in case JS onStudioFirstPaint callback is delayed
         container.postDelayed(deferredWarmupRunnable, 4_500L)
-        container.postDelayed(lastCrashReportRunnable, 900L)
 
         // Single source of truth for insets across API 24–36+:
         // - rootContainer & splashOverlay stay full-bleed edge-to-edge behind bars
@@ -1564,7 +1564,6 @@ class MainActivity : AppCompatActivity() {
         rootContainer?.removeCallbacks(splashPostLoadSettleRunnable)
         rootContainer?.removeCallbacks(splashFailsafeRunnable)
         rootContainer?.removeCallbacks(deferredWarmupRunnable)
-        rootContainer?.removeCallbacks(lastCrashReportRunnable)
         splashOverlay?.animate()?.cancel()
         splashOverlay?.cancelAndCleanup()
         splashOverlay = null
@@ -2682,6 +2681,18 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
                 ""
             }
+        }
+
+        @JavascriptInterface
+        fun getLastCrashReport(): String {
+            if (!isTrustedBridgeCall()) return ""
+            return readLastCrashReportText()
+        }
+
+        @JavascriptInterface
+        fun clearLastCrashReport(): Boolean {
+            if (!isTrustedBridgeCall()) return false
+            return clearLastCrashReportData()
         }
 
         @JavascriptInterface

@@ -107,6 +107,18 @@ class ArmacoPlaybackService : Service() {
     private var completed = false
     private var foreground = false
     private var lastPostedNotification: Notification? = null
+    private var latestStartId: Int = 0
+    private val handoffCleanupRunnable = Runnable {
+        if (player == null && !webAudioKeepAliveActive) {
+            mediaSession?.isActive = false
+            if (foreground) {
+                try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+                foreground = false
+            }
+            lastPostedNotification = null
+            stopSelfResult(latestStartId)
+        }
+    }
     private var pendingSeekMs: Long? = null
     private var speed = 1f
     private var currentUserAgent: String? = null
@@ -558,16 +570,31 @@ class ArmacoPlaybackService : Service() {
         }
     }
 
-    private fun stopWebAudioKeepAliveNow() {
+    private fun stopServiceForStartId(startId: Int, defer: Boolean) {
+        val runStop = {
+            if (player == null && !webAudioKeepAliveActive) {
+                mediaSession?.isActive = false
+                if (foreground) {
+                    try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+                    foreground = false
+                }
+                lastPostedNotification = null
+                stopSelfResult(startId)
+            }
+        }
+        if (defer) {
+            mainHandler.post(runStop)
+        } else {
+            runStop()
+        }
+    }
+
+    private fun stopWebAudioKeepAliveNow(deferStop: Boolean = false, targetStartId: Int = latestStartId) {
+        mainHandler.removeCallbacks(handoffCleanupRunnable)
         webAudioKeepAliveActive = false
         webAudioKeepAliveRunning = false
         releasePlaybackLocks()
         mediaSession?.isActive = false
-        if (foreground) {
-            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
-            foreground = false
-        }
-        lastPostedNotification = null
         val appCtx = applicationContext
         if (!bgExecutor.isShutdown) {
             runCatching {
@@ -578,10 +605,12 @@ class ArmacoPlaybackService : Service() {
                 }
             }
         }
-        stopSelf()
+        stopServiceForStartId(targetStartId, deferStop)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
+        val needsFgsContract = requiresForegroundContract(intent)
         // CRITICAL: Satisfy Android's startForegroundService() 5-second contract synchronously
         // BEFORE any URI validation, early return, queue parsing, or artwork work.
         promoteForegroundImmediatelyIfRequired(intent)
@@ -590,9 +619,10 @@ class ArmacoPlaybackService : Service() {
             ACTION_PLAY_URI -> {
                 val uri = intent.data
                 if (uri == null || !isPlayableAudioUri(uri)) {
-                    clearNotificationAndStop()
+                    clearNotificationAndStop(deferStop = needsFgsContract, targetStartId = startId)
                     return START_NOT_STICKY
                 }
+                mainHandler.removeCallbacks(handoffCleanupRunnable)
                 currentRequestId = intent.getIntExtra("request_id", 0)
                 currentUserAgent = intent.getStringExtra("user_agent")
                 fallbackStreamUrl = intent.getStringExtra("fallback_url")?.takeIf { it.startsWith("https://") }
@@ -619,19 +649,26 @@ class ArmacoPlaybackService : Service() {
                     // NEVER when a targeted native-to-Studio handoff arrives after WebAudio already took over.
                     if (!isTargetedNativeHandoff) {
                         dispatchWebAudioControl("stop")
-                        stopWebAudioKeepAliveNow()
+                        stopWebAudioKeepAliveNow(deferStop = needsFgsContract, targetStartId = startId)
                     }
                     return if (webAudioKeepAliveActive) START_STICKY else START_NOT_STICKY
                 }
                 if ((expectedUri == null || expectedUri == currentUri()) &&
                     (expectedRequestId == 0 || expectedRequestId == currentRequestId)
                 ) {
-                    if (isTargetedNativeHandoff && webAudioKeepAliveActive) {
+                    if (isTargetedNativeHandoff) {
                         releasePlayer()
                         publishSnapshot("stopped", 0, 0, null)
-                        showWebAudioKeepAliveNotification()
+                        if (webAudioKeepAliveActive) {
+                            showWebAudioKeepAliveNotification()
+                        } else {
+                            // Keep service alive briefly during Native -> Studio Mix handoff so
+                            // start/promote requests never race a teardown.
+                            mainHandler.removeCallbacks(handoffCleanupRunnable)
+                            mainHandler.postDelayed(handoffCleanupRunnable, 4_000L)
+                        }
                     } else {
-                        clearNotificationAndStop()
+                        clearNotificationAndStop(deferStop = needsFgsContract, targetStartId = startId)
                     }
                 }
             }
@@ -729,7 +766,7 @@ class ArmacoPlaybackService : Service() {
                     showWebAudioKeepAliveNotification()
                 } else {
                     TigerBeatsStudioWidgetProvider.refreshAllWidgets(this)
-                    stopSelf()
+                    stopServiceForStartId(startId, needsFgsContract)
                 }
             }
             ACTION_UI_LISTENING -> {
@@ -754,6 +791,7 @@ class ArmacoPlaybackService : Service() {
                 }
                 BackgroundPlayCardController.updateWebAudioState(active, title, artist)
                 if (active) {
+                    mainHandler.removeCallbacks(handoffCleanupRunnable)
                     // WebAudio Studio Mix is actively playing — cleanly release any lingering native ExoPlayer
                     // so Studio Mix takes over the Foreground Service, MediaSession, and PARTIAL_WAKE_LOCK
                     // without double-playback or notification conflicts.
@@ -774,12 +812,8 @@ class ArmacoPlaybackService : Service() {
                     if (player != null) return START_STICKY
                     releasePlaybackLocks()
                     mediaSession?.isActive = false
-                    if (foreground) {
-                        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
-                        foreground = false
-                    }
                     TigerBeatsStudioWidgetProvider.updateAllWidgets(this, webAudioTitle, webAudioArtist, "Paused", false, null)
-                    stopSelf()
+                    stopServiceForStartId(startId, needsFgsContract)
                 }
             }
             else -> {
@@ -826,7 +860,7 @@ class ArmacoPlaybackService : Service() {
                             startActivity(launch)
                         } catch (_: Exception) {}
                     }
-                    clearNotificationAndStop()
+                    clearNotificationAndStop(deferStop = needsFgsContract, targetStartId = startId)
                 } else when (intent?.action) {
                     ACTION_TOGGLE_PLAY -> if (isPlaying() || (!ready && playWhenReadyFlag)) pausePlayback() else resumePlayback()
                     ACTION_PAUSE -> pausePlayback()
@@ -2375,9 +2409,16 @@ class ArmacoPlaybackService : Service() {
 
     private fun failPlayback(message: String) = endPlayback("error", message)
 
-    private fun clearNotificationAndStop() = endPlayback("stopped", null)
+    private fun clearNotificationAndStop(deferStop: Boolean = false, targetStartId: Int = latestStartId) =
+        endPlayback("stopped", null, deferStop = deferStop, targetStartId = targetStartId)
 
-    private fun endPlayback(state: String, error: String?) {
+    private fun endPlayback(
+        state: String,
+        error: String?,
+        deferStop: Boolean = false,
+        targetStartId: Int = latestStartId
+    ) {
+        mainHandler.removeCallbacks(handoffCleanupRunnable)
         currentArtwork = null
         sharedArtwork = null
         activeSponsorSegments = emptyList()
@@ -2388,9 +2429,6 @@ class ArmacoPlaybackService : Service() {
         releasePlayer()
         publishSnapshot(state, 0, 0, error)
         mediaSession?.isActive = false
-        if (foreground) stopForeground(STOP_FOREGROUND_REMOVE)
-        foreground = false
-        lastPostedNotification = null
         val appCtx = applicationContext
         if (!bgExecutor.isShutdown) {
             runCatching {
@@ -2401,7 +2439,7 @@ class ArmacoPlaybackService : Service() {
                 }
             }
         }
-        stopSelf()
+        stopServiceForStartId(targetStartId, deferStop)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -2495,20 +2533,42 @@ class ArmacoPlaybackService : Service() {
             }
         }
 
+        /**
+         * Foreground-first service launch: tries startService() WITHOUT EXTRA_FOREGROUND_START
+         * so foreground calls never arm Android's 5-second startForegroundService() timeout.
+         * Falls back to startForegroundService() only on IllegalStateException (backgrounded API 26+).
+         */
+        fun startServiceForegroundFirst(context: Context, intent: Intent): Boolean {
+            return try {
+                intent.removeExtra(EXTRA_FOREGROUND_START)
+                context.startService(intent)
+                true
+            } catch (_: IllegalStateException) {
+                try {
+                    intent.putExtra(EXTRA_FOREGROUND_START, true)
+                    ContextCompat.startForegroundService(context, intent)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         fun setWebAudioKeepAlive(context: Context, active: Boolean, title: String?, artist: String?) {
             val intent = Intent(context, ArmacoPlaybackService::class.java)
                 .setAction(ACTION_WEBAUDIO_KEEPALIVE)
                 .putExtra("active", active)
                 .putExtra("title", title)
                 .putExtra("artist", artist)
-            try {
-                if (active) {
-                    intent.putExtra(EXTRA_FOREGROUND_START, true)
-                    ContextCompat.startForegroundService(context, intent)
-                } else {
+            if (active) {
+                startServiceForegroundFirst(context, intent)
+            } else {
+                try {
                     context.startService(intent)
-                }
-            } catch (_: Exception) {}
+                } catch (_: Exception) {}
+            }
         }
 
         fun isLocalAudioUri(uri: Uri?): Boolean =
@@ -2561,7 +2621,6 @@ class ArmacoPlaybackService : Service() {
                 .setAction(ACTION_PLAY_URI)
                 .setData(uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                .putExtra(EXTRA_FOREGROUND_START, true)
                 .putExtra("title", title)
                 .putExtra("artist", artist)
                 .putExtra("queue", queue)
@@ -2572,7 +2631,7 @@ class ArmacoPlaybackService : Service() {
                 .putExtra("fallback_url", fallbackUrl)
                 .putExtra("fallback_user_agent", fallbackUserAgent)
                 .putExtra("video_id", videoId)
-            ContextCompat.startForegroundService(context, intent)
+            startServiceForegroundFirst(context, intent)
             return requestId
         }
     }
