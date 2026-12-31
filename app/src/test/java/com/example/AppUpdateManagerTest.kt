@@ -164,10 +164,31 @@ class AppUpdateManagerTest {
         assertTrue(themeCss.contains("height: min(88dvh, 760px)"))
         assertTrue(themeCss.contains("flex: 1 1 0%"))
         assertFalse(themeCss.contains("animation: tbSettingsSlideUp"))
-        assertEquals("1.2.7", BuildConfig.VERSION_NAME)
-        assertEquals(15, BuildConfig.VERSION_CODE)
+        assertEquals("1.2.8", BuildConfig.VERSION_NAME)
+        assertEquals(16, BuildConfig.VERSION_CODE)
         assertTrue(html.contains("isBluetoothAudioOutput"))
-        assertTrue(html.contains("lightMode: useBtLightLimiter"))
+        assertTrue(html.contains("useBtNativeLimiter"))
+        assertTrue(html.contains("ctx.createDynamicsCompressor()"))
+        assertFalse(html.contains("useBtLightLimiter"))
+    }
+
+    @Test
+    fun `isPrivateAppFileUri blocks private app directories and allows public or content URIs`() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val privCache = android.net.Uri.fromFile(java.io.File(ctx.cacheDir, "secret.mp3"))
+        val privFiles = android.net.Uri.fromFile(java.io.File(ctx.filesDir, "vault.m4a"))
+        val privData = android.net.Uri.parse("file:///data/data/com.aistudio.tigerbeats.armaco/shared_prefs/a.xml")
+        val privUser = android.net.Uri.parse("file:///data/user/0/com.aistudio.tigerbeats.armaco/files/x")
+        val contentUri = android.net.Uri.parse("content://media/external/audio/media/123")
+        val publicFile = android.net.Uri.parse("file:///storage/emulated/0/Music/song.mp3")
+
+        assertTrue(ArmacoPlaybackService.isPrivateAppFileUri(ctx, privCache))
+        assertTrue(ArmacoPlaybackService.isPrivateAppFileUri(ctx, privFiles))
+        assertTrue(ArmacoPlaybackService.isPrivateAppFileUri(ctx, privData))
+        assertTrue(ArmacoPlaybackService.isPrivateAppFileUri(ctx, privUser))
+        assertFalse(ArmacoPlaybackService.isPrivateAppFileUri(ctx, contentUri))
+        assertFalse(ArmacoPlaybackService.isPrivateAppFileUri(ctx, publicFile))
+        assertFalse(ArmacoPlaybackService.isPrivateAppFileUri(ctx, null))
     }
 
     @Test
@@ -178,9 +199,9 @@ class AppUpdateManagerTest {
         assertTrue(AppUpdateManager.isSafeGitHubAssetUrl("https://api.github.com/repos/mayankg900/Mg_tigerbeats_test/releases/latest"))
 
         val ctx = ApplicationProvider.getApplicationContext<Context>()
-        val validApk = java.io.File(java.io.File(ctx.cacheDir, AppUpdateManager.UPDATE_CACHE_DIR), "TigerBeats-Studio-v1.2.7.apk")
+        val validApk = java.io.File(java.io.File(ctx.cacheDir, AppUpdateManager.UPDATE_CACHE_DIR), "TigerBeats-Studio-v1.2.8.apk")
         val nonApk = java.io.File(java.io.File(ctx.cacheDir, AppUpdateManager.UPDATE_CACHE_DIR), "payload.sh")
-        val outside = java.io.File(ctx.cacheDir, "TigerBeats-Studio-v1.2.7.apk")
+        val outside = java.io.File(ctx.cacheDir, "TigerBeats-Studio-v1.2.8.apk")
         assertTrue(AppUpdateManager.isInsideUpdatesCache(ctx, validApk))
         assertFalse(AppUpdateManager.isInsideUpdatesCache(ctx, nonApk))
         assertFalse(AppUpdateManager.isInsideUpdatesCache(ctx, outside))

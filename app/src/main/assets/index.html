@@ -5804,15 +5804,24 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
     S.liveMeter.holdMasterR = Math.max(d.peakR, S.liveMeter.holdMasterR * 0.96);
   };
 
-  const useBtLightLimiter = isRealtime && isBluetoothAudioOutputActive();
-  if (!window.__FORCE_LIMITER_WORKLET_FAIL) {
+  const useBtNativeLimiter = isRealtime && isBluetoothAudioOutputActive();
+  if (useBtNativeLimiter) {
+    // 100% native C++ limiter on live Bluetooth: zero JS AudioWorklet / ScriptProcessor callbacks or main-thread stalls
+    const natLim = ctx.createDynamicsCompressor();
+    natLim.threshold.value = -1.5;
+    natLim.knee.value = 0;
+    natLim.ratio.value = 20;
+    natLim.attack.value = 0.002;
+    natLim.release.value = 0.05;
+    limiterNode = natLim;
+    meterTapNode = null;
+  } else if (!window.__FORCE_LIMITER_WORKLET_FAIL) {
     if (S.workletReady && typeof AudioWorkletNode !== 'undefined') {
       try {
         limiterNode = new AudioWorkletNode(ctx, 'true-peak-limiter', {
           numberOfInputs: 1,
           numberOfOutputs: 1,
-          outputChannelCount: [2],
-          processorOptions: { lightMode: useBtLightLimiter }
+          outputChannelCount: [2]
         });
       } catch (err) {}
       if (isRealtime) {
@@ -5827,7 +5836,7 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
       }
     }
     // If running in an environment where ctx.audioWorklet is restricted (e.g. local file:// or data: iframe),
-    // host the 4x Oversampled True-Peak Limiter (or lightweight 1x peak limiter on live Bluetooth) & MeterTap
+    // host the exact same 4x Oversampled True-Peak Limiter & BS.1770-4 MeterTap in a real-time ScriptProcessorNode
     if (!limiterNode && isRealtime && ctx.createScriptProcessor) {
       const sp = ctx.createScriptProcessor(2048, 2, 2);
       const sr = ctx.sampleRate || 48000;
@@ -5864,17 +5873,10 @@ function buildDspGraphOnContext(ctx, isRealtime = true) {
         const n = inL.length;
         for (let i = 0; i < n; i++) {
           const sL = inL[i], sR = inR[i];
-          let tp;
-          if (useBtLightLimiter) {
-            const aL0 = sL < 0 ? -sL : sL;
-            const aR0 = sR < 0 ? -sR : sR;
-            tp = aL0 > aR0 ? aL0 : aR0;
-          } else {
-            histPos = (histPos + 1) & 15;
-            const tpL = detect4x(histL, histPos, sL);
-            const tpR = detect4x(histR, histPos, sR);
-            tp = tpL > tpR ? tpL : tpR;
-          }
+          histPos = (histPos + 1) & 15;
+          const tpL = detect4x(histL, histPos, sL);
+          const tpR = detect4x(histR, histPos, sR);
+          const tp = tpL > tpR ? tpL : tpR;
           const reqG = tp > ceil ? (ceil / tp) : 1.0;
           const wIdx = writeIdx;
           delayL[wIdx] = sL; delayR[wIdx] = sR; reqGainBuf[wIdx] = reqG;

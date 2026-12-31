@@ -48,6 +48,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ArmacoPlaybackService
 import com.example.LiquidThemePalette
 import com.tigerbeats.armaco.SystemArmacoActivity
 import kotlinx.coroutines.delay
@@ -267,6 +268,7 @@ class CinemaPlayerActivity : ComponentActivity() {
         when (intent.action) {
             Intent.ACTION_VIEW -> {
                 val data = intent.data ?: return
+                if (ArmacoPlaybackService.isPrivateAppFileUri(this, data)) return
                 launchedForDirectPlaybackState.value = true
                 CinemaPlayerController.openVideo(
                     context = this,
@@ -283,6 +285,7 @@ class CinemaPlayerActivity : ComponentActivity() {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM)
                 }
                 if (streamUri != null) {
+                    if (ArmacoPlaybackService.isPrivateAppFileUri(this, streamUri)) return
                     launchedForDirectPlaybackState.value = true
                     CinemaPlayerController.openVideo(this, streamUri, sourceTag = "Shared")
                 } else {

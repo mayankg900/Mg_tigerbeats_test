@@ -85,6 +85,9 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
     var isFloatPipelineActive: Boolean = false
         private set
 
+    @Volatile
+    var outputPcm16: Boolean = false
+
     private var sampleRate = 48_000f
     private var channelCount = 2
 
@@ -186,7 +189,11 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
         appliedVersion = 0 // Force filter coefficient rebuild for new sample rate
         resetFilterStates()
         recomputeCoefficientsIfNeeded(force = true)
-        return AudioFormat(inputAudioFormat.sampleRate, ch, C.ENCODING_PCM_FLOAT)
+        return AudioFormat(
+            inputAudioFormat.sampleRate,
+            ch,
+            if (outputPcm16) C.ENCODING_PCM_16BIT else C.ENCODING_PCM_FLOAT
+        )
     }
 
     override fun onFlush() {
@@ -210,7 +217,8 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
         val frameCount = remaining / (bytesPerSample * channelCount)
         if (frameCount <= 0) return
 
-        val outBuffer = replaceOutputBuffer(frameCount * channelCount * 4)
+        val outBytesPerSample = if (outputPcm16) 2 else 4
+        val outBuffer = replaceOutputBuffer(frameCount * channelCount * outBytesPerSample)
 
         if (channelCount == 2) {
             if (inEncoding == C.ENCODING_PCM_FLOAT) {
@@ -269,10 +277,18 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
         currentNoiseReductionDb = smoothedNrDb
     }
 
+    private fun writeSample(out: ByteBuffer, value: Float) {
+        if (outputPcm16) {
+            out.putShort((value.coerceIn(-1f, 1f) * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+        } else {
+            out.putFloat(value)
+        }
+    }
+
     private fun processMonoSample(sample: Float, out: ByteBuffer) {
         val scratch = monoScratch
         processStereoCore(sample, sample, scratch)
-        out.putFloat((scratch[0] + scratch[1]) * 0.5f)
+        writeSample(out, (scratch[0] + scratch[1]) * 0.5f)
     }
 
     private val monoScratch = FloatArray(2)
@@ -280,8 +296,8 @@ class ArmacoFloatDspProcessor : BaseAudioProcessor() {
 
     private fun processStereoSample(inL: Float, inR: Float, out: ByteBuffer) {
         processStereoCore(inL, inR, stereoScratch)
-        out.putFloat(stereoScratch[0])
-        out.putFloat(stereoScratch[1])
+        writeSample(out, stereoScratch[0])
+        writeSample(out, stereoScratch[1])
     }
 
     private fun processStereoCore(rawL: Float, rawR: Float, outPair: FloatArray) {

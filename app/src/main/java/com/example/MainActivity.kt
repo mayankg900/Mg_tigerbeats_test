@@ -354,7 +354,9 @@ class MainActivity : AppCompatActivity() {
         }
         ViewCompat.requestApplyInsets(container)
 
-        WebView.setWebContentsDebuggingEnabled((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+        WebView.setWebContentsDebuggingEnabled(
+            BuildConfig.DEBUG && ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+        )
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -1427,7 +1429,10 @@ class MainActivity : AppCompatActivity() {
         if (intent.getBooleanExtra("open_in_studio_daw", false)) {
             val uri = intent.data
             intent.removeExtra("open_in_studio_daw")
-            if (ArmacoPlaybackService.isLocalAudioUri(uri) && uri != null) {
+            if (uri != null &&
+                ArmacoPlaybackService.isLocalAudioUri(uri) &&
+                !ArmacoPlaybackService.isPrivateAppFileUri(this, uri)
+            ) {
                 sendAudioUriToPage(uri, "openExternalAudioInStudio", displayName(uri))
             } else {
                 webView?.evaluateJavascript(

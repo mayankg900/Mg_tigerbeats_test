@@ -115,6 +115,9 @@ class ArmacoPlaybackService : Service() {
     private var localSinkRetryUsed = false
     @Volatile
     private var forcePcm16Fallback = false
+    @Volatile
+    private var bypassFloatDspFallback = false
+    private var lastBuiltForBluetooth: Boolean? = null
 
     private var earGuardEnabled = false
     private var skipSilenceEnabled = false
@@ -1004,18 +1007,29 @@ class ArmacoPlaybackService : Service() {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
-                // Deep 500ms-1.2s hardware AudioTrack PCM buffer prevents audio underruns & stuttering
-                // when Android drops CPU clocks after screen-off or backgrounding the app.
-                val bufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
-                    .setMinPcmBufferDurationUs(500_000)
-                    .setMaxPcmBufferDurationUs(1_200_000)
-                    .setPcmBufferMultiplicationFactor(4)
-                    .build()
+                val btActive = isBluetoothOutputActive()
+                val useFloatOut = !forcePcm16Fallback && !btActive
+                floatDspProcessor.outputPcm16 = !useFloatOut
+                lastBuiltForBluetooth = btActive
+                // Bluetooth-safe 250ms-600ms / 2x buffer reduces A2DP jitter & stalls; wired/speaker keeps deep 500ms-1.2s / 4x buffer.
+                val bufferSizeProvider = if (btActive) {
+                    DefaultAudioTrackBufferSizeProvider.Builder()
+                        .setMinPcmBufferDurationUs(250_000)
+                        .setMaxPcmBufferDurationUs(600_000)
+                        .setPcmBufferMultiplicationFactor(2)
+                        .build()
+                } else {
+                    DefaultAudioTrackBufferSizeProvider.Builder()
+                        .setMinPcmBufferDurationUs(500_000)
+                        .setMaxPcmBufferDurationUs(1_200_000)
+                        .setPcmBufferMultiplicationFactor(4)
+                        .build()
+                }
                 return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(!forcePcm16Fallback && !isBluetoothOutputActive())
+                    .setEnableFloatOutput(useFloatOut)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioTrackBufferSizeProvider(bufferSizeProvider)
-                    .setAudioProcessors(arrayOf(floatDspProcessor))
+                    .setAudioProcessors(if (bypassFloatDspFallback) emptyArray() else arrayOf(floatDspProcessor))
                     .build()
             }
         }
@@ -1247,10 +1261,11 @@ class ArmacoPlaybackService : Service() {
                 if (!isRemoteStreamUri(activeUri) && activeUri != null && !localSinkRetryUsed) {
                     localSinkRetryUsed = true
                     forcePcm16Fallback = true
+                    bypassFloatDspFallback = true
                     val reqId = currentRequestId
                     val retryTitle = currentTitle
                     val retryArtist = currentArtist
-                    Log.w("TigerBeatsPlayback", "Attempting 1-shot harsh-condition audio sink recovery at ${resumePosMs}ms (pcm16Fallback=$forcePcm16Fallback)")
+                    Log.w("TigerBeatsPlayback", "Attempting 1-shot harsh-condition audio sink recovery at ${resumePosMs}ms (pcm16Fallback=$forcePcm16Fallback, bypassDsp=$bypassFloatDspFallback)")
                     releasePlayer()
                     mainHandler.postDelayed({
                         if (currentRequestId == reqId) {
@@ -1635,10 +1650,16 @@ class ArmacoPlaybackService : Service() {
         currentContentIsSpeech = isSpeechOverride ?: isLikelySpeechTrack(currentTitle, currentArtist)
         activePlaybackUri = uri
         activeArtworkUrl = artworkUrl
-        if (!isRetry) localSinkRetryUsed = false
+        if (!isRetry) {
+            localSinkRetryUsed = false
+            bypassFloatDspFallback = false
+        }
 
         val effectiveUa = currentUserAgent?.takeIf { it.isNotBlank() } ?: YouTubeGatewayClient.UA_CHROME_MOBILE
-        val canReuse = player != null && playerUserAgent == effectiveUa
+        val btActiveNow = isBluetoothOutputActive()
+        val canReuse = player != null &&
+            playerUserAgent == effectiveUa &&
+            lastBuiltForBluetooth == btActiveNow
         val reusablePlayer = if (canReuse) player else null
         val sameGaplessQueue = reusablePlayer != null &&
             loadedQueueSnapshot == queueUris &&
@@ -2492,6 +2513,29 @@ class ArmacoPlaybackService : Service() {
 
         fun isLocalAudioUri(uri: Uri?): Boolean =
             uri != null && (uri.scheme == "content" || uri.scheme == "file")
+
+        fun isPrivateAppFileUri(context: Context, uri: Uri?): Boolean {
+            if (uri == null || !uri.scheme.equals("file", ignoreCase = true)) return false
+            val rawPath = uri.path ?: return true
+            if (rawPath.isBlank()) return true
+            return try {
+                val canonical = java.io.File(rawPath).canonicalPath
+                val lower = canonical.lowercase(java.util.Locale.ROOT)
+                if (lower.startsWith("/data/data/") || lower.startsWith("/data/user/")) {
+                    return true
+                }
+                val privateRoots = listOfNotNull(
+                    context.filesDir,
+                    context.cacheDir,
+                    context.codeCacheDir,
+                    context.noBackupFilesDir,
+                    context.applicationInfo?.dataDir?.let { java.io.File(it) }
+                ).mapNotNull { runCatching { it.canonicalPath.trimEnd('/') }.getOrNull() }
+                privateRoots.any { root -> canonical == root || canonical.startsWith("$root/") }
+            } catch (_: Throwable) {
+                true
+            }
+        }
 
         fun isRemoteStreamUri(uri: Uri?): Boolean =
             uri != null && uri.scheme.equals("https", ignoreCase = true)

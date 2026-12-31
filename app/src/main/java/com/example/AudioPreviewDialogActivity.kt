@@ -255,6 +255,9 @@ class AudioPreviewDialogActivity : Activity() {
                 intent.getParcelableExtra(Intent.EXTRA_STREAM)
             }
         }
+        if (uri != null && ArmacoPlaybackService.isPrivateAppFileUri(this, uri)) {
+            return null
+        }
         if (uri != null && (intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
             try {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
