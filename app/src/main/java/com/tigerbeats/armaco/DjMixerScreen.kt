@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BluetoothAudio
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -62,7 +64,9 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +91,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -128,6 +135,22 @@ fun DjMixerScreen(
 
     val earGuardTriggered = mixerState.earGuardWarningActive || unifiedStatus.earGuardWarning
     val scrollState = rememberScrollState()
+    val uiScope = rememberCoroutineScope()
+    var deckADemoJob by remember { mutableStateOf<Job?>(null) }
+    var deckBDemoJob by remember { mutableStateOf<Job?>(null) }
+
+    val loadDeckADemo: () -> Unit = {
+        deckADemoJob?.cancel()
+        deckADemoJob = uiScope.launch(Dispatchers.Default) {
+            DJMixer2Deck.loadSynthDemoBeatAsync(context, DeckId.A)
+        }
+    }
+    val loadDeckBDemo: () -> Unit = {
+        deckBDemoJob?.cancel()
+        deckBDemoJob = uiScope.launch(Dispatchers.Default) {
+            DJMixer2Deck.loadSynthDemoBeatAsync(context, DeckId.B)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -165,6 +188,47 @@ fun DjMixerScreen(
             )
         }
 
+        // 2b. Recoverable DJ Engine / Decode Error Banner
+        val djError = mixerState.errorMessage
+        AnimatedVisibility(visible = !djError.isNullOrBlank()) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = DjPalette.DangerBanner,
+                border = BorderStroke(1.dp, DjPalette.NeonOrange),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dj_error_banner")
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Warning,
+                        contentDescription = "DJ mixer error",
+                        tint = DjPalette.NeonOrange,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = djError.orEmpty(),
+                        color = Color(0xFFFFE7D6),
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { DJMixer2Deck.clearError() }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Dismiss DJ mixer error",
+                            tint = Color(0xFFFFE7D6),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         // 3. Responsive Dual-Deck Area
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val wideLayout = maxWidth >= 740.dp
@@ -178,7 +242,7 @@ fun DjMixerScreen(
                         deck = mixerState.deckA,
                         accent = DjPalette.NeonRed,
                         onPickFile = onPickDeckAFile,
-                        onLoadDemo = { DJMixer2Deck.loadSynthDemoBeat(context, DeckId.A) },
+                        onLoadDemo = loadDeckADemo,
                         onTogglePlay = { DJMixer2Deck.togglePlay(context, DeckId.A) },
                         onTapCue = { DJMixer2Deck.tapCue(DeckId.A) },
                         onSync = { DJMixer2Deck.syncDeckToOther(DeckId.A) },
@@ -198,7 +262,7 @@ fun DjMixerScreen(
                         deck = mixerState.deckB,
                         accent = DjPalette.NeonOrange,
                         onPickFile = onPickDeckBFile,
-                        onLoadDemo = { DJMixer2Deck.loadSynthDemoBeat(context, DeckId.B) },
+                        onLoadDemo = loadDeckBDemo,
                         onTogglePlay = { DJMixer2Deck.togglePlay(context, DeckId.B) },
                         onTapCue = { DJMixer2Deck.tapCue(DeckId.B) },
                         onSync = { DJMixer2Deck.syncDeckToOther(DeckId.B) },
@@ -221,7 +285,7 @@ fun DjMixerScreen(
                         deck = mixerState.deckA,
                         accent = DjPalette.NeonRed,
                         onPickFile = onPickDeckAFile,
-                        onLoadDemo = { DJMixer2Deck.loadSynthDemoBeat(context, DeckId.A) },
+                        onLoadDemo = loadDeckADemo,
                         onTogglePlay = { DJMixer2Deck.togglePlay(context, DeckId.A) },
                         onTapCue = { DJMixer2Deck.tapCue(DeckId.A) },
                         onSync = { DJMixer2Deck.syncDeckToOther(DeckId.A) },
@@ -245,7 +309,7 @@ fun DjMixerScreen(
                         deck = mixerState.deckB,
                         accent = DjPalette.NeonOrange,
                         onPickFile = onPickDeckBFile,
-                        onLoadDemo = { DJMixer2Deck.loadSynthDemoBeat(context, DeckId.B) },
+                        onLoadDemo = loadDeckBDemo,
                         onTogglePlay = { DJMixer2Deck.togglePlay(context, DeckId.B) },
                         onTapCue = { DJMixer2Deck.tapCue(DeckId.B) },
                         onSync = { DJMixer2Deck.syncDeckToOther(DeckId.B) },
@@ -368,8 +432,9 @@ private fun DjModeHeaderCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val srKhz = (mixerState.sampleRateHz / 1000f)
+                val bitsLabel = if (mixerState.usingPcm16) "16-bit" else "32-bit"
                 StatusPill(
-                    label = String.format("%.1f kHz • 32-bit", srKhz),
+                    label = String.format("%.1f kHz • %s", srKhz, bitsLabel),
                     accent = DjPalette.NeonRed
                 )
                 StatusPill(
