@@ -3166,20 +3166,676 @@
     syncLoop();
   }
 
-  // 12. Frost Aurora 2027 — Zero-Burden Dismiss/Toggle & Curtain Replay for New Year 2027 Card (zero loops)
+  // 12. New Year Party 2027 — Universal Banner Toggle, 16s 4-Beat Canvas Stage & Jan 4, 2027 Self-Destruct
   function initNewYear2027CardToggle() {
+    const NY2027_EXPIRY_MS = new Date(2027, 0, 4, 0, 0, 0).getTime();
+    const KEY = 'tb_ny2027_banner_hidden';
     const card = document.getElementById('tbNewYear2027Banner');
     const closeBtn = document.getElementById('btnCloseNewYear2027Banner');
     const replayBtn = document.getElementById('btnReplayNewYearCurtain');
     const pillBtn = document.getElementById('btnToggleNewYear2027Banner');
-    if (!card) return;
-    const KEY = 'tb_ny2027_banner_hidden';
+    const canvas = document.getElementById('ny2027StageCanvas');
+
+    let destroyed = false;
+    let rafId = 0;
+    let expiryIntervalId = 0;
+    let expiryTimeoutId = 0;
+    let mo = null;
+    let lastDrawTs = 0;
+    let stageStartTs = 0;
+    let cssW = 360;
+    let cssH = 200;
+
+    const clearNy2027StorageKeys = () => {
+      try {
+        localStorage.removeItem(KEY);
+        const toRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && /ny2027/i.test(k)) toRemove.push(k);
+        }
+        for (let i = 0; i < toRemove.length; i++) localStorage.removeItem(toRemove[i]);
+      } catch (_) {}
+    };
+
+    const stopLoop = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const OVERLAY_IDS = [
+      'settingsModal', 'googleAuthModal', 'exportModal', 'v01QueueModal',
+      'v01QuickActionSheet', 'slSystemModal', 'tbProfileHubModal', 'tbNotifModal',
+      'v01LibraryPlaylistModal', 'whatsNewModal', 'tourModal', 'shortcutsModal',
+      'variantPanel', 'v01ObsidianFuryModal', 'progress'
+    ];
+    const reducedMotionMq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+
+    const hasOpenModal = () => {
+      for (let i = 0; i < OVERLAY_IDS.length; i++) {
+        const el = document.getElementById(OVERLAY_IDS[i]);
+        if (!el) continue;
+        if (OVERLAY_IDS[i] === 'v01ObsidianFuryModal') {
+          if (el.classList.contains('open')) return true;
+        } else if (!el.classList.contains('hidden')) {
+          return true;
+        }
+      }
+      return false;
+    };
+
     const replayCurtains = () => {
+      if (destroyed || !card) return;
       card.classList.add('is-curtain-reset');
       void card.offsetWidth;
       card.classList.remove('is-curtain-reset');
+      stageStartTs = 0;
     };
+
+    const onCloseClick = () => {
+      setHidden(true, true);
+      if (typeof window.toast === 'function') {
+        window.toast('Tap ✦ 2027 anytime to show the New Year card.');
+      }
+    };
+
+    const onPillClick = () => {
+      if (destroyed || !card) return;
+      setHidden(!card.classList.contains('is-dismissed'), true);
+    };
+
+    const onResize = () => {
+      if (destroyed || !canvas) return;
+      resizeCanvas();
+    };
+
+    const onVisibilityChange = () => {
+      if (Date.now() >= NY2027_EXPIRY_MS) {
+        selfDestruct();
+        return;
+      }
+      syncStageLoop();
+    };
+
+    const selfDestruct = () => {
+      if (destroyed) return;
+      destroyed = true;
+      stopLoop();
+      if (expiryIntervalId) { clearInterval(expiryIntervalId); expiryIntervalId = 0; }
+      if (expiryTimeoutId) { clearTimeout(expiryTimeoutId); expiryTimeoutId = 0; }
+      if (mo) { try { mo.disconnect(); } catch (_) {} mo = null; }
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('resize', onResize);
+      if (closeBtn) closeBtn.removeEventListener('click', onCloseClick);
+      if (replayBtn) replayBtn.removeEventListener('click', replayCurtains);
+      if (pillBtn) pillBtn.removeEventListener('click', onPillClick);
+      if (canvas) {
+        try { canvas.width = 0; canvas.height = 0; } catch (_) {}
+      }
+      if (card && card.parentNode) card.parentNode.removeChild(card);
+      if (pillBtn && pillBtn.parentNode) pillBtn.parentNode.removeChild(pillBtn);
+      clearNy2027StorageKeys();
+    };
+
+    if (Date.now() >= NY2027_EXPIRY_MS) {
+      selfDestruct();
+      return;
+    }
+
+    if (!card) return;
+
+    const ctx = canvas && canvas.getContext ? canvas.getContext('2d', { alpha: false }) : null;
+
+    const stardust = Array.from({ length: 46 }, (_, i) => ({
+      x: ((i * 73.13) % 100) / 100,
+      y: ((i * 41.77) % 100) / 100,
+      r: 0.9 + (i % 4) * 0.55,
+      phase: i * 1.37,
+      speed: 0.9 + (i % 5) * 0.25,
+      gold: i % 3 !== 0
+    }));
+    const confetti = Array.from({ length: 34 }, (_, i) => ({
+      x: ((i * 29.41) % 100) / 100,
+      y: ((i * 19.83) % 100) / 100,
+      w: 3.5 + (i % 4) * 1.5,
+      h: 1.8 + (i % 3) * 0.9,
+      vy: 0.08 + (i % 5) * 0.022,
+      sway: 0.015 + (i % 4) * 0.006,
+      rot: i * 0.9,
+      color: i % 3 === 0 ? '#fde68a' : (i % 3 === 1 ? '#f472b6' : '#fffbeb')
+    }));
+    const sparks = Array.from({ length: 24 }, (_, i) => ({
+      angle: (i / 24) * Math.PI * 2,
+      speed: 0.65 + (i % 4) * 0.18,
+      size: 1.4 + (i % 3) * 0.7,
+      gold: i % 2 === 0
+    }));
+    const ribbons = Array.from({ length: 6 }, (_, i) => ({
+      xBase: 0.08 + i * 0.165,
+      phase: i * 1.15,
+      amp: 8 + (i % 3) * 4,
+      gold: i % 2 === 0
+    }));
+
+    function resizeCanvas() {
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const w = Math.max(240, Math.min(720, Math.round(rect.width || 360)));
+      const h = Math.max(135, Math.min(405, Math.round(rect.height || Math.round(w * 9 / 16))));
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      cssW = w;
+      cssH = h;
+      const bw = Math.round(w * dpr);
+      const bh = Math.round(h * dpr);
+      if (canvas.width !== bw || canvas.height !== bh) {
+        canvas.width = bw;
+        canvas.height = bh;
+      }
+      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
+    const clamp01 = (x) => (x < 0 ? 0 : (x > 1 ? 1 : x));
+
+    function drawBackdrop(w, h, t) {
+      const bg = ctx.createRadialGradient(w * 0.5, h * 0.42, h * 0.06, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+      bg.addColorStop(0, '#5a0939');
+      bg.addColorStop(0.52, '#340522');
+      bg.addColorStop(1, '#1f0418');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      // Soft warm stardust present across all 4 beats
+      for (let i = 0; i < stardust.length; i++) {
+        const d = stardust[i];
+        const tw = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * d.speed * 2.2 + d.phase));
+        ctx.fillStyle = d.gold
+          ? `rgba(253,230,138,${(tw * 0.65).toFixed(3)})`
+          : `rgba(244,114,182,${(tw * 0.58).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(d.x * w, d.y * h, d.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawDiscoBeat(w, h, u, alpha) {
+      // u in [0..4]
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const cx = w * 0.5;
+      const cy = h * 0.48;
+      const radius = Math.min(w, h) * 0.25;
+
+      // Rotating pink & gold spotlight beams
+      for (let i = 0; i < 6; i++) {
+        const baseA = (i / 6) * Math.PI * 2 + u * 0.85;
+        const spread = 0.14;
+        const len = Math.max(w, h) * 0.9;
+        const isGold = i % 2 === 0;
+        const beam = ctx.createRadialGradient(cx, cy, radius * 0.4, cx, cy, len);
+        beam.addColorStop(0, isGold ? 'rgba(253,230,138,0.28)' : 'rgba(244,114,182,0.28)');
+        beam.addColorStop(1, 'rgba(244,114,182,0)');
+        ctx.fillStyle = beam;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(baseA - spread) * len, cy + Math.sin(baseA - spread) * len);
+        ctx.lineTo(cx + Math.cos(baseA + spread) * len, cy + Math.sin(baseA + spread) * len);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Soft magenta halo behind disco ball
+      const halo = ctx.createRadialGradient(cx, cy, radius * 0.5, cx, cy, radius * 2.1);
+      halo.addColorStop(0, 'rgba(244,114,182,0.42)');
+      halo.addColorStop(0.55, 'rgba(253,230,138,0.16)');
+      halo.addColorStop(1, 'rgba(31,4,24,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Hanging cord
+      ctx.strokeStyle = 'rgba(253,230,138,0.75)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, 0);
+      ctx.lineTo(cx, cy - radius);
+      ctx.stroke();
+
+      // Sphere base
+      const baseGrad = ctx.createRadialGradient(cx - radius * 0.3, cy - radius * 0.3, radius * 0.12, cx, cy, radius);
+      baseGrad.addColorStop(0, '#fffbeb');
+      baseGrad.addColorStop(0.45, '#e879a8');
+      baseGrad.addColorStop(1, '#3b0624');
+      ctx.fillStyle = baseGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Spinning faceted mirror tiles
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius - 1, 0, Math.PI * 2);
+      ctx.clip();
+      const rows = 9;
+      const cols = 14;
+      const spin = u * 1.45;
+      for (let r = 0; r < rows; r++) {
+        const phi = ((r + 0.5) / rows - 0.5) * Math.PI;
+        const y = cy + Math.sin(phi) * radius;
+        const ringR = Math.cos(phi) * radius;
+        const tileH = (radius * 1.95) / rows;
+        for (let c = 0; c < cols; c++) {
+          const theta = (c / cols) * Math.PI * 2 + spin;
+          const z = Math.cos(theta);
+          if (z < -0.1) continue;
+          const x = cx + Math.sin(theta) * ringR;
+          const tileW = Math.max(2, (ringR * Math.PI * 2 / cols) * Math.max(0.25, z) * 0.88);
+          const sheen = clamp01(0.5 + 0.5 * Math.sin(theta * 2 + r * 0.9 + u * 3.1));
+          const isHot = sheen > 0.78 && z > 0.35;
+          ctx.fillStyle = isHot
+            ? `rgba(255,251,235,${(0.7 + z * 0.28).toFixed(2)})`
+            : (r + c) % 2 === 0
+              ? `rgba(249,168,212,${(0.22 + sheen * 0.52).toFixed(2)})`
+              : `rgba(253,230,138,${(0.18 + sheen * 0.48).toFixed(2)})`;
+          ctx.fillRect(x - tileW * 0.5, y - tileH * 0.46, tileW, tileH * 0.9);
+        }
+      }
+      ctx.restore();
+
+      // Glint crosshairs
+      const gX = cx - radius * 0.34;
+      const gY = cy - radius * 0.28;
+      const gl = 6 + 4 * Math.sin(u * 5.2);
+      ctx.strokeStyle = 'rgba(255,251,235,0.92)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(gX - gl, gY); ctx.lineTo(gX + gl, gY);
+      ctx.moveTo(gX, gY - gl); ctx.lineTo(gX, gY + gl);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    function drawClockBeat(w, h, u, alpha) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const rise = easeOutCubic(clamp01(u / 1.1));
+      const cx = w * 0.5;
+      const cy = h * 0.5 + (1 - rise) * h * 0.45;
+      const r = Math.min(w, h) * 0.33;
+      const strikeP = clamp01((u - 1.9) / 1.8);
+
+      // Radiating champagne rays at midnight
+      const rayAlpha = u >= 1.8 ? (0.18 + 0.26 * Math.sin(clamp01((u - 1.8) / 1.4) * Math.PI)) : 0.1;
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2 + u * 0.28;
+        const inner = r * 0.92;
+        const outer = r * (1.85 + 0.45 * (i % 2) + strikeP * 0.4);
+        ctx.strokeStyle = i % 2 === 0
+          ? `rgba(253,230,138,${rayAlpha.toFixed(3)})`
+          : `rgba(244,114,182,${(rayAlpha * 0.72).toFixed(3)})`;
+        ctx.lineWidth = i % 2 === 0 ? 3 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+        ctx.lineTo(cx + Math.cos(a) * outer, cy + Math.sin(a) * outer);
+        ctx.stroke();
+      }
+
+      // Clock face
+      const face = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
+      face.addColorStop(0, '#3a0624');
+      face.addColorStop(0.75, '#1d0315');
+      face.addColorStop(1, '#12010d');
+      ctx.fillStyle = face;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Double Art-Deco gold bezel
+      ctx.strokeStyle = '#fde68a';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(245,158,11,0.75)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.87, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Tick markers
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+        const major = i % 3 === 0;
+        ctx.strokeStyle = major ? '#fffbeb' : 'rgba(253,230,138,0.75)';
+        ctx.lineWidth = major ? 2.6 : 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * r * (major ? 0.68 : 0.75), cy + Math.sin(a) * r * (major ? 0.68 : 0.75));
+        ctx.lineTo(cx + Math.cos(a) * r * 0.85, cy + Math.sin(a) * r * 0.85);
+        ctx.stroke();
+      }
+
+      // Hands ticking cleanly to 12:00 around u=2.1s
+      const tickP = clamp01(u / 2.1);
+      const minAngle = -Math.PI / 2 - (1 - tickP) * (Math.PI / 3.4);
+      const hrAngle = -Math.PI / 2 - (1 - tickP) * (Math.PI / 24);
+      ctx.lineCap = 'round';
+
+      ctx.strokeStyle = '#fde68a';
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(hrAngle) * r * 0.48, cy + Math.sin(hrAngle) * r * 0.48);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fffbeb';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(minAngle) * r * 0.72, cy + Math.sin(minAngle) * r * 0.72);
+      ctx.stroke();
+
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 12:00 sparkle burst
+      if (u > 1.95) {
+        const bp = clamp01((u - 1.95) / 1.55);
+        const ba = 1 - bp;
+        for (let i = 0; i < sparks.length; i++) {
+          const sp = sparks[i];
+          const dist = r * (0.95 + bp * 1.15 * sp.speed);
+          ctx.fillStyle = sp.gold
+            ? `rgba(253,230,138,${(ba * 0.95).toFixed(3)})`
+            : `rgba(244,114,182,${(ba * 0.9).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(cx + Math.cos(sp.angle) * dist, cy + Math.sin(sp.angle) * dist, sp.size * (1 - bp * 0.45), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    function drawTitleBeat(w, h, u, alpha) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const pop = easeOutCubic(clamp01(u / 0.85));
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+
+      // Drifting golden ribbons
+      for (let i = 0; i < ribbons.length; i++) {
+        const rb = ribbons[i];
+        const rx = rb.xBase * w;
+        const yOff = ((u * 26 + i * 32) % (h + 40)) - 20;
+        ctx.strokeStyle = rb.gold ? 'rgba(253,230,138,0.42)' : 'rgba(244,114,182,0.34)';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        for (let s = 0; s <= 12; s++) {
+          const sy = yOff - s * 4.5;
+          const sx = rx + Math.sin(u * 3 + rb.phase + s * 0.45) * rb.amp;
+          if (s === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+      }
+
+      // Falling confetti
+      for (let i = 0; i < confetti.length; i++) {
+        const cf = confetti[i];
+        const cyPos = ((cf.y + u * cf.vy) % 1.12) * h - 10;
+        const cxPos = (cf.x + Math.sin(u * 2.3 + cf.rot) * cf.sway) * w;
+        ctx.save();
+        ctx.translate(cxPos, cyPos);
+        ctx.rotate(cf.rot + u * 2.5);
+        ctx.fillStyle = cf.color;
+        ctx.fillRect(-cf.w * 0.5, -cf.h * 0.5, cf.w, cf.h);
+        ctx.restore();
+      }
+
+      // Bold 3D metallic gold & ivory shimmer reveal
+      ctx.save();
+      ctx.translate(cx, cy);
+      const scale = 0.88 + 0.12 * pop;
+      ctx.scale(scale, scale);
+
+      const shimmerPos = -w * 0.45 + ((u / 3.2) % 1) * w * 0.9;
+      const goldGrad = ctx.createLinearGradient(shimmerPos - 60, -40, shimmerPos + 60, 40);
+      goldGrad.addColorStop(0, '#d97706');
+      goldGrad.addColorStop(0.45, '#fde68a');
+      goldGrad.addColorStop(0.55, '#fffbeb');
+      goldGrad.addColorStop(1, '#b45309');
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      const subSize = Math.max(12, Math.round(Math.min(w * 0.056, h * 0.125)));
+      ctx.font = `900 ${subSize}px Georgia, "Times New Roman", serif`;
+      ctx.fillStyle = 'rgba(20, 2, 12, 0.85)';
+      ctx.fillText('NEW YEAR PARTY', 0, -h * 0.13 + 3);
+      ctx.fillStyle = '#fffbeb';
+      ctx.fillText('NEW YEAR PARTY', 0, -h * 0.13);
+
+      const yearSize = Math.max(36, Math.round(Math.min(w * 0.18, h * 0.42)));
+      ctx.font = `900 ${yearSize}px Georgia, "Times New Roman", serif`;
+      for (let d = 5; d >= 1; d--) {
+        ctx.fillStyle = d === 1 ? '#78350f' : 'rgba(28, 3, 16, 0.72)';
+        ctx.fillText('2027', d * 0.9, h * 0.12 + d * 1.1);
+      }
+      ctx.fillStyle = goldGrad;
+      ctx.fillText('2027', 0, h * 0.12);
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(255,251,235,0.68)';
+      ctx.strokeText('2027', 0, h * 0.12);
+
+      ctx.restore();
+      ctx.restore();
+    }
+
+    function drawVinylBeat(w, h, u, alpha) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const enter = easeOutCubic(clamp01(u / 0.9));
+      const cx = w * 0.46 - (1 - enter) * w * 0.25;
+      const cy = h * 0.52;
+      const r = Math.min(w, h) * 0.34;
+      const spin = u * 3.1;
+
+      // Ambient warm halo
+      const halo = ctx.createRadialGradient(cx, cy, r * 0.5, cx, cy, r * 1.55);
+      halo.addColorStop(0, 'rgba(253,230,138,0.28)');
+      halo.addColorStop(0.6, 'rgba(244,114,182,0.16)');
+      halo.addColorStop(1, 'rgba(31,4,24,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 1.55, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Vinyl body
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(spin);
+
+      const disc = ctx.createRadialGradient(0, 0, r * 0.25, 0, 0, r);
+      disc.addColorStop(0, '#2a061c');
+      disc.addColorStop(0.6, '#14030e');
+      disc.addColorStop(1, '#0b0108');
+      ctx.fillStyle = disc;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Gold micro-grooves
+      for (let g = 0.42; g <= 0.95; g += 0.06) {
+        ctx.strokeStyle = g > 0.88 ? 'rgba(253,230,138,0.52)' : 'rgba(253,230,138,0.24)';
+        ctx.lineWidth = g > 0.88 ? 1.4 : 0.9;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * g, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Rotating light sheen wedges
+      ctx.fillStyle = 'rgba(255,251,235,0.11)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, r * 0.96, -0.32, 0.32);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, r * 0.96, Math.PI - 0.32, Math.PI + 0.32);
+      ctx.closePath();
+      ctx.fill();
+
+      // Center rose-gold/burgundy label
+      const lbl = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 0.32);
+      lbl.addColorStop(0, '#f472b6');
+      lbl.addColorStop(0.65, '#831843');
+      lbl.addColorStop(1, '#fde68a');
+      ctx.fillStyle = lbl;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.32, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#1f0418';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.06, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+
+      // Golden tonearm swinging into the groove
+      const px = cx + r * 1.18;
+      const py = cy - r * 0.62;
+      const swingIn = easeOutCubic(clamp01((u - 0.2) / 1.0));
+      const liftOut = clamp01((u - 3.35) / 0.55);
+      const armAngle = 2.02 + (swingIn - liftOut) * 0.42;
+      const armLen = r * 1.12;
+      const tipX = px + Math.cos(armAngle) * armLen;
+      const tipY = py + Math.sin(armAngle) * armLen;
+
+      // Pivot base
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath();
+      ctx.arc(px, py, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#4a0730';
+      ctx.beginPath();
+      ctx.arc(px, py, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Arm tube
+      ctx.strokeStyle = '#fde68a';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(tipX, tipY);
+      ctx.stroke();
+
+      // Headshell
+      ctx.fillStyle = '#fffbeb';
+      ctx.beginPath();
+      ctx.arc(tipX, tipY, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Golden sparkle trail trailing directly off the needle tip along the groove arc
+      if (swingIn > 0.7 && liftOut < 0.2) {
+        const tipAngle = Math.atan2(tipY - cy, tipX - cx);
+        const grooveR = Math.hypot(tipX - cx, tipY - cy);
+        for (let k = 0; k < 7; k++) {
+          const sa = tipAngle - k * 0.13 + Math.sin(u * 4.2 + k) * 0.025;
+          const sr = grooveR + (k % 2) * 2.2;
+          const sx = cx + Math.cos(sa) * sr;
+          const sy = cy + Math.sin(sa) * sr;
+          ctx.fillStyle = `rgba(253,230,138,${((1 - k / 7) * 0.85).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 2.5 - k * 0.24, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    function renderFrame(now) {
+      rafId = 0;
+      if (destroyed) return;
+      if (Date.now() >= NY2027_EXPIRY_MS) {
+        selfDestruct();
+        return;
+      }
+      if (!canAnimate()) return;
+
+      rafId = requestAnimationFrame(renderFrame);
+      if (now - lastDrawTs < 27) return; // ~36 fps cap for smooth audio & low GPU load
+      lastDrawTs = now;
+      if (!stageStartTs) stageStartTs = now;
+
+      const t = (now - stageStartTs) / 1000;
+      const cycle = ((t % 16) + 16) % 16;
+      const w = cssW;
+      const h = cssH;
+      if (!ctx || w <= 0 || h <= 0) return;
+
+      drawBackdrop(w, h, t);
+
+      const fade = 0.45;
+      const beatAlpha = (start) => {
+        let local = cycle - start;
+        if (local < -fade) local += 16;
+        if (local >= 0 && local < 4) {
+          const inA = clamp01(local / fade);
+          const outA = clamp01((4 - local) / fade);
+          return Math.min(inA, outA);
+        }
+        return 0;
+      };
+
+      const a1 = beatAlpha(0);
+      const a2 = beatAlpha(4);
+      const a3 = beatAlpha(8);
+      const a4 = beatAlpha(12);
+
+      if (a1 > 0.01) drawDiscoBeat(w, h, cycle, a1);
+      if (a2 > 0.01) drawClockBeat(w, h, cycle - 4, a2);
+      if (a3 > 0.01) drawTitleBeat(w, h, cycle - 8, a3);
+      if (a4 > 0.01) drawVinylBeat(w, h, cycle - 12, a4);
+    }
+
+    function canAnimate() {
+      return !destroyed &&
+        Boolean(ctx) &&
+        Date.now() < NY2027_EXPIRY_MS &&
+        !document.hidden &&
+        !card.classList.contains('is-dismissed') &&
+        !document.documentElement.classList.contains('low-ram-guard') &&
+        !(reducedMotionMq && reducedMotionMq.matches) &&
+        !hasOpenModal();
+    }
+
+    function syncStageLoop() {
+      if (Date.now() >= NY2027_EXPIRY_MS) {
+        selfDestruct();
+        return;
+      }
+      if (canAnimate()) {
+        resizeCanvas();
+        if (!rafId) rafId = requestAnimationFrame(renderFrame);
+      } else {
+        stopLoop();
+      }
+    }
+
     const setHidden = (hidden, persist) => {
+      if (destroyed) return;
       card.classList.toggle('is-dismissed', hidden);
       if (pillBtn) pillBtn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
       if (!hidden && persist) replayCurtains();
@@ -3189,16 +3845,13 @@
           else localStorage.removeItem(KEY);
         } catch (_) {}
       }
+      syncStageLoop();
     };
+
     try { setHidden(localStorage.getItem(KEY) === '1', false); } catch (_) {}
     if (closeBtn && closeBtn.dataset.tbWired !== '1') {
       closeBtn.dataset.tbWired = '1';
-      closeBtn.addEventListener('click', () => {
-        setHidden(true, true);
-        if (typeof window.toast === 'function') {
-          window.toast('Tap ✦ 2027 anytime to show the New Year card.');
-        }
-      });
+      closeBtn.addEventListener('click', onCloseClick);
     }
     if (replayBtn && replayBtn.dataset.tbWired !== '1') {
       replayBtn.dataset.tbWired = '1';
@@ -3206,10 +3859,29 @@
     }
     if (pillBtn && pillBtn.dataset.tbWired !== '1') {
       pillBtn.dataset.tbWired = '1';
-      pillBtn.addEventListener('click', () => {
-        setHidden(!card.classList.contains('is-dismissed'), true);
-      });
+      pillBtn.addEventListener('click', onPillClick);
     }
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('resize', onResize, { passive: true });
+    if (typeof MutationObserver !== 'undefined') {
+      mo = new MutationObserver(syncStageLoop);
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+      for (let i = 0; i < OVERLAY_IDS.length; i++) {
+        const el = document.getElementById(OVERLAY_IDS[i]);
+        if (el) mo.observe(el, { attributes: true, attributeFilter: ['class'] });
+      }
+    }
+
+    expiryIntervalId = setInterval(() => {
+      if (Date.now() >= NY2027_EXPIRY_MS) selfDestruct();
+    }, 60_000);
+    const msLeft = NY2027_EXPIRY_MS - Date.now();
+    if (msLeft > 0 && msLeft < 86_400_000) {
+      expiryTimeoutId = setTimeout(selfDestruct, msLeft + 50);
+    }
+
+    syncStageLoop();
   }
 
   const boot = () => {

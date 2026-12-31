@@ -5976,11 +5976,18 @@ html.armaco-winter-theme .tb-winter-corner-svg {
   letter-spacing: 0.05em;
   line-height: 1.3;
   color: #FDE68A;
-  background: linear-gradient(135deg, rgba(14, 34, 68, 0.90), rgba(8, 22, 48, 0.94));
-  border: 1px solid rgba(186, 230, 253, 0.45);
-  box-shadow: 0 0 12px rgba(94, 234, 212, 0.24), inset 0 1px 0 rgba(240, 249, 255, 0.42);
+  background: linear-gradient(135deg, #4a0730 0%, #1f0418 100%);
+  border: 1px solid rgba(253, 230, 138, 0.52);
+  box-shadow: 0 0 12px rgba(244, 114, 182, 0.28), inset 0 1px 0 rgba(254, 243, 199, 0.44);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   pointer-events: none;
   white-space: nowrap;
+}
+html.armaco-winter-theme .tb-winter-year-pill {
+  background: linear-gradient(135deg, rgba(14, 34, 68, 0.90), rgba(8, 22, 48, 0.94));
+  border-color: rgba(186, 230, 253, 0.45);
+  box-shadow: 0 0 12px rgba(94, 234, 212, 0.24), inset 0 1px 0 rgba(240, 249, 255, 0.42);
 }
 
 /* Player Panel — Glacial Frosted Glass (Zero nested backdrop-filter, softer translucency for midnight skyline) */
@@ -6206,24 +6213,37 @@ html.armaco-winter-theme .armaco-theme-chip[data-v01-theme="winter"].active {
   transform: scale(0.96);
 }
 
-/* Zero-Burden Cinematic Visual & Calligraphy Card (Frost Aurora 2027 only; ZERO backdrop-filter, ZERO JS loop) */
+/* New Year Party 2027 — Universal Theme Stage Card (ZERO backdrop-filter, auto-retires Jan 4, 2027) */
 @keyframes tbNy2027Drift {
   0%   { transform: scale(1.0); }
   50%  { transform: scale(1.045); }
   100% { transform: scale(1.0); }
 }
 
+@keyframes tbNy2027GoldBorderShimmer {
+  0%   { box-shadow: 0 14px 34px -16px rgba(15, 2, 10, 0.92), 0 0 22px -8px rgba(244, 114, 182, 0.30), inset 0 1px 0 rgba(254, 243, 199, 0.48); }
+  50%  { box-shadow: 0 16px 38px -14px rgba(15, 2, 10, 0.94), 0 0 28px -6px rgba(253, 230, 138, 0.42), inset 0 1px 0 rgba(255, 251, 235, 0.72); }
+  100% { box-shadow: 0 14px 34px -16px rgba(15, 2, 10, 0.92), 0 0 22px -8px rgba(244, 114, 182, 0.30), inset 0 1px 0 rgba(254, 243, 199, 0.48); }
+}
+
 .tb-ny2027-card {
   margin: 2px 0 0;
   border-radius: 18px;
   overflow: hidden;
-  border: 1px solid rgba(186, 230, 253, 0.34);
-  border-top: 1.5px solid rgba(253, 230, 138, 0.56);
-  background: linear-gradient(168deg, rgba(10, 22, 48, 0.92), rgba(5, 11, 26, 0.96));
+  border: 1px solid rgba(253, 230, 138, 0.44);
+  border-top: 1.5px solid rgba(254, 243, 199, 0.74);
+  background: linear-gradient(155deg, #4a0730 0%, #2d041d 52%, #1f0418 100%);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   box-shadow:
-    0 14px 34px -16px rgba(2, 8, 22, 0.88),
-    0 0 24px -10px rgba(56, 189, 248, 0.24),
-    inset 0 1px 0 rgba(240, 249, 255, 0.34);
+    0 14px 34px -16px rgba(15, 2, 10, 0.92),
+    0 0 24px -8px rgba(244, 114, 182, 0.32),
+    inset 0 1px 0 rgba(254, 243, 199, 0.48);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.low-ram-guard) .tb-ny2027-card:not(.is-dismissed) {
+    animation: tbNy2027GoldBorderShimmer 6.5s ease-in-out infinite;
+  }
 }
 .tb-ny2027-card.is-dismissed {
   display: none !important;
@@ -6234,9 +6254,13 @@ html.armaco-winter-theme .armaco-theme-chip[data-v01-theme="winter"].active {
   aspect-ratio: 16 / 9;
   max-height: 210px;
   overflow: hidden;
-  background: #040916;
+  background: radial-gradient(circle at 50% 42%, #4a0730 0%, #2a041a 56%, #1f0418 100%);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 .tb-ny2027-img {
+  position: relative;
+  z-index: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -6244,8 +6268,25 @@ html.armaco-winter-theme .armaco-theme-chip[data-v01-theme="winter"].active {
   display: block;
   transform: translateZ(0);
 }
+.tb-ny2027-stage-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+html.low-ram-guard .tb-ny2027-stage-canvas {
+  display: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tb-ny2027-stage-canvas {
+    display: none !important;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
-  html.armaco-winter-theme:not(.low-ram-guard) .tb-ny2027-img {
+  html:not(.low-ram-guard) .tb-ny2027-img {
     animation: tbNy2027Drift 24s ease-in-out infinite;
   }
 }
@@ -6258,14 +6299,16 @@ html.armaco-winter-theme .armaco-theme-chip[data-v01-theme="winter"].active {
   height: 26px;
   border-radius: 999px;
   border: 1px solid rgba(253, 230, 138, 0.45);
-  background: rgba(24, 4, 10, 0.72);
-  color: #F0F9FF;
+  background: rgba(31, 4, 24, 0.80);
+  color: #FFFBEB;
   font-size: 16px;
   line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 .tb-ny2027-close:active,
 .tb-ny2027-replay:active {
@@ -6280,7 +6323,7 @@ html.armaco-winter-theme .armaco-theme-chip[data-v01-theme="winter"].active {
   height: 26px;
   border-radius: 999px;
   border: 1px solid rgba(253, 230, 138, 0.42);
-  background: rgba(24, 4, 10, 0.72);
+  background: rgba(31, 4, 24, 0.80);
   color: #FDE68A;
   font-size: 13px;
   font-weight: 700;
@@ -6289,6 +6332,8 @@ html.armaco-winter-theme .armaco-theme-chip[data-v01-theme="winter"].active {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 /* Permanent upper-side 1/4-circle royal red velvet corner swags */
@@ -6369,16 +6414,16 @@ html.armaco-winter-theme .armaco-theme-chip[data-v01-theme="winter"].active {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  html.armaco-winter-theme:not(.low-ram-guard) .tb-ny2027-card:not(.is-dismissed):not(.is-curtain-reset) .tb-ny2027-curtain.is-left {
+  html:not(.low-ram-guard) .tb-ny2027-card:not(.is-dismissed):not(.is-curtain-reset) .tb-ny2027-curtain.is-left {
     animation: tbNyCurtainOpenL 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }
-  html.armaco-winter-theme:not(.low-ram-guard) .tb-ny2027-card:not(.is-dismissed):not(.is-curtain-reset) .tb-ny2027-curtain.is-right {
+  html:not(.low-ram-guard) .tb-ny2027-card:not(.is-dismissed):not(.is-curtain-reset) .tb-ny2027-curtain.is-right {
     animation: tbNyCurtainOpenR 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }
-  html.armaco-winter-theme:not(.low-ram-guard) .tb-ny2027-card:not(.is-dismissed):not(.is-curtain-reset) .tb-ny2027-swag.is-left {
+  html:not(.low-ram-guard) .tb-ny2027-card:not(.is-dismissed):not(.is-curtain-reset) .tb-ny2027-swag.is-left {
     animation: tbNySwagRevealL 2.0s ease-out forwards;
   }
-  html.armaco-winter-theme:not(.low-ram-guard) .tb-ny2027-card:not(.is-dismissed):not(.is-curtain-reset) .tb-ny2027-swag.is-right {
+  html:not(.low-ram-guard) .tb-ny2027-card:not(.is-dismissed):not(.is-curtain-reset) .tb-ny2027-swag.is-right {
     animation: tbNySwagRevealR 2.0s ease-out forwards;
   }
 }
@@ -6389,15 +6434,17 @@ html.armaco-winter-theme .armaco-theme-chip[data-v01-theme="winter"].active {
   justify-content: space-between;
   gap: 10px;
   padding: 6px 14px 7px;
-  border-top: 1px solid rgba(186, 230, 253, 0.20);
-  background: linear-gradient(90deg, rgba(8, 19, 42, 0.94) 0%, rgba(12, 27, 56, 0.92) 55%, rgba(8, 19, 42, 0.94) 100%);
+  border-top: 1px solid rgba(253, 230, 138, 0.32);
+  background: linear-gradient(90deg, #2d041d 0%, #4a0730 50%, #1f0418 100%);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 .tb-ny2027-script {
   font-family: 'ArmacoCalligraphy', 'Great Vibes', 'ArmacoEditorial', Georgia, cursive;
   font-size: clamp(19px, 5vw, 24px);
   line-height: 1.15;
   letter-spacing: 0.02em;
-  background: linear-gradient(95deg, #F8FAFC 0%, #FDE68A 48%, #7DD3FC 100%);
+  background: linear-gradient(95deg, #FFFBEB 0%, #FDE68A 48%, #F472B6 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -6411,7 +6458,7 @@ html.armaco-winter-theme .armaco-theme-chip[data-v01-theme="winter"].active {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.26em;
-  color: rgba(253, 230, 138, 0.86);
+  color: rgba(253, 230, 138, 0.90);
   text-transform: uppercase;
   white-space: nowrap;
 }
