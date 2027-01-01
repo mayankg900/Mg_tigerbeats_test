@@ -191,7 +191,7 @@ object NewPipeExtractorEngine {
         ensureInitialized(httpClient)
         val extractor = ServiceList.YouTube.getSearchExtractor(cleaned)
         extractor.fetchPage()
-        val items = extractor.initialPage?.items.orEmpty()
+        val items = extractor.initialPage.items.orEmpty()
         val out = ArrayList<MultiPlatformMusicResolver.SearchCandidate>()
         for (item in items) {
             if (item is org.schabi.newpipe.extractor.stream.StreamInfoItem) {
