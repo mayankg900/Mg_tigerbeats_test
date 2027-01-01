@@ -119,17 +119,18 @@ object NewPipeExtractorEngine {
         quality: Int,
         proxyUrl: String? = null
     ): ExtractedMedia {
-        val videoId = MediaLink.extractVideoId(urlOrVideoId)
+        val platform = MediaLink.detectPlatform(urlOrVideoId)
+        val service = when (platform) {
+            MediaLink.Platform.SOUNDCLOUD -> ServiceList.SoundCloud
+            MediaLink.Platform.BANDCAMP -> ServiceList.Bandcamp
+            else -> ServiceList.YouTube
+        }
+        val videoId = if (service == ServiceList.YouTube) MediaLink.extractVideoId(urlOrVideoId) else null
         val canonicalUrl = if (videoId != null) {
             "https://www.youtube.com/watch?v=$videoId"
         } else {
-            val cleaned = urlOrVideoId.trim()
-            if (!cleaned.startsWith("https://", ignoreCase = true) &&
-                !cleaned.startsWith("http://", ignoreCase = true)
-            ) {
-                throw IllegalArgumentException("NewPipeExtractor requires a valid YouTube or HTTPS URL.")
-            }
-            cleaned
+            MediaLink.canonicalOrDirectMedia(urlOrVideoId)
+                ?: throw IllegalArgumentException("NewPipeExtractor requires a valid public HTTPS URL.")
         }
 
         val httpClient = if (!proxyUrl.isNullOrBlank()) {
@@ -146,9 +147,14 @@ object NewPipeExtractorEngine {
             )
         }
 
-        val info = StreamInfo.getInfo(ServiceList.YouTube, canonicalUrl)
-        val title = info.name.orEmpty().trim().ifBlank { "YouTube Track" }
-        val uploader = info.uploaderName.orEmpty().trim().ifBlank { "YouTube" }
+        val info = StreamInfo.getInfo(service, canonicalUrl)
+        val defaultName = when (service) {
+            ServiceList.SoundCloud -> "SoundCloud Track"
+            ServiceList.Bandcamp -> "Bandcamp Track"
+            else -> "YouTube Track"
+        }
+        val title = info.name.orEmpty().trim().ifBlank { defaultName }
+        val uploader = info.uploaderName.orEmpty().trim().ifBlank { platform.displayName }
         val durationSec = info.duration.coerceAtLeast(0L)
         val hlsUrl = info.hlsUrl?.trim().takeIf { !it.isNullOrEmpty() }
 
@@ -158,13 +164,50 @@ object NewPipeExtractorEngine {
             selectBestAudioStream(info, title, uploader, hlsUrl)
         } ?: throw IllegalStateException("NewPipeExtractor found no direct ${if (wantVideo) "MP4" else "audio"} stream.")
 
-        Log.i(TAG, "Extracted via NewPipe [$title] wantVideo=$wantVideo mime=${resolved.mimeType}")
+        Log.i(TAG, "Extracted via NewPipe [${platform.displayName}: $title] wantVideo=$wantVideo mime=${resolved.mimeType}")
         return ExtractedMedia(
             title = title,
             uploader = uploader,
             durationSec = durationSec,
             resolvedStream = resolved
         )
+    }
+
+    /**
+     * Searches YouTube natively via NewPipeExtractor without Python/yt-dlp.
+     */
+    fun searchYouTube(
+        query: String,
+        proxyUrl: String? = null,
+        maxResults: Int = 8
+    ): List<MultiPlatformMusicResolver.SearchCandidate> {
+        val cleaned = query.trim()
+        if (cleaned.isEmpty()) return emptyList()
+        val httpClient = if (!proxyUrl.isNullOrBlank()) {
+            YouTubeGatewayClient.buildClient(proxyUrl)
+        } else {
+            defaultHttpClient
+        }
+        ensureInitialized(httpClient)
+        val extractor = ServiceList.YouTube.getSearchExtractor(cleaned)
+        extractor.fetchPage()
+        val items = extractor.initialPage?.items.orEmpty()
+        val out = ArrayList<MultiPlatformMusicResolver.SearchCandidate>()
+        for (item in items) {
+            if (item is org.schabi.newpipe.extractor.stream.StreamInfoItem) {
+                val vid = MediaLink.extractVideoId(item.url) ?: continue
+                out.add(
+                    MultiPlatformMusicResolver.SearchCandidate(
+                        videoId = vid,
+                        title = item.name.orEmpty().trim(),
+                        uploader = item.uploaderName.orEmpty().trim(),
+                        durationSec = item.duration.toInt().coerceAtLeast(0)
+                    )
+                )
+                if (out.size >= maxResults) break
+            }
+        }
+        return out
     }
 
     private fun selectBestAudioStream(

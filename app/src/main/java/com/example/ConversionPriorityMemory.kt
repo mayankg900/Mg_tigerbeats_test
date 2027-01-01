@@ -104,6 +104,13 @@ object ConversionPriorityMemory {
         BUCKET_ONLINE_ENGINE_OTHER
     )
 
+    fun platformEngineBucket(platform: MediaLink.Platform, wantVideo: Boolean): String = when {
+        platform == MediaLink.Platform.YOUTUBE && wantVideo -> BUCKET_ONLINE_ENGINE_YT_VIDEO
+        platform == MediaLink.Platform.YOUTUBE -> BUCKET_ONLINE_ENGINE_YT_AUDIO
+        wantVideo -> "online_engine_${platform.bucketKey}_video"
+        else -> "online_engine_${platform.bucketKey}_audio"
+    }
+
     // In-memory cache synced with SharedPreferences for O(1) lookups & context-free unit fallback.
     private val orderCache = HashMap<String, MutableList<String>>()
     private val failStreakCache = HashMap<String, MutableMap<String, Int>>()

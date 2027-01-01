@@ -2528,6 +2528,50 @@ object SealYtDlpEngine {
         return unverified
     }
 
+    /**
+     * Fallback YouTube search via yt-dlp `ytsearch3:` for matching Spotify/Apple/Deezer/JioSaavn tracks
+     * when NewPipeExtractor and direct InnerTube search return no candidates.
+     */
+    fun searchYouTubeCandidates(
+        context: Context,
+        query: String,
+        proxyUrl: String? = null
+    ): List<MultiPlatformMusicResolver.SearchCandidate> {
+        val cleaned = query.trim().take(160)
+        if (cleaned.isEmpty() || !ensureInitialized(context)) return emptyList()
+        return try {
+            val req = YoutubeDLRequest("ytsearch3:$cleaned").apply {
+                addOption("--flat-playlist")
+                addOption("--dump-single-json")
+                addOption("--no-warnings")
+                addOption("--no-playlist")
+                addOption("--socket-timeout", "10")
+                if (!proxyUrl.isNullOrBlank()) addOption("--proxy", proxyUrl.trim())
+            }
+            val resp = YoutubeDL.getInstance().execute(req)
+            val root = org.json.JSONObject(resp.out.orEmpty())
+            val entries = root.optJSONArray("entries") ?: return emptyList()
+            val out = ArrayList<MultiPlatformMusicResolver.SearchCandidate>()
+            for (i in 0 until minOf(entries.length(), 5)) {
+                val item = entries.optJSONObject(i) ?: continue
+                val vid = item.optString("id").trim()
+                if (MediaLink.extractVideoId(vid) == null) continue
+                out.add(
+                    MultiPlatformMusicResolver.SearchCandidate(
+                        videoId = vid,
+                        title = item.optString("title").trim(),
+                        uploader = item.optString("uploader").ifBlank { item.optString("channel") }.trim(),
+                        durationSec = item.optDouble("duration", 0.0).toInt().coerceAtLeast(0)
+                    )
+                )
+            }
+            out
+        } catch (e: Exception) {
+            Log.w(TAG, "ytsearch3 fallback failed for '$cleaned': ${e.message}")
+            emptyList()
+        }
+    }
+
     /** Verifies a file begins with ELF magic bytes (`0x7F 'E' 'L' 'F'`) or a shell shebang (`#!`), rejecting zip archives. */
     internal fun isRunnableBinaryFile(file: File): Boolean {
         if (!file.isFile || file.length() < 4L) return false

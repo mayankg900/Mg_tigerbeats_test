@@ -254,7 +254,7 @@ class ConversionService : Service() {
                 throw IllegalArgumentException("Choose a local file.")
             }
             val targetUrl = if (source == null) {
-                MediaLink.canonicalOrDirectMedia(rawUrl) ?: throw IllegalArgumentException("Unsupported media link")
+                MediaLink.canonicalOrQuery(rawUrl) ?: throw IllegalArgumentException("Unsupported media link or query")
             } else {
                 null
             }
@@ -401,78 +401,51 @@ class ConversionService : Service() {
                 outExt = localResult.extension
                 outMime = localResult.mimeType
             } else {
-                val videoId = MediaLink.extractVideoId(targetUrl)
+                val safeRawTarget = targetUrl ?: throw IllegalStateException("No target URL or query provided.")
+                val detectedPlatform = MediaLink.detectPlatform(safeRawTarget)
                 val wantVideo = format == "mp4"
                 val rvSettings = ReVancedEngine.getSettings(this)
                 val hasExplicitPoToken = !reqGvsPoToken.isNullOrBlank() || !reqPlayerPoToken.isNullOrBlank()
-                val engineBucket = when {
-                    videoId == null -> ConversionPriorityMemory.BUCKET_ONLINE_ENGINE_OTHER
-                    wantVideo -> ConversionPriorityMemory.BUCKET_ONLINE_ENGINE_YT_VIDEO
-                    else -> ConversionPriorityMemory.BUCKET_ONLINE_ENGINE_YT_AUDIO
-                }
-                val engineOrder = resolveQuadraEngineOrder(
-                    context = this,
-                    engineBucket = engineBucket,
-                    downloadEngineMode = rvSettings.downloadEngineMode,
-                    preferYtDlpEngine = rvSettings.preferYtDlpEngine,
-                    hasExplicitPoToken = hasExplicitPoToken,
-                    isYouTube = (videoId != null)
-                )
 
-                // Fetch YouTube cover artwork asynchronously IN PARALLEL with the media download so it adds 0ms startup delay.
-                val artworkExecutor = if (videoId != null && !wantVideo && (format == "mp3" || format == "m4a")) {
-                    Executors.newSingleThreadExecutor()
-                } else {
-                    null
-                }
-                val coverArtworkFuture = if (artworkExecutor != null && videoId != null) {
-                    artworkExecutor.submit(Callable {
-                        try {
-                            fetchYoutubeCoverArtwork(videoId, proxyUrl, dir)
-                        } catch (_: Exception) {
-                            null
+                var resolvedMeta: MultiPlatformMusicResolver.ResolvedTrackMeta? = null
+                var activeTargetUrl = safeRawTarget
+                var videoId = MediaLink.extractVideoId(activeTargetUrl)
+
+                fun resolveAndMatchToYouTube(platform: MediaLink.Platform, raw: String): Boolean {
+                    val label = if (platform == MediaLink.Platform.SEARCH_QUERY) "song" else platform.displayName
+                    update("🎵 Resolving $label track…", 4, "running", null, null)
+                    val meta = MultiPlatformMusicResolver.resolveTrackMetadata(raw, proxyUrl)
+                        ?: if (platform == MediaLink.Platform.SEARCH_QUERY) {
+                            MultiPlatformMusicResolver.ResolvedTrackMeta(
+                                platform = platform,
+                                title = raw.take(140),
+                                searchQuery = raw.take(140)
+                            )
+                        } else {
+                            return false
                         }
-                    })
+                    checkCancelled()
+                    val matchedVid = MultiPlatformMusicResolver.matchToYouTubeVideoId(meta, proxyUrl, context = this)
+                        ?: return false
+                    resolvedMeta = meta
+                    videoId = matchedVid
+                    activeTargetUrl = "https://www.youtube.com/watch?v=$matchedVid"
+                    Log.i("TigerBeats", "Matched ${platform.displayName} [${meta.title}] -> YouTube:$matchedVid")
+                    return true
+                }
+
+                if (MediaLink.isMetadataOnlyMusicPlatform(detectedPlatform, safeRawTarget)) {
+                    if (!resolveAndMatchToYouTube(detectedPlatform, safeRawTarget)) {
+                        throw IllegalStateException("Could not resolve ${detectedPlatform.displayName} track to a matching official stream. Try pasting the song name or YouTube link.")
+                    }
+                }
+
+                val effectivePlatform = if (videoId != null && detectedPlatform != MediaLink.Platform.YOUTUBE) {
+                    detectedPlatform
                 } else {
-                    null
+                    detectedPlatform
                 }
-                var coverArtResolved = false
-                var cachedCoverArt: File? = null
-                fun resolveCoverArtworkFast(): File? {
-                    if (coverArtResolved) return cachedCoverArt
-                    coverArtResolved = true
-                    if (coverArtworkFuture == null) return null
-                    cachedCoverArt = try {
-                        coverArtworkFuture.get(1_200L, TimeUnit.MILLISECONDS)
-                    } catch (_: Exception) {
-                        coverArtworkFuture.cancel(true)
-                        null
-                    } finally {
-                        artworkExecutor?.shutdownNow()
-                    }
-                    return cachedCoverArt
-                }
-                val hasAudioDsp = SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null ||
-                    normalizeLoudness || sampleRateHz > 0 || !artistTag.isNullOrBlank() || trimStartSec > 0.05 || trimEndSec > 0.25
-                val hasVideoDsp = normalizeLoudness || !artistTag.isNullOrBlank() || trimStartSec > 0.05 || trimEndSec > 0.25
-                val needsVideoTranscode: (DownloadedMedia) -> Boolean = { media ->
-                    wantVideo && (!media.extension.equals("mp4", ignoreCase = true) || hasVideoDsp)
-                }
-                val finalizeMedia: (DownloadedMedia) -> DownloadedMedia = { media ->
-                    val coverArt = if (!wantVideo) resolveCoverArtworkFast() else null
-                    val needsAudioTranscode = !wantVideo && (!media.extension.equals(format, ignoreCase = true) || hasAudioDsp || coverArt != null)
-                    when {
-                        needsAudioTranscode -> maybeTranscodeAudioFormat(
-                            media, format, quality, dir, eqLow, eqMid, eqHigh,
-                            normalizeLoudness, sampleRateHz, artistTag, trimStartSec, trimEndSec,
-                            artworkFile = coverArt
-                        )
-                        needsVideoTranscode(media) -> maybeTranscodeVideoToMp4(
-                            media, quality, dir, normalizeLoudness, artistTag, trimStartSec, trimEndSec
-                        )
-                        else -> media
-                    }
-                }
+                val engineBucket = ConversionPriorityMemory.platformEngineBucket(effectivePlatform, wantVideo)
 
                 fun engineDisplayName(engineId: String): String = when (engineId) {
                     ConversionPriorityMemory.ENGINE_NEWPIPE -> "NewPipe"
@@ -481,89 +454,201 @@ class ConversionService : Service() {
                     else -> "Gateway"
                 }
 
-                fun executeEngine(engineId: String, isPrimary: Boolean): DownloadedMedia {
-                    val safeTargetUrl = targetUrl ?: throw IllegalStateException("No target URL provided.")
-                    return when (engineId) {
-                        ConversionPriorityMemory.ENGINE_NEWPIPE -> {
-                            val npRes = downloadFromNewPipe(safeTargetUrl, wantVideo, quality, proxyUrl, dir)
-                            finalizeMedia(npRes)
-                        }
-                        ConversionPriorityMemory.ENGINE_YTDLNIS_TURBO -> {
-                            val turboRes = runSealBackupDownload(
-                                safeTargetUrl, wantVideo, quality, proxyUrl, dir,
-                                reason = if (isPrimary) "YTDLnis Turbo Engine" else "Backup YTDLnis Turbo",
-                                reqGvsPoToken = reqGvsPoToken,
-                                reqPlayerPoToken = reqPlayerPoToken,
-                                reqVisitorData = reqVisitorData,
-                                turboMode = true,
-                                targetContainerExt = format
-                            )
-                            finalizeMedia(turboRes)
-                        }
-                        ConversionPriorityMemory.ENGINE_SEAL_YTDLP -> {
-                            val sealRes = runSealBackupDownload(
-                                safeTargetUrl, wantVideo, quality, proxyUrl, dir,
-                                reason = if (isPrimary) "MGarmac-o Fast Engine" else "Backup Fast Engine",
-                                reqGvsPoToken = reqGvsPoToken,
-                                reqPlayerPoToken = reqPlayerPoToken,
-                                reqVisitorData = reqVisitorData,
-                                turboMode = false,
-                                targetContainerExt = format
-                            )
-                            finalizeMedia(sealRes)
-                        }
-                        else -> {
-                            val fast = if (videoId != null) {
-                                downloadFromYouTube(videoId, wantVideo, quality, proxyUrl, dir)
-                            } else {
-                                downloadFromDirectOrHls(safeTargetUrl, wantVideo, quality, proxyUrl, dir)
+                fun runQuadraCascade(
+                    cascadeUrl: String,
+                    cascadeVideoId: String?,
+                    cascadeBucket: String,
+                    cascadeOrder: List<String>,
+                    metaOverride: MultiPlatformMusicResolver.ResolvedTrackMeta?
+                ): DownloadedMedia {
+                    val preferredCoverUrl = metaOverride?.coverArtUrl
+                    val effectiveArtist = artistTag?.takeIf { it.isNotBlank() }
+                        ?: metaOverride?.artist?.takeIf { it.isNotBlank() }
+                    val effectiveTitleOverride = metaOverride?.title?.takeIf { it.isNotBlank() }
+
+                    // Fetch original platform cover art (fallback: YouTube thumbnail) IN PARALLEL.
+                    val artworkExecutor = if (!wantVideo && (format == "mp3" || format == "m4a") &&
+                        (!preferredCoverUrl.isNullOrBlank() || cascadeVideoId != null)
+                    ) {
+                        Executors.newSingleThreadExecutor()
+                    } else {
+                        null
+                    }
+                    val coverArtworkFuture = if (artworkExecutor != null) {
+                        artworkExecutor.submit(Callable {
+                            try {
+                                fetchCoverArtworkFromUrl(preferredCoverUrl, cascadeVideoId, proxyUrl, dir)
+                            } catch (_: Exception) {
+                                null
                             }
-                            finalizeMedia(fast)
+                        })
+                    } else {
+                        null
+                    }
+                    var coverArtResolved = false
+                    var cachedCoverArt: File? = null
+                    fun resolveCoverArtworkFast(): File? {
+                        if (coverArtResolved) return cachedCoverArt
+                        coverArtResolved = true
+                        if (coverArtworkFuture == null) return null
+                        cachedCoverArt = try {
+                            coverArtworkFuture.get(2_200L, TimeUnit.MILLISECONDS)
+                        } catch (_: Exception) {
+                            coverArtworkFuture.cancel(true)
+                            null
+                        } finally {
+                            artworkExecutor?.shutdownNow()
                         }
+                        return cachedCoverArt
+                    }
+
+                    val hasAudioDsp = SealYtDlpEngine.buildThreeBandEqFilter(eqLow, eqMid, eqHigh) != null ||
+                        normalizeLoudness || sampleRateHz > 0 || !effectiveArtist.isNullOrBlank() || trimStartSec > 0.05 || trimEndSec > 0.25
+                    val hasVideoDsp = normalizeLoudness || !effectiveArtist.isNullOrBlank() || trimStartSec > 0.05 || trimEndSec > 0.25
+                    val needsVideoTranscode: (DownloadedMedia) -> Boolean = { media ->
+                        wantVideo && (!media.extension.equals("mp4", ignoreCase = true) || hasVideoDsp)
+                    }
+                    val finalizeMedia: (DownloadedMedia) -> DownloadedMedia = { rawMedia ->
+                        val media = if (effectiveTitleOverride != null) {
+                            rawMedia.copy(title = effectiveTitleOverride)
+                        } else {
+                            rawMedia
+                        }
+                        val coverArt = if (!wantVideo) resolveCoverArtworkFast() else null
+                        val needsAudioTranscode = !wantVideo && (!media.extension.equals(format, ignoreCase = true) || hasAudioDsp || coverArt != null)
+                        when {
+                            needsAudioTranscode -> maybeTranscodeAudioFormat(
+                                media, format, quality, dir, eqLow, eqMid, eqHigh,
+                                normalizeLoudness, sampleRateHz, effectiveArtist, trimStartSec, trimEndSec,
+                                artworkFile = coverArt
+                            )
+                            needsVideoTranscode(media) -> maybeTranscodeVideoToMp4(
+                                media, quality, dir, normalizeLoudness, effectiveArtist, trimStartSec, trimEndSec
+                            )
+                            else -> media
+                        }
+                    }
+
+                    fun executeEngine(engineId: String, isPrimary: Boolean): DownloadedMedia {
+                        return when (engineId) {
+                            ConversionPriorityMemory.ENGINE_NEWPIPE -> {
+                                val npRes = downloadFromNewPipe(cascadeUrl, wantVideo, quality, proxyUrl, dir)
+                                finalizeMedia(npRes)
+                            }
+                            ConversionPriorityMemory.ENGINE_YTDLNIS_TURBO -> {
+                                val turboRes = runSealBackupDownload(
+                                    cascadeUrl, wantVideo, quality, proxyUrl, dir,
+                                    reason = if (isPrimary) "YTDLnis Turbo Engine" else "Backup YTDLnis Turbo",
+                                    reqGvsPoToken = reqGvsPoToken,
+                                    reqPlayerPoToken = reqPlayerPoToken,
+                                    reqVisitorData = reqVisitorData,
+                                    turboMode = true,
+                                    targetContainerExt = format
+                                )
+                                finalizeMedia(turboRes)
+                            }
+                            ConversionPriorityMemory.ENGINE_SEAL_YTDLP -> {
+                                val sealRes = runSealBackupDownload(
+                                    cascadeUrl, wantVideo, quality, proxyUrl, dir,
+                                    reason = if (isPrimary) "MGarmac-o Fast Engine" else "Backup Fast Engine",
+                                    reqGvsPoToken = reqGvsPoToken,
+                                    reqPlayerPoToken = reqPlayerPoToken,
+                                    reqVisitorData = reqVisitorData,
+                                    turboMode = false,
+                                    targetContainerExt = format
+                                )
+                                finalizeMedia(sealRes)
+                            }
+                            else -> {
+                                val fast = if (cascadeVideoId != null) {
+                                    downloadFromYouTube(cascadeVideoId, wantVideo, quality, proxyUrl, dir)
+                                } else {
+                                    downloadFromDirectOrHls(cascadeUrl, wantVideo, quality, proxyUrl, dir)
+                                }
+                                finalizeMedia(fast)
+                            }
+                        }
+                    }
+
+                    return try {
+                        val failureReasons = ArrayList<Pair<String, Exception>>()
+                        var winner: DownloadedMedia? = null
+                        for ((idx, engineId) in cascadeOrder.withIndex()) {
+                            checkCancelled()
+                            val engineStartMs = android.os.SystemClock.elapsedRealtime()
+                            try {
+                                val res = executeEngine(engineId, isPrimary = idx == 0)
+                                val elapsedMs = (android.os.SystemClock.elapsedRealtime() - engineStartMs).coerceAtLeast(1L)
+                                ConversionPriorityMemory.recordSuccess(this, cascadeBucket, engineId, elapsedMs)
+                                winner = res
+                                break
+                            } catch (e: CancelledException) {
+                                throw e
+                            } catch (err: Exception) {
+                                if (cancelled.get()) throw CancelledException()
+                                ConversionPriorityMemory.recordFailure(this, cascadeBucket, engineId)
+                                failureReasons.add(engineId to err)
+                                val nextId = cascadeOrder.getOrNull(idx + 1)
+                                if (nextId != null) {
+                                    Log.w(
+                                        "TigerBeats",
+                                        "Engine ($engineId) failed (${err.message}); switching automatically to $nextId"
+                                    )
+                                }
+                            }
+                        }
+                        winner ?: run {
+                            val combined = failureReasons.joinToString(" | ") { (id, err) ->
+                                val isFfmpeg = ConversionFailure.classify(err) == ConversionFailure.FFMPEG
+                                val msg = err.message?.trim().orEmpty().let { if (isFfmpeg) it else it.take(110) }
+                                "${engineDisplayName(id)}: ${msg.ifEmpty { "failed" }}"
+                            }.ifEmpty { "Conversion failed" }
+                            val primaryCause = failureReasons.firstOrNull {
+                                ConversionFailure.classify(it.second) == ConversionFailure.FFMPEG
+                            }?.second ?: failureReasons.firstOrNull()?.second
+                            throw IllegalStateException(combined, primaryCause)
+                        }
+                    } finally {
+                        coverArtworkFuture?.cancel(true)
+                        artworkExecutor?.shutdownNow()
                     }
                 }
 
+                val isNativeScOrBc = (detectedPlatform == MediaLink.Platform.SOUNDCLOUD ||
+                    detectedPlatform == MediaLink.Platform.BANDCAMP) && videoId == null
+
+                val engineOrder = resolveQuadraEngineOrder(
+                    context = this,
+                    engineBucket = engineBucket,
+                    downloadEngineMode = rvSettings.downloadEngineMode,
+                    preferYtDlpEngine = rvSettings.preferYtDlpEngine,
+                    hasExplicitPoToken = hasExplicitPoToken,
+                    isYouTube = (videoId != null),
+                    platform = if (videoId != null) MediaLink.Platform.YOUTUBE else detectedPlatform
+                )
+
                 val downloaded = try {
-                    val failureReasons = ArrayList<Pair<String, Exception>>()
-                    var winner: DownloadedMedia? = null
-                    for ((idx, engineId) in engineOrder.withIndex()) {
-                        checkCancelled()
-                        val engineStartMs = android.os.SystemClock.elapsedRealtime()
-                        try {
-                            val res = executeEngine(engineId, isPrimary = idx == 0)
-                            val elapsedMs = (android.os.SystemClock.elapsedRealtime() - engineStartMs).coerceAtLeast(1L)
-                            ConversionPriorityMemory.recordSuccess(this, engineBucket, engineId, elapsedMs)
-                            winner = res
-                            break
-                        } catch (e: CancelledException) {
-                            throw e
-                        } catch (err: Exception) {
-                            if (cancelled.get()) throw CancelledException()
-                            ConversionPriorityMemory.recordFailure(this, engineBucket, engineId)
-                            failureReasons.add(engineId to err)
-                            val nextId = engineOrder.getOrNull(idx + 1)
-                            if (nextId != null) {
-                                Log.w(
-                                    "TigerBeats",
-                                    "Engine ($engineId) failed (${err.message}); switching automatically to $nextId"
-                                )
-                            }
+                    runQuadraCascade(activeTargetUrl, videoId, engineBucket, engineOrder, resolvedMeta)
+                } catch (primaryErr: Exception) {
+                    if (isNativeScOrBc && !cancelled.get()) {
+                        Log.w("TigerBeats", "${detectedPlatform.displayName} native engines failed; attempting metadata-match fallback")
+                        if (resolveAndMatchToYouTube(detectedPlatform, safeRawTarget) && videoId != null) {
+                            val ytOrder = resolveQuadraEngineOrder(
+                                context = this,
+                                engineBucket = engineBucket,
+                                downloadEngineMode = rvSettings.downloadEngineMode,
+                                preferYtDlpEngine = rvSettings.preferYtDlpEngine,
+                                hasExplicitPoToken = hasExplicitPoToken,
+                                isYouTube = true,
+                                platform = MediaLink.Platform.YOUTUBE
+                            )
+                            runQuadraCascade(activeTargetUrl, videoId, engineBucket, ytOrder, resolvedMeta)
+                        } else {
+                            throw primaryErr
                         }
+                    } else {
+                        throw primaryErr
                     }
-                    winner ?: run {
-                        val combined = failureReasons.joinToString(" | ") { (id, err) ->
-                            val isFfmpeg = ConversionFailure.classify(err) == ConversionFailure.FFMPEG
-                            val msg = err.message?.trim().orEmpty().let { if (isFfmpeg) it else it.take(110) }
-                            "${engineDisplayName(id)}: ${msg.ifEmpty { "failed" }}"
-                        }.ifEmpty { "Conversion failed" }
-                        val primaryCause = failureReasons.firstOrNull {
-                            ConversionFailure.classify(it.second) == ConversionFailure.FFMPEG
-                        }?.second ?: failureReasons.firstOrNull()?.second
-                        throw IllegalStateException(combined, primaryCause)
-                    }
-                } finally {
-                    coverArtworkFuture?.cancel(true)
-                    artworkExecutor?.shutdownNow()
                 }
                 title = downloaded.title
                 outputFile = downloaded.file
@@ -755,6 +840,52 @@ class ConversionService : Service() {
      * Fetches the YouTube video's JPEG cover thumbnail with a short 2.5s timeout so MP3/M4A exports
      * get crisp embedded album art without ever slowing down or failing a conversion.
      */
+    /**
+     * Fetches original platform cover art (Spotify, Apple Music, Deezer, JioSaavn, Shazam, etc.)
+     * over SSRF-safe HTTPS with JPEG/PNG magic-byte verification, falling back to YouTube thumbnail.
+     */
+    private fun fetchCoverArtworkFromUrl(
+        coverUrl: String?,
+        fallbackVideoId: String?,
+        proxyUrl: String?,
+        dir: File
+    ): File? {
+        val safeCoverUrl = MediaLink.canonicalOrDirectMedia(coverUrl)
+        if (safeCoverUrl != null && !cancelled.get()) {
+            try {
+                val artClient = YouTubeGatewayClient.buildClient(proxyUrl).newBuilder()
+                    .connectTimeout(3_000, TimeUnit.MILLISECONDS)
+                    .readTimeout(3_000, TimeUnit.MILLISECONDS)
+                    .build()
+                val req = Request.Builder()
+                    .url(safeCoverUrl)
+                    .header("User-Agent", YouTubeGatewayClient.UA_CHROME_MOBILE)
+                    .build()
+                artClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val bytes = resp.body?.bytes()
+                        if (bytes != null && bytes.size in 1_024..5_000_000) {
+                            val isJpeg = (bytes[0].toInt() and 0xFF) == 0xFF && (bytes[1].toInt() and 0xFF) == 0xD8
+                            val isPng = (bytes[0].toInt() and 0xFF) == 0x89 &&
+                                (bytes[1].toInt() and 0xFF) == 0x50 &&
+                                (bytes[2].toInt() and 0xFF) == 0x4E &&
+                                (bytes[3].toInt() and 0xFF) == 0x47
+                            if (isJpeg || isPng) {
+                                val ext = if (isPng) "png" else "jpg"
+                                val dest = File(dir, "platform_cover.$ext")
+                                dest.writeBytes(bytes)
+                                return dest
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Fall back to YouTube thumbnail cleanly
+            }
+        }
+        return fallbackVideoId?.let { fetchYoutubeCoverArtwork(it, proxyUrl, dir) }
+    }
+
     private fun fetchYoutubeCoverArtwork(videoId: String, proxyUrl: String?, dir: File): File? {
         if (videoId.isBlank()) return null
         val dest = File(dir, "yt_cover_$videoId.jpg")
@@ -2471,9 +2602,15 @@ class ConversionService : Service() {
             downloadEngineMode: String,
             preferYtDlpEngine: Boolean,
             hasExplicitPoToken: Boolean = false,
-            isYouTube: Boolean = true
+            isYouTube: Boolean = true,
+            platform: MediaLink.Platform = MediaLink.Platform.YOUTUBE
         ): List<String> {
             val defaults = when {
+                !isYouTube && (platform == MediaLink.Platform.SOUNDCLOUD || platform == MediaLink.Platform.BANDCAMP) -> listOf(
+                    ConversionPriorityMemory.ENGINE_NEWPIPE,
+                    ConversionPriorityMemory.ENGINE_YTDLNIS_TURBO,
+                    ConversionPriorityMemory.ENGINE_SEAL_YTDLP
+                )
                 !isYouTube -> listOf(
                     ConversionPriorityMemory.ENGINE_YTDLNIS_TURBO,
                     ConversionPriorityMemory.ENGINE_SEAL_YTDLP,

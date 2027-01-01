@@ -1499,7 +1499,7 @@ class MainActivity : AppCompatActivity() {
     private fun handleIncomingAudioIntent(intent: Intent?) {
         if (!playbackPageReady || intent == null) return
         if (intent.getBooleanExtra("open_converter_tab", false)) {
-            val url = MediaLink.canonicalOrDirectMedia(intent.getStringExtra("shared_youtube_url"))
+            val url = MediaLink.canonicalOrQuery(intent.getStringExtra("shared_youtube_url"))
             intent.removeExtra("open_converter_tab")
             intent.removeExtra("shared_youtube_url")
             val js = if (url == null) {
@@ -2498,9 +2498,9 @@ class MainActivity : AppCompatActivity() {
                 svc.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 resolvedMode = resolvedMode.substringAfter("-")
             } else {
-                val link = MediaLink.canonicalOrDirectMedia(trimmedInput)
+                val link = MediaLink.canonicalOrQuery(trimmedInput)
                 if (link == null) {
-                    lastConversionStartError = "Unsupported URL. Paste a valid YouTube link or direct HTTPS media URL."
+                    lastConversionStartError = "Unsupported input. Paste a YouTube, Spotify, Apple Music, SoundCloud, Instagram, TikTok, direct HTTPS link, or song name."
                     return false
                 }
                 if (resolvedMode !in remoteModes) {

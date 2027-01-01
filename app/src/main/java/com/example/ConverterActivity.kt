@@ -21,13 +21,13 @@ class ConverterActivity : Activity() {
             putExtra("open_converter_tab", true)
             val sharedText = intent?.getStringExtra(Intent.EXTRA_TEXT)?.trim()
             if (!sharedText.isNullOrEmpty()) {
-                val extractedUrl = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(sharedText)?.value
-                    ?.trimEnd('.', ',', ')', ']', '"', '\'')
-                    ?: sharedText
-                val candidateUri = runCatching { Uri.parse(extractedUrl) }.getOrNull()
-                if (!ArmacoPlaybackService.isPrivateAppFileUri(this@ConverterActivity, candidateUri)) {
-                    val cleanUrl = MediaLink.canonicalOrDirectMedia(extractedUrl) ?: sharedText
-                    putExtra("shared_youtube_url", cleanUrl)
+                val embedded = MediaLink.extractEmbeddedUrl(sharedText)
+                val candidateUri = embedded?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                if (candidateUri == null || !ArmacoPlaybackService.isPrivateAppFileUri(this@ConverterActivity, candidateUri)) {
+                    val clean = MediaLink.canonicalOrQuery(sharedText)
+                    if (!clean.isNullOrBlank()) {
+                        putExtra("shared_youtube_url", clean)
+                    }
                 }
             }
         }
